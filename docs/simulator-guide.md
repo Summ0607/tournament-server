@@ -1,33 +1,100 @@
 # Simulator guide
 
-The simulator is a rehearsal and validation tool, separate from live tournament
-operations. It does not assign real rings or write to the active event.
+The Simulator runs only simulated tournaments. It does not create runs from live
+tournament data, assign real rings, or write to a live event.
 
 ## Running a rehearsal
 
-1. Build and save the source event's divisions and ring configuration.
-2. Open `/simulator/` and select the saved event.
-3. Create a run. Optionally supply a scenario seed for repeatable results.
+1. On the **Events** page, choose **Simulations** and select an existing
+   workspace, or choose **Create Simulation** (Administrator-only).
+2. Use the standard Divisions, Ring Judges, and Judge Assignments screens to
+   prepare that simulated tournament.
+3. Open Tournament Simulator for the selected simulated tournament and create a
+   run. Optionally supply a scenario seed for repeatable results.
 4. Choose a time scale, then start the run. Use pause/resume, single-ring step,
    or stop to inspect its behavior.
-5. Inspect the run overview, ring progress, events, and result summaries.
+5. Inspect the run overview, ring progress, events, and result summaries. The
+   Simulator never runs a selected live tournament.
 6. Reset to rehearse again from the initial snapshot, or delete the isolated run.
 
-### Preparing or changing the source event
+### Integrated simulation workspaces
+
+Simulation database setup and all simulation operations are Administrator-only.
+Before creating an event, open **Judge Management**, select **Simulation**, and
+choose **Set Up Simulation DB**. This explicit action creates one shared
+Simulation Judge DB with a configurable pool of 1-250 judges (180 by default)
+and baseline experience for 30% of the pool. Certification proportions scale
+with the selected size. The 250-judge limit applies only to fabricated
+Simulation DB setup; Live CSV imports and future HQ API population are not
+constrained by this limit.
+Startup, event creation, and deleting the DB never create or recreate it.
+
+Then use **Events → Simulations → Create Simulation** to open the Administrator-only
+setup form and create event-specific competitors and volunteers from the shared
+Simulation Judge DB. Registration presets are
+120, 240, 400, 650, 860, and 1,075 competitors; custom sizes are also supported.
+Workspace creation does not build or save divisions. Use the standard **Divisions**
+screen to build, review, and save them, then use **Ring Judges** and **Judge
+Assignments** to prepare staffing. Judge Assignments resolves event participants against the shared Simulation Judge DB.
+Simulated assignment plans do not require Judging Coordinator approval; this
+exemption applies only to isolated simulation workspaces, not live tournaments.
+Choose between tournaments and simulations on the **Events** page. The selected
+event carries across its related screens. Selecting a live tournament returns to
+its live data context; it does not make that tournament available to the Simulator.
+Competitors opens the generated roster read-only;
+Volunteers opens the editable event-specific roster. Neither view reads or changes
+live event data. The runner opens the workspace simulator, where the generated
+event is available and the time scale starts at 5×. All views use the main HTTPS
+app and its authentication, navigation, Head Table, and Audience View.
+
+On completion, saved P1/P2 ring assignments create pending experience in the
+shared Simulation Judge DB. A judge receives at most one record per run, at
+their highest assigned ring role; the record does not distinguish phases.
+Arbitrator reservations do not create experience credit. Review the event in
+**Judge Management > Experience**: Administrators can approve its pending
+simulation records together, while exceptions can be rejected individually.
+This approval flow is limited to the Simulation Judge DB and never approves Live
+records. Experience remains available if the source workspace is deleted.
+Resetting or deleting a run removes only that run's service records. Only the
+latest run may be reset. Only the last completed run
+that supplied judging service records may be deleted, and only after all
+simulated tournaments are stopped. Any number of runs that have not started may
+also be deleted. **Close workspace** releases its runtime but preserves the
+event setup and run history; active runs must be stopped or completed first.
+The setup form can edit the event name, type, and tournament days for future
+runs; existing run snapshots retain their original values. Event date,
+competitor count, and derived ring allocation cannot be changed in place.
+Simulation workspaces support 1 to 1,075 competitors. Ring sizing assumes four
+GUP divisions averaging seven competitors each, then chooses the smallest
+supported layout that accommodates the estimated GUP load: 2x2 (4), 2x3 (6),
+3x4 (12), 4x4 (16), 4x5 (20), or 5x5 (25) rings. The default 600-competitor
+event uses a 4x4 layout.
+
+**Delete** in the setup form removes the simulated tournament workspace and its event/run
+history, but not the shared Simulation Judge DB or service history. To remove
+that database, use **Judge Management → Simulation → Delete Simulation DB**.
+All workspaces must be closed and all simulated tournaments stopped first.
+Deleting the shared DB does not remove event rosters; explicitly set up a new
+shared DB before opening or creating simulation events again. The first shared
+DB setup discards any legacy per-workspace judge DB files.
+
+### Preparing a live tournament
 
 Event Setup has one **Save Changes** action for event details, one/two-day format,
 and ring dimensions. Before operational use, saving automatically synchronizes
 the event's operational ring layout; activating the event is not required.
 All event settings lock once real operational use begins, including while paused.
-Creating or running an isolated simulation does not itself lock the source event.
+Live tournaments use CSV imports and the Live Judge DB. The setup form creates
+a separate tournament with generated competitors and volunteers; it does not
+copy or run the live tournament.
 
 For an abandoned live/test event run, stop tablet activity and use Event Setup's
 **Reset run / Return to preparation**. It archives results, ring state, and event
 settings under that event's `run-archives` directory, clears operational state,
 and unlocks settings while preserving competitors and prepared divisions.
-This differs from the Simulator page's **Reset run**, which only resets the
-selected simulation workspace. After changing source settings, create a new
-simulation to use them; existing simulations retain their original snapshots.
+This differs from Tournament Simulator's **Reset run**, which resets only the
+selected simulation run. Live and simulated tournament settings, rosters, and
+judging databases remain separate.
 
 The time scale is a simulated-time multiplier. At 2x, one modeled minute takes
 30 real seconds; at 5x, 12 seconds; at 20x, 3 seconds. The selector offers 2x,
@@ -40,11 +107,11 @@ their speed is changed. Loaded runs retain their saved speed, including on reset
 ### Loading and deleting history
 
 On the Simulator page, use **Saved simulation runs / Simulation history** to
-select an existing run. Entries show its source event, status, short ID, and
-creation time. **Refresh history** reloads this list.
+select an existing run. Entries show its simulated tournament, status, short ID,
+and creation time. **Refresh history** reloads this list.
 
-The **Saved event** dropdown is only the source tournament for creating a new
-simulation; it is not simulation history.
+The **Simulated tournament** dropdown identifies the selected simulation whose
+saved divisions are used to create a new run; it is separate from run history.
 
 To remove history, select the unwanted simulation, pause or stop it if running,
 then click **Delete run** and confirm. Only that run's isolated data is deleted;
@@ -54,7 +121,7 @@ a missing saved run clears its displayed rings, unassigned pool, and event log.
 The Simulator overview count and lower division-pool section both use
 **Unassigned divisions** for divisions without an active or queued ring slot.
 
-### Collapsible history, bulk deletion, and recent events
+### Collapsible history, deletion, and recent events
 
 Both **Saved simulator runs** and **Recent simulator events** start minimized.
 Buttons follow a role-based size scale: primary and restart-confirmation
@@ -65,13 +132,12 @@ Use the small **Expand** button to open a panel and **Minimize** to collapse it
 again. Each panel remembers its state in this browser; monitoring continues
 while it is minimized.
 
-Check unwanted saved runs, or use **Select all deletable**, then choose
-**Delete selected (N)** and confirm once. **Clear selection** unchecks the list.
-Running runs cannot be checked; pause or stop them first. Each run is checked
-again before deletion. Runs are deleted individually using the existing isolated
-delete operation; a failure does not prevent deleting the other selected runs.
-The final message reports the number deleted and identifies any failures.
-Deleting the currently viewed run clears its monitoring panels.
+Use **Select all deletable** to select all unstarted runs and, when all
+simulated tournaments are stopped, the last completed run that supplied judging
+service records. Earlier service history is retained, and started runs without
+service records do not qualify. The server verifies eligibility before
+removing each run and its isolated data. Deleting the currently viewed run
+clears its monitoring panels.
 
 Recent events identify the selected event and full run ID and show the latest
 30 matching events, newest first. New events record their actual occurrence
@@ -120,7 +186,8 @@ and choose **Confirm restart**. **Cancel** or Escape leaves the server running.
 The server stops accepting new work, drains pending requests, stops and saves
 running/paused simulations, closes its database, and asks the launcher to start
 a fresh process. The page waits for a different server instance, then reloads.
-Saved event data and results remain intact. Stopped simulations require reset
+Saved live and simulated tournament data and results remain intact. Stopped
+simulations require reset
 before rerunning; they are not automatically resumed.
 
 The control requires a server-owned source address, the configured HTTPS host,
@@ -137,9 +204,9 @@ shutdown is logged and is not automatically restarted in a loop.
 
 ### Running order and two-day rehearsals
 
-Saved events now have an **Event format** setting in Event Setup: **One day**
+Simulated tournaments have an **Event format** setting in Event Setup: **One day**
 (the default for older events) or **Two days**. A new simulation snapshots that
-setting; changing the source event later does not change an existing run.
+setting; changing the simulated tournament later does not change an existing run.
 Create a new run to rehearse a changed format.
 
 Automatic simulator allocation and projected starts share this order:
@@ -177,6 +244,9 @@ Choose a run in the **View** source selector. A prominent
 - Select rings and show competitor lists.
 - Assignment clicks, pointer/native dragging, queue removal, ring reset, and
   layout changes are blocked.
+- New runs keep eligible divisions unassigned until a simulated tablet
+  bootstraps. The simulator queues the next division only when the active
+  division reaches Awards.
 - Forecast clocks are local wall-clock times scaled by the selected speed;
   pool durations are labeled **real min**, not modeled tournament minutes.
 - Paused/inactive runs retain durations but show unavailable starts.
@@ -226,9 +296,10 @@ historical logs and results are not rewritten.
 
 Each run snapshots saved groups and initial assignments under
 `simulator-runs/<runId>/`: `groups.json`, `initial-ring-assignments.json`,
-run-only `ring-assignments.json`, `manifest.json`, and `results/`.
-The source event's database, assignments, results, and active-event pointer
-remain unchanged.
+run-only `ring-assignments.json`, `judge-assignments.json`, `manifest.json`,
+and `results/`.
+The selected simulated tournament's saved groups and assignments remain
+unchanged; live tournament data is never read or modified.
 
 Each ring initially queues at most one division, using its first saved manual
 assignment when present. On activation it draws the next division from the

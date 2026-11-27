@@ -3,16 +3,47 @@ Tournament Management Server Source
 
 ## Generate a simulation setup
 
-For the guided workflow, open **Simulation → Simulation Setup** in the
-Tournament Management menu. Enter the event details and competitor count to
-preview ring capacity, then create the isolated workspace with one action. It
-loads the generated competitors, volunteers, fixed judge pool, and starting
-experience into separate simulation databases. Saved workspaces survive server
-restarts and can be reopened from the same page. The simulator opens on
-`127.0.0.1`; use the browser on the server computer, and do not expose that
-local-only port to the network. The live tournament and Judge Management
-databases are not used or changed. Stop a running workspace from the setup page
-without deleting its saved data.
+An **Administrator** must first open **Judge Management**, select **Simulation**,
+and choose **Set Up Simulation DB**. This explicit action creates one shared
+Simulation Judge DB with 180 judges by default and baseline experience for 30%
+of the pool. Its size is configurable from 1 to 250, with the existing
+certification mix scaled proportionally. This limit applies only to the
+fabricated Simulation DB; Live DB imports are not constrained by this limit.
+It is not created automatically at startup or when a tournament is
+created. All simulation workspaces use this database; competitor and volunteer
+rosters, divisions, and run history remain event-specific.
+
+Then use **Create Simulated Tournament** on the Tournament screen to open the
+Administrator-only setup form, enter event details and competitor count, preview
+ring capacity, and create a workspace. The six registration presets are 120, 240,
+400, 650, 860, and 1,075; custom sizes are also supported. Competitors and
+volunteers are generated from the shared Simulation Judge DB. Workspace creation
+does not build or save divisions: use the standard Divisions screen to build,
+review, and save them, then use Ring Judges and Judge Assignments before running
+the simulated tournament. Choose Tournaments or Simulations on the Events page
+to select and manage an event. The selected event carries across its related
+pages. Live tournaments use CSV imports and the Live Judge DB; simulated
+tournaments use generated rosters and the Simulation Judge DB. Saved simulation
+workspaces survive server restarts and can be reopened from Events. The Tournament Simulator is available only with a
+simulated tournament selected. Simulation views and database operations are
+Administrator-only. Simulation workspaces use the main HTTPS app, including its
+navigation, authentication, Head Table, and Audience View.
+The setup page can edit event name, type, and tournament days for future runs;
+existing run snapshots are preserved.
+Completed run service is added to the shared Simulation Judge DB as unverified
+experience and remains there if its workspace is deleted. Only the latest run may be reset. Only the last completed
+run that supplied judging service records may be deleted; any number of runs
+that have not started can also be deleted. Earlier service history is retained.
+The Simulation Judge DB can be deleted and explicitly set up again in Judge
+Management; deletion never recreates it. The first setup also discards legacy
+per-workspace judge database files.
+Workspace APIs are scoped by the
+workspace ID and use the main app's HTTPS session. The Live Judge DB is not used
+or changed. **Close workspace** releases its
+in-process runtime without deleting saved data, but first stop or complete any
+active tournament run in the runner. Event date, competitor count, and derived
+ring allocation are fixed at workspace creation; create a new workspace to
+change them.
 
 The prepare-only command remains available to create JSON, import-format CSVs,
 and a grouped judge-experience API payload without database writes or API calls:
@@ -21,20 +52,27 @@ and a grouped judge-experience API payload without database writes or API calls:
 npm run simulator:setup -- --event-date 2027-02-13 --seed "sim-tournament-2027-02-13-v1" --competitors 600 --output-dir "C:\Karate4\simulator-output\setup-2027-02-13"
 ```
 
-The default profile creates 600 competitors. Ring count is derived by rounding
-up `(competitors * 65% / 21)` to the next multiple of four, with a 20-ring
-maximum; the default is 20 rings arranged as four rows by five columns. The
-fixed simulation judge pool has 180 judges: 30 SK/TK, 95 Corner, 35 Regional,
-and 20 International. It starts with experience for 30% of the pool (54 judges).
+The default profile creates 600 competitors. Ring sizing assumes four GUP
+divisions averaging seven competitors each, then selects the next supported
+layout: 2x2 (4), 2x3 (6), 3x4 (12), 4x4 (16), 4x5 (20), or 5x5 (25). The default
+600-competitor event uses 4x4 rings; 1,075 competitors is the current maximum.
+The default Simulation Judge DB has 180 judges: 30 SK/TK, 95 Corner, 35 Regional,
+and 20 International. Its size can be set from 1 to 250 in Judge Management,
+with the certification mix scaled proportionally. It starts with experience for
+30% of the configured pool (54 judges by default). Live CSV imports are not
+limited by the Simulation DB cap.
 Event judge coverage is 120% of seven positions per ring. Eligible competitor
 judges count toward that target and are not duplicated as judging volunteers;
-the remaining positions are filled from the fixed judge pool. Support staffing
+the remaining positions are filled from the configured pool when available.
+Smaller pools may leave a judge-coverage shortfall, which is shown for each
+workspace. Support staffing
 is additional: security is `ceil(rings / 2)` (2-10), operations is
 `ceil(rings / 2) + 2` (4-10), and awards and medical each have two volunteers.
 Setup and teardown each have 3-6 volunteers, with overlap capped so no more
 than nine unique people cover those two roles. At 20 rings, the target is 168
-judge candidates; for 600 competitors this is 46 competitor judges plus 122
-judging volunteers, with 30-33 additional support volunteers.
+judge candidates. The default 600-competitor profile uses 16 rings and targets
+135 candidates; if the configured DB cannot meet an event's target, the event
+is still created and its judge-coverage shortfall is reported.
 Use `--competitors` to change the event size. Keep the event date, seed, and
 competitor count the same to reproduce the same data. The output directory's
 parent must exist and the output directory itself must be new; existing output
@@ -64,18 +102,10 @@ The API payload is provided as JSON because there is no CSV import endpoint for
 judge experience. The competitor importer may flag higher Dan ranks as
 ineligible for competition and require review.
 
-After importing the judge CSV into the isolated Judge Lifecycle Simulation,
-apply its experience payload as a separate, explicit step:
-
-```powershell
-npm run judge:simulation-data -- apply --url http://127.0.0.1:3450 --input "C:\Karate4\simulator-output\setup-2027-02-13\experience-api.json"
-```
-
-The apply command accepts only the local isolated simulation server, verifies
-simulation mode and that every judge is present, then submits requests
-sequentially with a fresh Judge Management revision. It stops with a partial
-receipt on error; retrying the same payload uses the API's duplicate protection.
-It does not import the CSVs or write to the production Judge Management DB.
+The exported judge CSV and experience payload are preparation artifacts; they
+do not create or populate a Judge Management database. Use the explicit
+Administrator setup flow in **Judge Management → Simulation** to create the
+shared Simulation Judge DB and its standard pool.
 
 ## Publishing Android app updates
 
@@ -279,8 +309,8 @@ created or promoted.
 | Role | Access |
 | --- | --- |
 | Administrator | All functions, users/settings, global definitions, simulator and local Server Maintenance |
-| Event Coordinator | Tournament preparation and day-of functions; Clinic Management (Under Development) |
-| Judging Coordinator | Volunteers/types, Ring Judges and judge assignments; Judge Management |
+| Event Coordinator | Tournament preparation and day-of functions; may submit judge assignment proposals; Clinic Management (Under Development) |
+| Judging Coordinator | Approves judge assignments; Volunteers/types, Ring Judges and judge assignments; Judge Management |
 | Tournament Operator | Ring Assignment (tablet QR authorization), Division Assignments, Head Table and Audience Viewer only |
 | Viewer | Read-only Audience Viewer only; not Head Table |
 
@@ -333,8 +363,8 @@ do not install trust, and do not modify tournament data.
 
 ### Daily tablet QR authorization
 
-Under **Ring Management**, open **Ring Assignment**, directly above **Division
-Assignments**. Administrators, Event Coordinators and Tournament Operators can
+Under **Offline Support**, open **Tablet Pairing**. Administrators, Event
+Coordinators and Tournament Operators can
 display a daily ring QR code, **Print selected ring**, or **Print all rings**.
 All-ring printing produces one labeled sheet per configured ring, with tournament,
 server-local date, HTTPS address and scanning instructions. If any generation
@@ -383,8 +413,8 @@ replacement and expired-code rejection with test data, not live results.
 
 ### Division QR codes and tablet division packages
 
-Under **Ring Management**, open **Division QR Codes**, directly below **Division
-Assignments** (direct access at `/division-qr/`, optionally with
+Under **Offline Support**, open **Division QR Codes** (direct access at
+`/division-qr/`, optionally with
 `?event=<name>&division=<number>`). Administrators, Event Coordinators and
 Tournament Operators can display one saved division's QR code, **Print selected
 division**, or **Print all divisions** as one labeled sheet per division.
@@ -650,10 +680,11 @@ Explicitly saved sidebar widths take precedence over this default.
 
 ### Running Results
 
-**Tournament Management → Results** shows read-only category standings for the
-selected tournament. Choose **Live tournament** or a saved simulation in **Result
-source**, then use **Refresh Results** to reload accepted packets. Sources are
-never combined. The latest completed packet per division is counted once.
+**Event Management System → Results** shows read-only category standings for the
+tournament selected on the Events page. Live tournaments use live
+result packets; within a simulated tournament, **Result source** distinguishes
+the saved simulated tournament from a Simulator run in that workspace. Sources
+are never combined. The latest completed packet per division is counted once.
 The page uses current tournament Competition Types, Medal Points and Grand
 Champion Categories without changing tablet scores or stored results.
 Only individual medals count. Equal point totals are resolved by highest belt
@@ -672,7 +703,7 @@ sources; a simulation run ID selects its isolated results. No results are writte
 
 ### Ring Judges
 
-**Tournament Management → Ring Management → Ring Judges** is a selected-tournament
+**Tournament Management → Day-of Operations → Ring Judges** is a selected-tournament
 preparation directory. Add/Edit, search, filtered select-all and confirmed
 **Delete selected** removes judges only, never volunteers or competitor registrations.
 Click a judge's name to open Edit Judge directly in the main workspace,
@@ -1158,13 +1189,16 @@ The simulated Head Table uses the same event-start, estimated tournament
 completion, and ring-availability presentation as the live Head Table. Its
 estimates come exclusively from the selected simulator run and reflect simulator
 speed; paused or unreliable runs show unavailable estimates. Simulation remains
-clearly labeled and read-only. Simulator history is ordered by event date; only
-the latest simulated tournament can be reset or deleted. Earlier tournaments
-remain in the history so judge-lifecycle records cannot be silently invalidated.
-Each completed run creates fabricated, unverified judge-service history in its
-isolated run directory, keyed by that run's GUID. The simulator's Judge Life view
-shows the same fabricated judge across completed runs; these records are not
-written to the production Judge Management database or coordinator-verified.
+clearly labeled and read-only. Simulator history is ordered by event date. Only
+the latest run can be reset. Unstarted runs may be deleted; among completed
+runs, only the last one that supplied judging service records may be deleted.
+Earlier service history is retained so judge progression cannot be silently
+invalidated.
+Each completed run adds fabricated, unverified judge-service history to the
+shared Simulation Judge DB, keyed by that run's GUID. This history is available
+under **Judge Management → Simulated Judge Service History**,
+where Administrators can review the same fabricated judge across completed runs.
+These records remain separate from the Live Judge DB and are not verified service.
 
 The standalone audience display is available
 at **`https://tourn-svr.home.arpa:3443/audience-monitor/`** (or the same path on the
@@ -1514,28 +1548,35 @@ Run `npm test` for help behavior and workflow regressions.
 Start the server with the private HTTPS configuration and open `https://tourn-svr.home.arpa:3443/`,
 which redirects to the integrated interface at `/tournament-management/`.
 The dark, expandable sidebar retains the event banner and existing details panels.
+Frequent Event Management and Day-of Operations destinations are expanded by default;
+Offline Support, Testing & Simulation, and lower-frequency areas are collapsed.
 Its hierarchy is:
-- **Tournament Management**
-  - **Tournament** (existing Event Setup)
-  - **Competitors**: direct link to the selected-tournament roster. **Import
-    Competitors** is a page action, not a separate sidebar entry.
-  - **Volunteer Management** → **Volunteers** / **Volunteer Types**
-  - **Divisions** (existing Group Builder, including review and save)
-  - **Results** — read-only selected-tournament standings with live/simulation source selection
-  - **Team Management** → **Teams** / **Settings** — manual, tournament-scoped
-  - **Ring Management**: **Ring Judges** — selected-tournament preparation directory;
-    **Judge Assignments** — P1/P2 preparation;
-    **Division Assignments** (existing Ring Assignment)
-  - **Head Table**
-  - **Printing** and **CSV Settings** — Planned
+- **Event Management**
+  - **Events** — create and manage tournament or simulation events.
+  - **Competitors** — selected-event roster; **Import Competitors** is a
+    page action, not a separate sidebar entry.
+  - **Divisions** — existing Group Builder, including review and save.
+  - **Volunteers**
+  - **Teams**
+  - **Results** — read-only selected-event standings with tournament/simulation
+    source selection.
+- **Day-of Operations**: **Ring Judges**, **Judge Assignments**,
+  **Division Assignments**, **Head Table**, **Audience Viewer**
+- **Offline Support**: **Tablet Pairing**, **Division QR Codes**
+- **Testing & Simulation**: **Tournament Simulator** (Administrator-only)
+- **Setup & Tools**: **Volunteer Types**, **Competition Settings**,
+  **Team Settings**, **Printing** and **CSV Settings** (planned)
 - **Judge Management** → **Judges**, **Testing**, **Eligibility**, **Experience**, **CSV Settings**
-- **Simulation** → **Simulation Setup** and **Tournament Simulator**
-- **Clinic Management**, **Event History** — Planned
-- **Administration**: **Server Maintenance** (`/admin/`)
+- **Judge Management** → **Simulated Judge Service History** (Administrator-only).
+- **Other**: **Clinic Management**, **Event History** (planned)
+- **Administration**: **Schools**, **Ranks**, **Visual Definitions**,
+  **Server Maintenance** (`/admin/`), **Users**, **User Account Settings**
 - **Your Account** — Planned
 
-Judges supports adding, editing, filtering, and deleting records in the separate
-Judge Management directory. Email and Merge Records remain disabled. CSV Settings
+Judge Management supports filtering and deleting records in its separate
+directory. Manual Add Judge is available only in the shared Simulation DB; the
+Live DB is populated through CSV import. Existing records can be edited in either
+environment. Email and Merge Records remain disabled. CSV Settings
 saves visible custom header aliases in addition to the built-in aliases. The
 importer requires an Association ID, first name, and last name column, matches IDs
 without regard to ASCII letter case, and
@@ -1567,113 +1608,47 @@ assumed for judges entered in this directory. Tournament synchronization and
 submission-sheet generation remain unavailable. Add Judge and Import Judges
 are panels within their originating section, not separate browser history entries.
 
-#### Isolated judge lifecycle simulation (Step 1)
+#### Shared Simulation Judge DB
 
-This opt-in environment uses fabricated judges and a separate persistent database.
-It does not start the live server, connect to live event data, run rings/tablets,
-generate experience from results, or change the computer clock. Normal application startup
-continues to use the live Judge Management database and today's date.
+The Live and Simulation Judge DBs are independent and are managed from **Judge
+Management**. Live judge population is through CSV import; manual Add Judge is
+disabled for the Live DB. An Administrator must explicitly set up the shared
+Simulation Judge DB before using simulation workspaces. Setup defaults to the standard fabricated 180-judge pool and its 30%
+starting-experience baseline; pool size is configurable from 1 to 250. This
+Simulation-only cap does not limit Live CSV or future HQ API population.
+Startup and event creation do not create this database, and deleting it does not
+recreate it. All simulation workspaces share its judges and service history;
+event rosters, divisions, and run history remain workspace-specific.
 
-From PowerShell in the repository folder:
+See [the simulator guide](docs/simulator-guide.md) for database setup, event
+workspaces, assignments, run history, and deletion rules. The standalone
+unauthenticated judge-simulation server is no longer available.
 
-```powershell
-npm run judge:simulation -- init --date 2026-01-15
-npm run judge:simulation -- serve
-```
+##### Preparing a simulated tournament
 
-Open `http://127.0.0.1:3450`. The clearly marked simulation page reuses the existing
-Judge Management forms and controller for Judges, Testing, Eligibility, Experience
-and CSV Settings. It is local-only and intentionally has no account sign-in:
-use fabricated data only. Do not expose this port to the network.
+Live and simulated tournaments share the **Tournament** selector on tournament
+screens. A live tournament uses CSV imports and the Live Judge DB. A simulated
+tournament requires the shared Simulation Judge DB and uses generated
+competitor and volunteer rosters; the Simulator cannot run a live tournament.
 
-Initialization creates `judge-simulation-data` (ignored by Git), with `judges.db`
-and `simulation.json`. It refuses to overwrite an existing directory. Eleven
-fabricated `SIM-` judges cover new/underage candidates, all certification levels,
-passed/failed tests, missing/verified/unverified/In-House experience, promotion-ready
-records, and an expired Regional certification. Dates are relative to the chosen
-starting date. This is a validation dataset, not an HQ-format specification.
+1. In **Judge Management → Simulation**, set up the shared Simulation Judge DB
+   if it does not already exist.
+2. On the Events page, choose **Simulations**, then **Create Simulation**. Select a
+   preset or custom competitor count; setup generates the competitor and volunteer
+   lists and validates potential judges against the Simulation Judge DB.
+3. Open that simulation from **Events → Simulations**. Use the standard
+   Divisions, Ring Judges, and Judge Assignments screens to prepare it.
+4. Open **Tournament Simulator** for the selected simulated tournament to create
+   and run simulations. Results and judging service remain in simulation data;
+   they are not mixed with live tournament records.
 
-Use **Advance date** to move the simulation calendar forward. Judge age checks,
-eligibility, expiration filters, test/experience validation, CSV birth-date
-validation and certification awards use that date. Dates cannot move backward;
-start a separate simulation to repeat from an earlier date. Stop with Ctrl+C and
-rerun `serve` to resume the same records and date; initialization is not repeated.
-Advancing the date does not create events, experience, tests or promotions.
-The regional population/API work below adds distinct-event credit counting.
-Isolated event participation and phase planning are available as described below.
-
-##### Interactive isolated event preparation
-
-The simulator now reuses the production **Volunteers**, **Volunteer Types**,
-**Ring Judges** and **P1/P2 Judge Assignments** controllers and business APIs,
-with every event stored under the selected simulation directory's `events`
-folder. Nothing reads or writes live tournament databases or the live judge
-directory. Restart an already-running simulation server to load updated server
-code; refreshing the page alone does not update the server.
-
-1. Open **Events / Participants**, create a named event with a date, explicit
-   scope, one/two days, and 8, 16 or 20 rings, or select a previously saved event.
-   One-day events still have independently planned P1 and P2; days do not define
-   these assignment phases.
-2. Select directory members as **Judging volunteer**, **Competitor**, or both,
-   then **Add selected participants** and confirm. No member attends by default;
-   the bulk volunteer button selects only visible remaining members and still
-   requires saving. Search by name, Association ID, rank or school, or filter by
-   existing participation/new selections. Filtering retains all new role/age
-   inputs, including hidden selections; the selection count and clear action
-   explicitly include hidden rows.
-   Members with both roles share their Association-ID event identity.
-3. Ages are calculated on the event date from private directory DOBs. DOB is
-   neither returned in this roster nor stored in event participant tables.
-   Missing DOB requires a manually entered event-date age. Volunteer claims start
-   at Unknown; qualification decisions still use the authoritative directory.
-   Under-18 fabricated volunteers receive a clearly labeled fabricated guardian.
-4. Review/edit volunteers or volunteer types, and populate **Ring Judges** from
-   volunteers/competitors using the normal controls. Certified competitors who
-   did not volunteer can be potential officials, not automatically available.
-5. In **P1/P2 Judge Assignments**, confirm agreement/availability independently
-   for each phase, select its rings and discipline, reserve arbitrators, auto
-   assign or adjust manually, then **Save assignment changes**. Qualified BB competitors
-   may serve in the Gup phase, not the BB phase where they compete.
-
-The labeled **Selected event summary** remains above the workspace, showing event
-date, scope, days, rings, volunteer/competitor counts and distinct participants.
-It refreshes on navigation and volunteer changes; participation is not phase
-availability. The active navigation button and next-action guidance identify the
-current screen. Event creation, clock controls, CSV import and extended
-instructions are collapsible; the simulation date remains visible.
-
-Lifecycle tables use bounded scrolling with sticky whole headers (including both
-Ring Judges header/filter rows). Judges includes rank and a result count; Testing,
-Experience and Eligibility have independent searches/counts and clear actions.
-Eligibility can filter by award readiness; Experience by verification. These are
-display-only filters and never award, verify or write service. Chosen grant dates
-survive filtering; an explicit reload restores the evaluation-date defaults. Existing Volunteer
-and Ring Judges filters remain available. Assignment service review filters both
-planned/actual tables by search and phase without changing the selected row's
-service identity.
-
-Event creation and participant selection are simulator-only APIs
-(`/api/simulation/events` and `/api/simulation/participation`). Adds are atomic,
-revision-checked, append-only, and retry-safe; existing participant roles are not
-silently overwritten. Use Volunteers for volunteer corrections/removal;
-competitor editing/removal and event reconfiguration are not provided here.
-Unsaved selections and drafts are guarded when changing views/events, reloading,
-advancing the date or closing the page. Event preparation persists across restart.
-Event qualifications use the selected event date; Judge Management uses the
-simulation calendar date.
-
-This connects preparation for review only. Assignments never create experience,
-verify actual service or award certification. The coordinator-reviewed handoff
-below reuses manual **Record Completed Service**. Tablet roster delivery/check-in/replacements/reporting
-(Step 3B), operational ring execution and automated contact remain outstanding.
-
-Focused validation:
-`node --test tests/judgeSimulation.test.js tests/judgeAssignments.test.js`.
-
+Simulation setup, workspaces, and Simulator operations are Administrator-only.
+Simulation workspaces and run history persist across server restarts. Deleting a
+workspace does not delete the shared Simulation Judge DB; live tournament setup
+and data remain separate.
 ##### Assignment-to-actual-service review (follow-up Step 3)
 
-In the isolated simulator, select an event and open **Assignment Service Review**.
+In a simulation workspace, select an event and open **Assignment Service Review**.
 It reads **saved** P1/P2 assignments and arbitrator reserves, alongside actual
 service already recorded for that event. Unsaved planner drafts must be saved
 first. Loading/reloading review never writes experience, attendance or awards.
@@ -1714,12 +1689,11 @@ No new tablet/server contract or live preparation route is introduced.
 Focused validation:
 `node --test tests/judgeSimulation.test.js tests/judgeAssignmentsUi.test.js tests/judgeManagementUi.test.js tests/judgeExperienceApi.test.js`.
 
-##### Shared simulation judge pool and starting experience
+##### Standard simulation judge pool
 
-The reusable import file is
-[`simulation-judges-180.csv`](test-data/judge-simulation/simulation-judges-180.csv).
-It is entirely fabricated. The fixed pool is shared across simulation events
-so the same judges can accumulate experience:
+The explicit Simulation DB setup creates 180 fabricated judges and 54 starting
+experience records. The population supports up to 20 rings at seven roles per
+ring and does not assert attendance or assign officials:
 
 | Certification | Count |
 | --- | ---: |
@@ -1728,71 +1702,29 @@ so the same judges can accumulate experience:
 | Regional (D2-D4) | 35 |
 | International (D4-D7) | 20 |
 
-The total supports up to 20 rings at seven roles per ring. Corner, Regional,
-and International judges are D1-D7 and meet the supplied rank-age floors. The
-pool has exactly 54 starting experience records (30%); the rest start without
-experience. The pool does not assert attendance or assign officials.
+Pool setup is a single explicit action in Judge Management; do not import the
+CSV fixture manually or initialize a separate listener.
 
-To review a clean 180-person directory without the original 11 scenario records:
+The Live and Simulation DBs expose the same authorized management endpoints:
 
-```powershell
-npm run judge:simulation -- init --date 2026-01-15 --directory C:\Karate4\tournament-server\judge-simulation-data\regional --population empty
-npm run judge:simulation -- serve --directory C:\Karate4\tournament-server\judge-simulation-data\regional --port 3451
-```
-
-Open `http://127.0.0.1:3451`, choose **Judges > Import Judges**, and import the CSV
-above. It uses the normal header-alias import, not a special database insert.
-The original dataset/server is not overwritten. For a different starting date,
-generate a new CSV (output must not already exist):
-
-```powershell
-npm run judge:simulation-data -- csv --date 2030-01-15 --output C:\TournamentTests\regional-judges-2030.csv
-```
-
-After importing, generate one starting experience record for 30% of the judges
-currently in the Judge DB. The script reads the roster from the isolated
-simulation, calculates the count from the database size, and selects judges
-without replacement. Use `--percent` or `--seed` to override the defaults:
-
-```powershell
-npm run judge:simulation-data -- experience --url http://127.0.0.1:3451 --percent 30 --seed simulation-experience-v1
-```
-
-The target count is rounded from the Judge DB row count excluding both
-`UNKNOWN` and `UNCERTIFIED` certification entries. Roles are derived from
-certification: Corner receives `CORNER_JUDGE`, Regional and International
-receive `CENTER_JUDGE`, and SK/TK receives the shared `SK_TK` experience role.
-Uncertified judges are not assigned experience for now. The script errors if
-there are too few role-compatible entries to meet the target; it never assigns
-center experience to Corner judges or center/corner judging experience to
-SK/TK officials.
-
-The script requires the isolated local simulation, preflights selected
-profiles, and uses the shared API. It never writes SQLite directly, changes
-certifications, records tests, or verifies its own submissions. Each selected
-judge receives one prior Regional service record, submitted pending
-coordinator verification. Use **Experience > Verify**, then edit testing
-records and use the explicit coordinator **Grant** action when requirements
-are met. Reimporting the CSV preserves testing and experience, but its nonblank
-certification values will overwrite later awards: treat it as an initial
-population file, not a routine synchronization source after promotions.
-
-Starting-event dates are anchored to the environment's initial date (older
-environments without `initialDate` use their current date). Identical reruns
-report duplicates without creating new records. If a judge's certification has
-changed, generated roles may conflict with previous source records; the API
-reports the conflict rather than silently replacing history. The script commits
-per judge, reports errors and stops; rerun after correcting the cause.
-
-Production and simulation expose the same authorized management endpoints:
-
+- `GET /api/judge-management/status` returns `{exists: false}` when the selected
+  Judge DB is absent, or `{exists: true, count}` when it is present and verified.
+  The `x-judge-environment: simulation` header selects the Simulation DB;
+  without it, the Live DB is selected. Errors verifying an existing database
+  return an error response rather than reporting it as absent.
+- Tournament setup assesses the Live DB count against the registered competitor
+  total: 1-100 competitors uses red below 15, yellow at 15-24, and green at 25+;
+  101-300 uses red below 42, yellow at 42-55, and green at 56+; 301-500 uses
+  red below 70, yellow at 70-87, and green at 88+; 501+ uses red below 120,
+  yellow at 120-149, and green at 150+. Missing or empty databases and red
+  counts block activation; yellow counts warn but allow it.
 - `GET /api/judge-management/profile?associationId=...` returns
   `{asOf, revision, judge, tests, experience, eligibility}` for one member,
   case-insensitively. DOB remains private; unknown members return 404.
 - `POST /api/judge-management/experience` accepts
   `{revision, associationId, records}` and appends service records. Each record
   requires `eventId`, `eventName`, `eventDate`, `location`, `role`, `eventScope`,
-  `source` (`TOURNAMENT`, or `SIMULATION` only in the isolated environment),
+  `source` (`TOURNAMENT`, or `SIMULATION` only in the Simulation environment),
   `sourceId`, and optional `phase` (`P1`, `P2`, or blank).
   `eventDate` is the canonical event date, not the individual phase's service date;
   both phases of a two-day event must share it and the same `eventId`.
@@ -1805,24 +1737,29 @@ Production and simulation expose the same authorized management endpoints:
 
 Both POST responses use the existing management response/revision contract;
 append adds `added` and `duplicates`. Refresh the profile before further writes
-to obtain the current revision. Normal browser authorization restricts these
-endpoints to Administrator and Judging Coordinator.
+to obtain the current revision. Normal browser authorization restricts
+management details and mutations to Administrator and Judging Coordinator; the
+status endpoint is also available to Event Coordinators for tournament setup.
 
 Eligibility now counts distinct sanctioned events, not service rows: serving
-P1, P2, or multiple roles earns no more than one championship credit. Role details
-remain separate. Regional progression requires Corner service; International
+P1, P2, or multiple roles earns no more than one championship credit. Simulated
+service keeps one record per judge/event at the highest assigned ring role, with
+no phase distinction; other service records retain their role and phase details.
+Regional progression requires Corner service; International
 requires Center service and World judging experience. Existing verification
 exemptions for D5 and above remain in effect. API-created service records are
 read-only in the general edit form; verification is available in Experience.
 Legacy manual records remain editable and use event name/date as their identity.
-Schema version 5 migrates existing history without dropping records.
+Schema version 8 consolidates duplicate simulated event records while preserving
+the highest credited role.
 
-This shared append/verification interface is ready for future completed-service
-processing; result ingestion does not yet create experience automatically.
+This shared append/verification interface is used by simulation workspaces and
+simulated runs create pending experience from saved ring-role assignments at
+completion. Live result ingestion does not yet create experience automatically.
 
 ##### Judge assignments: event participation and P1/P2 preparation (Step 2)
 
-Select a tournament, then **Ring Management > Judge Assignments**. This is a
+Select a tournament, then **Day-of Operations > Judge Assignments**. This is a
 preparation workspace for the selected event, not an active-event-only page.
 Plan and save P1 and P2 independently before a one- or two-day event. Each phase
 has its own Black Belt/Gup discipline, configured rings, confirmed available
@@ -1853,16 +1790,24 @@ Role eligibility enforces current certification and rank on the event date:
 Regional/International for Center and arbitrator; Corner or above for Corner;
 SK/TK or above for SK/TK. Center/arbitrator require age 18, Corner age 16 (15
 In-House), and SK/TK follows the shared age rules (16, CDB 14, In-House 11).
-Corner certification at CDB does not authorize Corner service until Dan rank.
-Readiness for promotion never substitutes for an awarded certification.
+For P1, Center and Corner judges must be Sam Dan (D3) or higher. Qualified
+Cho Dan, E Dan and Gup-rank officials may serve as SK/TK; P2 may also use
+qualified Cho Dan and E Dan judges as Corners. Black Belt forms require Corner
+judges familiar with all competition forms. Corner certification at CDB does
+not authorize Corner service until Dan rank. Readiness for promotion never
+substitutes for an awarded certification.
 
 Confirm availability, select rings, reserve qualified arbitrators (typically
 2-4), then choose **Auto assign phase**. Required staffing is satisfied first
-while maximizing fully staffed rings: one Center, four Corners and one SK/TK
-for Black Belt, or one Center, two Corners and one SK/TK for Gup. Remaining
-qualified available officials fill toward the preferred seven-person ring
-(one Center, four Corners, two SK/TK). Shortfalls remain visible; the planner
-does not invent volunteers or use unqualified candidates.
+while maximizing staffed rings. Black Belt auto-assignment first targets one
+Center, four Corners and two SK/TKs per ring, then fills remaining rings with
+one SK/TK if needed. Gup rings use one Center, either two or four Corners, and
+one or two SK/TKs. Gup auto-assignment targets two SK/TKs per ring, falling
+back to one when needed, and upgrades a ring from two to four Corners only when
+two qualified officials are available. Shortfalls remain visible; the planner
+does not invent volunteers or use unqualified candidates. Assigned officials
+can be dragged back to the available list without clearing their confirmed
+phase availability.
 
 Within those staffing constraints, missing progression experience prefers
 SK/TK officials in SK/TK, Corner officials in Corner and Regional officials in
@@ -1872,12 +1817,21 @@ experience, verify service, pass tests or grant certification. Manual adjustment
 use the same qualification/availability checks. Arbitrators are reserved across
 the phase; they cannot also occupy a ring position in that phase.
 
+For P2 auto-assignment, eligible officials not assigned in P1 are prioritized
+first, followed by those who served below their highest role. Among comparable
+opportunities, lower certification levels are prioritized over International;
+manual priority and progression then guide the remaining choices.
+
 Save persists **both** phase plans in the selected event's
 `judge-assignments.json`. An official may serve once per phase, and in both phases.
 Removing phase availability clears that official's positions/arbitrator
 reservation in that phase. Changing a phase's discipline clears its assignments
 and arbitrators after confirmation. The other phase is unaffected.
-Incomplete staffing may be saved as a draft; invalid assignments cannot.
+Incomplete staffing may be submitted for review; invalid assignments cannot be
+saved. Event Coordinators and Administrators may prepare and submit proposals.
+Only a Judging Coordinator can approve a proposal, and a Judging Coordinator
+may also prepare and approve their own plan. A submitted proposal remains
+editable by Event Coordinators and Administrators until approval.
 Unsaved edits are guarded on navigation, event changes and page close.
 The Rings and Confirm phase availability sections retain their expanded/collapsed
 state during edits, and the availability list retains its scroll position.
@@ -1886,13 +1840,17 @@ provides a display-only candidate search. Select/clear-all controls change only
 the current phase's rings (clearing rings and positions requires confirmation).
 Arbitrator reservations use a persistent checkbox list with Association IDs;
 multiple reservations do not require reopening a dropdown. Saving remains
-explicit: **Save assignment changes** is accented only with unsaved edits and
-saves both incomplete phase drafts. Auto assign is highlighted separately and
-still produces an unsaved draft.
+explicit and saves both phases. Event Coordinators submit proposals for approval;
+Judging Coordinators can approve a saved proposal or save their own changes as
+approved. After approval, only a Judging Coordinator can amend the plan; each
+amendment remains approved and refreshes the approval attribution and time.
+Auto assign is highlighted separately and still produces an unsaved draft.
 Changes to profiles, volunteers, registration or event configuration invalidate
-stale saves. Planning locks when operational event use begins; Reset Run returns
-the event to preparation. Runtime reassignment and contact messaging remain
-separate work; a saved plan is not evidence that an official actually served.
+stale saves and approval; tablet judge plans are unavailable until the updated
+plan is approved. Planning locks when operational event use begins; Reset Run
+returns the event to preparation. Runtime reassignment and contact messaging
+remain separate work; a saved plan is not evidence that an official actually
+served. Simulation assignments do not require approval.
 
 The coordinator can also set a four-character event replacement PIN while
 saving the plans. The server stores only a salted verifier, never returns the
@@ -1915,7 +1873,8 @@ Focused validation: `npm run test:judge-assignments`.
 ##### Coordinator-recorded actual service (Step 3A)
 
 Open **Judge Management > Experience > Record Completed Service** in the normal
-application or isolated judge simulation. Select the judge by Association ID,
+application, then select the shared Simulation DB when recording simulated service.
+Select the judge by Association ID,
 enter a shared event ID, event name/date/scope, location, P1/P2 and actual role.
 For another judge or phase at an already recorded event, choose **Existing event**
 to reuse its identity. Use the event's canonical date even when P2 is on a second
@@ -1940,7 +1899,7 @@ wrong event and record it again under the correct event. Other API-created and
 legacy records cannot be corrected or withdrawn through these controls.
 Any pending experience entry can instead be **Rejected** with a required reason.
 Rejected entries remain in the audit history, cannot be verified, and never
-contribute to experience credit. In the isolated Judge Simulation only, select
+contribute to experience credit. In the shared Simulation Judge DB only, select
 entries for one event and the intended judge set, then **Reset selected simulation
 entries** to remove those test records, including rejected or verified entries, and
 rerun the same event/data. Production records remain in the audit history. These operations require
@@ -2007,9 +1966,9 @@ Focused validation:
 
 ##### Exercising certification upgrades (Step 4)
 
-Use the isolated judge simulation for lifecycle exercises; the same live
-eligibility, testing and award rules apply. Step 3A completed-service entry is
-sufficient; tablet integration (Step 3B) is not required.
+Use the shared Simulation Judge DB for lifecycle exercises; the same eligibility,
+testing and award rules apply. Step 3A completed-service entry is sufficient;
+tablet integration (Step 3B) is not required.
 
 1. Record actual service, then verify the qualifying logs in **Experience**.
    Eligibility recalculates after each change. Multiple phases at one
@@ -2044,11 +2003,12 @@ Run only the relevant tests:
 
 ##### Repeated events and new candidates (Step 5)
 
-Use the existing isolated dataset without reinitializing or reimporting its
-whole directory. Advance the simulation date between events; add a candidate
-with **Add Judge**, or import a CSV containing only the new candidates (include
-DOB for age checks). Reimporting nonblank certification values for existing
-judges can overwrite awards, so it is not a routine step between events.
+Use the shared Simulation Judge DB without deleting or rebuilding it between
+events. Add a candidate with **Add Judge**, or import a CSV containing only the
+new candidates (include DOB for age checks). Reimporting nonblank certification
+values for existing judges can overwrite awards, so it is not a routine step
+between events. Event-specific date, age, and assignment checks use the selected
+simulation event; the shared judge history remains available across workspaces.
 
 Follow each new candidate through the same written/practical attempts,
 coordinator awards, actual-service entry and verification as everyone else.
@@ -2057,7 +2017,7 @@ across its phases and roles. New candidates are not automatically event
 volunteers or available officials: register their event participation and
 confirm phase availability before planning assignments.
 
-The repeatable isolated scenarios cover:
+The repeatable automated scenarios cover:
 
 - Adding a candidate between events without changing the existing judges,
   tests or experience; advancing through SK/TK and Corner with failed attempts
@@ -2084,16 +2044,8 @@ Run the Step 5 scenarios and their directly related regressions with
 They create and clean their own isolated databases; no production dataset or
 tablet changes are required. Step 3B remains outstanding.
 
-For another independent dataset or port:
-
-```powershell
-npm run judge:simulation -- init --date 2030-01-15 --directory C:\TournamentTests\JudgeScenario2
-npm run judge:simulation -- serve --directory C:\TournamentTests\JudgeScenario2 --port 3451
-```
-
-The parent directory must exist. No live database files should be copied or
-imported into this test environment. Run focused validation with
-`npm run test:judge-simulation`.
+Focused tests create and clean temporary databases; they do not alter the shared
+Live or Simulation Judge DBs. Run them with `npm run test:judge-simulation`.
 
 #### Judge Management database and offline backup
 
@@ -2112,12 +2064,13 @@ history is changed only by the coordinator award action; all expiration dates
 are five years from the recorded grant date.
 
 The **Judge Management → Judges → Import Judges** action writes to the database
-shown as its Import target. In the main tournament-management app this is
-`judge-management-data/judges.db`; the isolated simulator uses the directory
-selected when its listener was started. **Reset Judge Database** clears all
-judges and their testing and experience records in that active database while
-preserving its schema and CSV import settings. It requires typing `CLEAR ALL
-JUDGES`; make an offline backup first if the records might be needed.
+shown as its Import target. The Live DB is `judge-management-data/judges.db`;
+the shared Simulation DB is `simulation-judge-management-data/judges.db`.
+**Reset Judge Database** clears all Live judges and their testing and experience
+records while preserving the schema and CSV import settings. It requires typing
+`CLEAR ALL JUDGES`; make an offline backup first if the records might be needed.
+Remove the shared Simulation DB only with **Delete Simulation DB** in the
+Administrator-only Simulation environment.
 
 To back up, **stop all three server services and any other process accessing this
 database** and allow them to finish shutting down. Copy the file to a protected
@@ -2187,8 +2140,9 @@ in-shell history traversal is restored to the importing page until completion.
 This does not prevent browser-level reloads, tab closure, or leaving the document
 through history outside the shell.
 
-The shared tournament selector scopes Competitors, Import, Divisions, and other
-preparation pages. Live pages explicitly reference the active tournament.
+The event selection on the Events page scopes Competitors, Import, Divisions,
+and other preparation pages. Live day-of pages explicitly reference the active
+tournament.
 Import retains its direct URL and browser history support; Competitors remains
 highlighted in the sidebar while importing.
 
@@ -2198,8 +2152,17 @@ No selection and missing dates are labeled explicitly. The separate Active Event
 indicator identifies the event used by day-of workflows.
 On day-of views the banner switches explicitly to **Active Event** and uses that
 event's configured date. Selecting a different event for preparation does not
-change the day-of context; activation is available only through the **Active Tournament**
-selector on Division Assignments and Head Table.
+change the day-of context. Selecting an existing tournament or saving a new
+tournament opens its setup overview on the Events page. The overview checklist
+links to the existing NAV workflows for competitors, saved divisions, volunteers,
+judge candidate review, ring assignments, and coordinator approval; it also
+reports whether the Live Judge DB is present in this Event Management System.
+That database-presence status is separate from checking individual volunteer
+qualifications, and the overview does not create the database. Activation remains
+a separate action and is disabled until all six requirements are met. The server
+verifies the same requirements when activation is requested. These readiness
+checks apply to tournaments, not simulations, which retain their separate setup
+flow.
 Ring Judges and Judge Assignments instead use the selected preparation tournament
 and never activate it.
 Selecting the current active tournament makes no request and needs no confirmation.
@@ -2212,8 +2175,7 @@ without an active tournament so the chooser can be used; no live rings are reque
 until a tournament is active. An open
 day-of view reports No active event or Unavailable rather than falling back to
 the selected event. Division Assignments, Head Table, and competitor lookup
-remain integrated; planned Ring Management destinations expose only this activation
-selector, not ring-writing actions.
+remain integrated; day-of destinations do not activate or switch tournaments.
 Restart the server after backend changes; refreshing the page alone does not reload server code.
 
 ### Integrated Ring Assignment
@@ -2229,6 +2191,9 @@ compact **Show competitors / Hide competitors** controls toggle the roster.
 Remove is a low-emphasis queue action; Reset ring is a subdued maintenance
 action separated below the details and still requires confirmation.
 Queue removal and confirmed ring reset use the existing ring APIs.
+Assign divisions only after a ring has a fresh tablet heartbeat. If a division is
+already active, another can be queued only after the active division reaches
+Awards; the server enforces both conditions and the page explains why.
 The board refreshes every ten seconds while this view is open and also has a
 manual Refresh action. Errors are displayed explicitly. Requests include the
 active event name so a change of active event rejects stale ring operations.
@@ -2246,8 +2211,8 @@ without horizontal scrolling and remain distinct click/drag targets.
 Status) with **Create Tournament**. Click a name to inspect/edit its settings in
 the full center workspace, retaining the banner and navigation; settings do not
 use a modal or side details panel. **Save** persists without activating.
-Create/edit has no activation or registration-import actions. Use Ring Management's
-**Active Tournament** selector for activation and **Import Registration** on
+Create/edit has no activation or registration-import actions. Use the sidebar
+**Tournament** selector for activation and **Import Registration** on
 Competitors for import (the internal import URL remains supported).
 Activation primes the target tournament's database cache before atomically writing
 the active pointer; a priming failure leaves the previous pointer and live cache intact.
