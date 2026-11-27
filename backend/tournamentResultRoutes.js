@@ -17,23 +17,28 @@ function readRoster(file) {
     });
   });
 }
-function createTournamentResultRouter({ eventsRoot, runsRoot }) {
+function createTournamentResultRouter({ eventsRoot, runsRoot, includeSimulationRuns = false }) {
   const router = express.Router();
   router.get('/tournament-results', async (req, res) => {
     try {
       if (typeof req.query.eventName !== 'string') return res.status(400).json({ error: 'An explicit eventName is required.' });
       const name = normalizeEventName(req.query.eventName), eventDir = path.join(eventsRoot, name);
       if (!fs.existsSync(path.join(eventDir, 'tournament.db'))) return res.status(404).json({ error: 'Tournament database not found.' });
-      const sources = [{ id: 'live', label: 'Live tournament', simulation: false }];
-      for (const id of fs.existsSync(runsRoot) ? fs.readdirSync(runsRoot) : []) {
+      const sources = [{
+        id: 'live',
+        label: includeSimulationRuns ? 'Simulated tournament' : 'Live tournament',
+        simulation: includeSimulationRuns,
+        run: false
+      }];
+      for (const id of includeSimulationRuns && fs.existsSync(runsRoot) ? fs.readdirSync(runsRoot) : []) {
         const file = path.join(runsRoot, id, 'manifest.json');
         if (!fs.existsSync(file)) continue;
         const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
-        if (manifest.sourceEventName === name) sources.push({ id, label: `Simulation — ${manifest.status} — ${manifest.createdAt}`, simulation: true });
+        if (manifest.sourceEventName === name) sources.push({ id, label: `Simulation — ${manifest.status} — ${manifest.createdAt}`, simulation: true, run: true });
       }
       const sourceId = req.query.source || 'live', source = sources.find((row) => row.id === sourceId);
       if (!source) return res.status(404).json({ error: 'Result source not found for this tournament.' });
-      const dir = source.simulation ? path.join(runsRoot, source.id) : eventDir;
+      const dir = source.run ? path.join(runsRoot, source.id) : eventDir;
       const settings = {};
       for (const kind of Object.keys(rules.schemas)) {
         const file = path.join(eventDir, `${kind}.json`);
@@ -50,9 +55,9 @@ function createTournamentResultRouter({ eventsRoot, runsRoot }) {
         const previous = packets.get(String(key));
         if (!previous || Date.parse(record.completedAt) > Date.parse(previous.completedAt)) packets.set(String(key), record);
       }
-      const roster = source.simulation ? JSON.parse(fs.readFileSync(path.join(dir, 'groups.json'), 'utf8')).flatMap((group) => group.competitors) :
+      const roster = source.run ? JSON.parse(fs.readFileSync(path.join(dir, 'groups.json'), 'utf8')).flatMap((group) => group.competitors) :
         await readRoster(path.join(eventDir, 'tournament.db'));
-      const date = source.simulation
+      const date = source.run
         ? JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')).tournamentDate
         : JSON.parse(fs.readFileSync(path.join(eventDir, 'event-config.json'), 'utf8')).date;
       res.json({ eventName: name, source, sources, ...aggregate({ packets: [...packets.values()], roster, settings, date, simulation: source.simulation }) });

@@ -9,7 +9,8 @@ test('phase planner confirms competitor agreement, preserves other phase, saves 
     return nodes.get(id);
   };
   const empty = (discipline) => ({ discipline, rings: [], available: [], arbitrators: [], assignments: {} });
-  let state = { revision: null, sourceRevision: 's1', configurationLocked: false, rings: ['A1'],
+  let state = { revision: null, sourceRevision: 's1', configurationLocked: false,
+    approvalRequired: false, rings: ['A1'],
     judgeRanks: [{ code: 'D1', label: 'Cho Dan' }, { code: 'G5', label: '5th Gup' }],
     phases: { P1: empty('black-belt'), P2: empty('gup') },
     judges: [
@@ -78,6 +79,160 @@ test('empty assignment page explains which tournament selector loads each panel'
   assert.match(node('jaNotice').textContent, /Tournament for this page.*selector above.*judges and rings/);
   assert.match(node('jaAvailabilityPanel').innerHTML, /No judge list is loaded/);
   assert.match(node('jaRingPlanning').innerHTML, /No tournament rings are loaded/);
+});
+
+test('P2 candidate ordering mirrors service opportunity and certification priorities', async () => {
+  const nodes = new Map(), calls = [];
+  const node = (id) => {
+    if (!nodes.has(id)) nodes.set(id, { value: '', innerHTML: '', textContent: '', handlers: {},
+      setAttribute() {}, addEventListener(name, fn) { this.handlers[name] = fn; } });
+    return nodes.get(id);
+  };
+  const judge = (id, certification) => ({
+    id, name: id, associationId: id, rank: 'D1', certification, priority: 6,
+    sources: ['volunteer'], potential: false,
+    roles: { center: ['REGIONAL', 'INTERNATIONAL'].includes(certification),
+      corner: certification === 'CORNER', sktk: certification === 'SK_TK', arbitrator: false }
+  });
+  const served = judge('served-regional', 'REGIONAL');
+  const unselectedInternational = judge('unselected-international', 'INTERNATIONAL');
+  const unselectedRegional = judge('unselected-regional', 'REGIONAL');
+  const judges = [served, unselectedInternational, unselectedRegional,
+    judge('corner-1', 'CORNER'), judge('corner-2', 'CORNER'), judge('sktk', 'SK_TK')];
+  const empty = (discipline, assignments = {}) => ({
+    discipline, rings: ['A1'], available: judges.map((official) => official.id),
+    arbitrators: [], assignments
+  });
+  const state = {
+    revision: 'r1', sourceRevision: 's1', configurationLocked: false, rings: ['A1'], judges,
+    judgeRanks: [],
+    phases: {
+      P1: empty('black-belt', { A1: { center: [served.id], corner: [], sktk: [] } }),
+      P2: empty('gup')
+    }
+  };
+  const workspace = create({
+    document: { getElementById: node }, selectedEvent: () => 'Event', confirm: () => true,
+    request: async (url, options) => {
+      calls.push({ url, options });
+      return options?.method === 'POST'
+        ? { operatingRings: 1, assignments: { A1: { center: [unselectedRegional.id], corner: [], sktk: [] } } }
+        : structuredClone(state);
+    }
+  });
+  await workspace.load();
+  node('jaPhase').value = 'P2';
+  node('jaPhase').handlers.change();
+  const html = node('jaAvailabilityPanel').innerHTML;
+  assert.ok(html.indexOf('data-ja-candidate="unselected-regional"') <
+    html.indexOf('data-ja-candidate="unselected-international"'));
+  assert.ok(html.indexOf('data-ja-candidate="unselected-international"') <
+    html.indexOf('data-ja-candidate="served-regional"'));
+  assert.match(node('jaBuildHint').textContent, /not used at their highest role in P1.*lower certifications/);
+  await node('jaAuto').handlers.click();
+  assert.equal(calls.at(-1).url, '/api/judge-assignments/auto?eventName=Event');
+  assert.equal(JSON.parse(calls.at(-1).options.body).phaseName, 'P2');
+});
+
+test('assignment rings use drag targets without per-role dropdowns', async () => {
+  const nodes = new Map();
+  const node = (id) => {
+    if (!nodes.has(id)) nodes.set(id, { value: '', innerHTML: '', textContent: '', handlers: {},
+      setAttribute() {}, addEventListener(name, fn) { this.handlers[name] = fn; } });
+    return nodes.get(id);
+  };
+  const judge = (id, rank) => ({ id, name: id, associationId: id, rank, certification: 'CORNER',
+    priority: 6, sources: ['volunteer'], potential: false,
+    roles: { center: true, corner: true, sktk: true, arbitrator: false } });
+  const state = {
+    revision: 'r1', sourceRevision: 's1', configurationLocked: false, approvalRequired: false,
+    rings: ['A1', 'A2'], judgeRanks: [
+      { code: 'D1', label: 'Cho Dan' }, { code: 'D2', label: 'E Dan' }, { code: 'D3', label: 'Sam Dan' }
+    ],
+    phases: {
+      P1: { discipline: 'black-belt', rings: ['A1'], available: ['D1', 'D2', 'D3'],
+        arbitrators: [], assignments: {} },
+      P2: { discipline: 'gup', rings: ['A2'], available: ['D1', 'D2', 'D3'], arbitrators: [], assignments: {} }
+    },
+    judges: [judge('D1', 'D1'), judge('D2', 'D2'), judge('D3', 'D3')]
+  };
+  const workspace = create({ document: { getElementById: node }, selectedEvent: () => 'Event',
+    request: async () => structuredClone(state) });
+  await workspace.load();
+  const p1Markup = node('jaRingPlanning').innerHTML;
+  assert.doesNotMatch(p1Markup, /<select\b/);
+  for (const role of ['center', 'corner', 'sktk']) {
+    assert.match(p1Markup, new RegExp(`data-ja-role-target data-ring="A1" data-role="${role}"`));
+  }
+
+  node('jaPhase').value = 'P2';
+  node('jaPhase').handlers.change();
+  const p2Markup = node('jaRingPlanning').innerHTML;
+  assert.doesNotMatch(p2Markup, /<select\b/);
+  assert.match(p2Markup, /data-ja-role-target data-ring="A2" data-role="center"/);
+  assert.match(p2Markup, /data-ja-role-target data-ring="A2" data-role="corner"/);
+  assert.match(p2Markup, /data-ja-role-target data-ring="A2" data-role="sktk"/);
+  assert.match(p2Markup, /SK\/TK 0 \(minimum 1; target 2\)/);
+});
+
+test('availability supports Shift-click ranges and filtered bulk actions', async () => {
+  const nodes = new Map();
+  const node = (id) => {
+    if (!nodes.has(id)) nodes.set(id, { value: '', innerHTML: '', textContent: '', handlers: {},
+      setAttribute() {}, addEventListener(name, fn) { this.handlers[name] = fn; } });
+    return nodes.get(id);
+  };
+  const empty = (discipline) => ({ discipline, rings: [], available: [], arbitrators: [], assignments: {} });
+  let state = {
+    revision: null, sourceRevision: 's1', configurationLocked: false, rings: ['A1'],
+    phases: { P1: empty('black-belt'), P2: empty('gup') },
+    judges: ['A', 'B', 'C'].map((id) => ({ id, name: `Judge ${id}`, associationId: id,
+      priority: 6, potential: id !== 'A', sources: ['volunteer'], certification: 'REGIONAL',
+      roles: { center: true, corner: true, sktk: true, arbitrator: true } }))
+  };
+  const confirmations = [];
+  const workspace = create({ document: { getElementById: node }, selectedEvent: () => 'Event',
+    confirm: (message) => { confirmations.push(message); return true; },
+    request: async (_url, options) => {
+      if (options?.method === 'PUT') state = { ...state, revision: 'saved', phases: JSON.parse(options.body).phases };
+      return structuredClone(state);
+    } });
+  await workspace.load();
+  const availableTarget = (id) => ({
+    checked: true,
+    getAttribute: (name) => name === 'data-ja-available' ? id : null,
+    hasAttribute: (name) => name === 'data-ja-available'
+  });
+  const clickAvailable = (id, shiftKey = false) => node('jaContent').handlers.click({
+    target: availableTarget(id), shiftKey
+  });
+  const changeAvailable = (id, checked = true) => node('jaContent').handlers.change({
+    target: { checked, value: '', getAttribute: (name) => name === 'data-ja-available' ? id : null }
+  });
+  clickAvailable('A');
+  changeAvailable('A');
+  clickAvailable('C', true);
+  changeAvailable('C');
+  assert.match(confirmations[0], /all 2 selected potential judges have agreed/);
+  for (const id of ['A', 'B', 'C']) {
+    assert.match(node('jaAvailabilityPanel').innerHTML, new RegExp(`data-ja-available="${id}" checked`));
+  }
+
+  node('jaSearch').value = 'Judge B';
+  node('jaSearch').handlers.input();
+  const clickAction = (attribute) => node('jaContent').handlers.click({ target: {
+    hasAttribute: (name) => name === attribute,
+    getAttribute: () => null
+  } });
+  clickAction('data-ja-clear-visible');
+  node('jaSearch').value = '';
+  node('jaSearch').handlers.input();
+  assert.match(node('jaAvailabilityPanel').innerHTML, /data-ja-available="A" checked/);
+  assert.doesNotMatch(node('jaAvailabilityPanel').innerHTML.match(/data-ja-available="B"[^>]*>/)?.[0] || '', /checked/);
+  clickAction('data-ja-mark-visible');
+  assert.match(node('jaAvailabilityPanel').innerHTML.match(/data-ja-available="B"[^>]*>/)?.[0] || '', /checked/);
+  await node('jaSave').handlers.click();
+  assert.deepEqual(state.phases.P1.available, ['A', 'C', 'B']);
 });
 
 test('planner saves the coordinator-created event PIN without reading it back', async () => {
@@ -298,7 +453,7 @@ test('planner groups phase and discipline and shows the judge list by default', 
   assert.deepEqual(state.phases.P1.assignments, {});
   assert.deepEqual(state.phases.P1.arbitrators, []);
   assert.equal(node('jaDiscipline').value, 'black-belt');
-  assert.match(node('jaNotice').textContent, /Assignments saved for P1 and P2/);
+  assert.match(node('jaNotice').textContent, /Assignments submitted for Judging Coordinator approval/);
   state = { ...state, phases: { ...state.phases, P1: { ...state.phases.P1, assignments: {
     A1: { center: ['BB'], corner: ['BB', 'BB', 'BB', 'BB'], sktk: ['BB', 'BB'] }
   } } } };
@@ -320,17 +475,17 @@ test('assignment actions sit in the assignment panel with compact ring controls'
   assert.match(styles, /\.ja-card \{[^}]*padding: 4px;/);
   assert.match(styles, /\.ja-role \{[^}]*font-size: 11px;/);
   assert.match(styles, /\.ja-roster-table td \{[^}]*font-size: 11px;/);
-  assert.match(styles, /button\[data-ja-remove\].*?min-height: 22px !important;.*?padding: 0 4px !important;/);
+  assert.match(styles, /button\[data-ja-unarb\].*?min-height: 22px !important;.*?padding: 0 4px !important;/);
   assert.match(styles, /\.ja-arbitrator-reserves \{[^}]*display: flex;/);
   assert.match(styles, /\.ja-arbitrator-reserve \{[^}]*font-size: \.82rem;/);
   assert.match(styles, /button\[data-ja-unarb\] \{[^}]*min-height: 18px !important;[^}]*background: #b42318; color: #fff;[^}]*font-size: 10px;/);
   assert.match(styles, /#judgeAssignmentsView \.ja-panel \{[^}]*border: 1px solid #748196;[^}]*background: #f6f8fb;/);
   assert.match(styles, /#judgeAssignmentsView \.ja-card \{[^}]*border: 1px solid #6f7c8e;[^}]*background: #e9eef4;/);
   assert.match(styles, /#judgeAssignmentsView \.ja-roster-table th \{[^}]*background: #e2e8f0;[^}]*border-bottom: 2px solid #748196;/);
-  assert.match(html, /class="ja-drag-instructions">Drag between assigned judges to swap; drag between an assignment and an available judge to replace\./);
+  assert.match(html, /class="ja-drag-instructions">Drag between assigned judges to swap; drag between a ring role and the available list to move judges\./);
 });
 
-test('planner swaps assigned judges and replaces them only with eligible available candidates', async () => {
+test('planner swaps assigned judges and moves eligible available candidates into open roles', async () => {
   const nodes = new Map(), saved = [];
   const node = (id) => {
     if (!nodes.has(id)) nodes.set(id, { value: '', innerHTML: '', textContent: '', handlers: {}, hidden: true,
@@ -338,11 +493,11 @@ test('planner swaps assigned judges and replaces them only with eligible availab
       addEventListener(name, fn) { this.handlers[name] = fn; } });
     return nodes.get(id);
   };
-  const judge = (id, roles) => ({ id, name: id, associationId: id, rank: 'D1', sources: ['volunteer'], potential: false,
+  const judge = (id, roles) => ({ id, name: id, associationId: id, rank: 'D3', sources: ['volunteer'], potential: false,
     certification: 'REGIONAL', roles });
   const available = ['A', 'B', 'FREE', 'UNQUALIFIED'];
   let state = { revision: 'v1', sourceRevision: 's1', configurationLocked: false, rings: ['R1'],
-    judgeRanks: [{ code: 'D1', label: 'Cho Dan' }],
+    judgeRanks: [{ code: 'D3', label: 'Sam Dan' }],
     phases: { P1: { discipline: 'black-belt', rings: ['R1'], available, arbitrators: [],
       assignments: { R1: { center: [], corner: ['A', 'B'], sktk: [] } } },
       P2: { discipline: 'black-belt', rings: [], available: [], arbitrators: [], assignments: {} } },
@@ -360,23 +515,37 @@ test('planner swaps assigned judges and replaces them only with eligible availab
       return structuredClone(state);
     } });
   await workspace.load();
-  assert.match(node('jaAvailabilityPanel').innerHTML, /<span class="ja-rank">Cho Dan<\/span>/);
-  assert.match(node('jaRingPlanning').innerHTML, /<span>A \(A\)<\/span><span class="ja-rank">Cho Dan<\/span>/);
+  assert.match(node('jaAvailabilityPanel').innerHTML, /<span class="ja-rank">Sam Dan<\/span>/);
+  assert.match(node('jaRingPlanning').innerHTML, /<span>A \(A\)<\/span><span class="ja-rank">Sam Dan<\/span>/);
   assert.doesNotMatch(node('jaRingPlanning').innerHTML, /Name:|Dan #:|Rank:/);
-  const element = (attributes, kind) => ({
+  const element = (attributes) => ({
     getAttribute(name) { return attributes[name] ?? null; },
     closest(selector) {
-      return selector.includes(`data-ja-${kind}`) ? this : null;
+      if (selector.includes('[data-ja-assignment]') && Object.hasOwn(attributes, 'data-ja-assignment')) return this;
+      if (selector.includes('[data-ja-role-target]') && Object.hasOwn(attributes, 'data-ja-role-target')) return this;
+      if (selector.includes('[data-ja-candidate]') && Object.hasOwn(attributes, 'data-ja-candidate')) return this;
+      if (selector.includes('[data-ja-available-pool]') && Object.hasOwn(attributes, 'data-ja-available-pool')) return this;
+      return null;
     },
     setAttribute(name, value) { this[name] = value; },
     removeAttribute(name) { delete this[name]; },
     classList: { add() {}, remove() {} },
     contains() { return false; }
   });
-  const assignment = (id, index) => element({
-    'data-ja-assignment': id, 'data-ring': 'R1', 'data-role': 'corner', 'data-index': String(index)
-  }, 'assignment');
-  const candidate = (id) => element({ 'data-ja-candidate': id }, 'candidate');
+  const assignment = (id, index, position = 'corner') => element({
+    'data-ja-assignment': id, 'data-ring': 'R1', 'data-role': position, 'data-index': String(index)
+  });
+  const role = (ring, position) => element({
+    'data-ja-role-target': '', 'data-ring': ring, 'data-role': position
+  });
+  const candidate = (id) => element({ 'data-ja-candidate': id });
+  const availablePool = element({ 'data-ja-available-pool': '' });
+  const candidateInPool = (id) => {
+    const row = candidate(id), closest = row.closest.bind(row);
+    row.closest = (selector) => selector.includes('[data-ja-available-pool]')
+      ? availablePool : closest(selector);
+    return row;
+  };
   const fire = (name, target) => {
     const event = { target, prevented: false, preventDefault() { this.prevented = true; } };
     node('jaContent').handlers[name](event);
@@ -384,22 +553,27 @@ test('planner swaps assigned judges and replaces them only with eligible availab
   };
   const start = (target) => fire('dragstart', target);
   start(assignment('A', 0));
-  assert.match(node('jaDragHint').textContent, /Drop on another assigned judge/);
+  assert.match(node('jaDragHint').textContent, /swap positions/);
   assert.equal(fire('dragover', assignment('B', 1)).prevented, true);
   fire('drop', assignment('B', 1));
   assert.equal(node('jaDragHint').hidden, true);
 
+  start(assignment('A', 1));
+  assert.equal(fire('dragover', candidateInPool('A')).prevented, true,
+    'dropping onto the assigned judge’s own roster row returns them to the pool');
+  fire('drop', candidateInPool('A'));
+
   start(candidate('FREE'));
-  assert.equal(fire('dragover', assignment('B', 0)).prevented, true);
-  fire('drop', assignment('B', 0));
+  assert.equal(fire('dragover', role('R1', 'corner')).prevented, true);
+  fire('drop', role('R1', 'corner'));
   start(candidate('UNQUALIFIED'));
-  assert.equal(fire('dragover', assignment('FREE', 0)).prevented, false);
-  fire('drop', assignment('FREE', 0));
+  assert.equal(fire('dragover', role('R1', 'corner')).prevented, false);
+  fire('drop', role('R1', 'corner'));
   await node('jaSave').handlers.click();
 
-  assert.deepEqual(saved, [['FREE', 'A']]);
-  assert.deepEqual(state.phases.P1.assignments.R1.corner, ['FREE', 'A']);
-  assert.deepEqual(state.phases.P1.available, available, 'swapping does not remove either judge from availability');
+  assert.deepEqual(saved, [['B', 'FREE']]);
+  assert.deepEqual(state.phases.P1.assignments.R1.corner, ['B', 'FREE']);
+  assert.deepEqual(state.phases.P1.available, available, 'assignments do not clear phase availability');
 });
 
 test('lifecycle tables share bounded sticky whole headers without overlapping Ring Judges filter rows', () => {
@@ -558,4 +732,158 @@ test('service review is read-only, guards stale plans and failures, escapes valu
   selected = '';
   await workspace.load();
   assert.match(node('srNotice').textContent, /Select an isolated event/);
+});
+
+test('assignment UI submits proposals, restricts approved plans, and lets Judging Coordinators approve amendments', async () => {
+  const nodes = new Map(), writes = [];
+  const node = (id) => {
+    if (!nodes.has(id)) nodes.set(id, { value: '', innerHTML: '', textContent: '', handlers: {},
+      setAttribute(name, value) { this[name] = value; }, addEventListener(name, fn) { this.handlers[name] = fn; } });
+    return nodes.get(id);
+  };
+  const empty = (discipline) => ({ discipline, rings: ['A1'], available: [], arbitrators: [], assignments: {} });
+  let state = {
+    revision: 'r1', sourceRevision: 's1', configurationLocked: false, approvalRequired: true,
+    approvalStatus: 'pending', submittedBy: null, submittedAt: null, rings: ['A1'], judgeRanks: [],
+    phases: { P1: empty('black-belt'), P2: empty('gup') }, judges: []
+  };
+  let approver = false;
+  const workspace = create({ document: { getElementById: node }, selectedEvent: () => 'Event',
+    confirm: () => true, canApprove: () => approver,
+    request: async (_url, options) => {
+      if (options?.method === 'PUT') {
+        const body = JSON.parse(options.body);
+        writes.push(body);
+        state = { ...state, revision: `r${writes.length + 1}`, phases: body.phases,
+          approvalStatus: body.approvalAction === 'approve' ? 'approved' : 'pending',
+          submittedBy: body.approvalAction === 'submit' ? 'event-coordinator' : state.submittedBy,
+          submittedAt: body.approvalAction === 'submit' ? '2026-01-15T10:00:00.000Z' : state.submittedAt,
+          approvedBy: body.approvalAction === 'approve' ? 'judge-coordinator' : null,
+          approvedAt: body.approvalAction === 'approve' ? '2026-01-15T11:00:00.000Z' : null };
+      }
+      return structuredClone(state);
+    } });
+  await workspace.load();
+  node('jaDiscipline').value = 'gup';
+  node('jaDiscipline').handlers.change();
+  await node('jaSave').handlers.click();
+  assert.equal(writes[0].approvalAction, 'submit');
+  assert.equal(node('jaNotice').textContent, 'Assignments submitted for Judging Coordinator approval.');
+  assert.match(node('jaApprovalState').textContent, /Pending approval.*event-coordinator/);
+
+  await workspace.load();
+  assert.equal(node('jaSave').disabled, true, 'a clean pending plan is read-only to the proposer');
+  approver = true;
+  await workspace.load();
+  node('jaDiscipline').value = 'black-belt';
+  node('jaDiscipline').handlers.change();
+  await node('jaSave').handlers.click();
+  assert.equal(writes[1].approvalAction, 'approve');
+  assert.equal(state.approvalStatus, 'approved');
+  assert.equal(node('jaNotice').textContent, 'Assignments saved and approved for P1 and P2.');
+
+  approver = false;
+  await workspace.load();
+  assert.equal(node('jaSave').disabled, true);
+  assert.equal(node('jaAuto').disabled, true);
+  assert.match(node('jaRingPlanning').innerHTML, /data-ja-ring="A1"[^>]*disabled/);
+  assert.match(node('jaApprovalState').textContent, /Approved by judge-coordinator/);
+  await node('jaSave').handlers.click();
+  assert.equal(writes.length, 2, 'read-only controls do not issue a save even if their handler is invoked');
+});
+
+test('dragging between a ring and the available pool moves judges and rejects full rings', async () => {
+  const nodes = new Map(), writes = [];
+  const node = (id) => {
+    if (!nodes.has(id)) nodes.set(id, { value: '', innerHTML: '', textContent: '', handlers: {},
+      setAttribute() {}, addEventListener(name, fn) { this.handlers[name] = fn; } });
+    return nodes.get(id);
+  };
+  const judge = (id, roles) => ({ id, name: id, associationId: id, rank: 'D3',
+    certification: 'REGIONAL', sources: ['volunteer'], potential: false, roles });
+  let state = {
+    revision: 'r1', sourceRevision: 's1', configurationLocked: false, approvalRequired: false,
+    rings: ['R1'], judgeRanks: [{ code: 'D3', label: 'Sam Dan' }],
+    phases: {
+      P1: { discipline: 'black-belt', rings: [], available: [], arbitrators: [], assignments: {} },
+      P2: { discipline: 'gup', rings: ['R1'], available: ['CENTER', 'C1', 'C2', 'C3', 'C4', 'C5', 'EXTRA', 'INVALID'],
+        arbitrators: [], assignments: { R1: { center: ['CENTER'], corner: ['C1', 'C2'], sktk: ['INVALID'] } } }
+    },
+    judges: [judge('CENTER', { center: true, corner: false, sktk: false }),
+      ...['C1', 'C2', 'C3', 'C4', 'C5', 'EXTRA'].map((id) => judge(id, { center: false, corner: true, sktk: true })),
+      judge('INVALID', { center: false, corner: false, sktk: true })]
+  };
+  const validGup = (assignment) => assignment.center.length === 1 &&
+    [2, 4].includes(assignment.corner.length) && [1, 2].includes(assignment.sktk.length);
+  const workspace = create({ document: { getElementById: node }, selectedEvent: () => 'Event',
+    confirm: () => true,
+    request: async (_url, options) => {
+      if (options?.method === 'PUT') {
+        const body = JSON.parse(options.body);
+        const assignment = body.phases.P2.assignments.R1;
+        if (Object.values(assignment).some((ids) => ids.length) && !validGup(assignment)) {
+          throw new Error('Each staffed Gup ring must have one Center, either two or four Corners, and one or two SK/TKs.');
+        }
+        writes.push(body.phases.P2);
+        state = { ...state, revision: 'r2', phases: body.phases };
+      }
+      return structuredClone(state);
+    } });
+  await workspace.load();
+  node('jaPhase').value = 'P2';
+  node('jaPhase').handlers.change();
+  assert.doesNotMatch(node('jaRingPlanning').innerHTML, /Return to available pool/);
+  const element = (attributes) => ({
+    getAttribute(name) { return attributes[name] ?? null; },
+    closest(selector) {
+      if (selector.includes('[data-ja-assignment]') && Object.hasOwn(attributes, 'data-ja-assignment')) return this;
+      if (selector.includes('[data-ja-role-target]') && Object.hasOwn(attributes, 'data-ja-role-target')) return this;
+      if (selector.includes('[data-ja-candidate]') && Object.hasOwn(attributes, 'data-ja-candidate')) return this;
+      if (selector.includes('[data-ja-available-pool]') && Object.hasOwn(attributes, 'data-ja-available-pool')) return this;
+      return null;
+    },
+    setAttribute() {}, removeAttribute() {}, classList: { add() {}, remove() {} }, contains() { return false; }
+  });
+  const assignment = (id, index, position = 'corner') => element({
+    'data-ja-assignment': id, 'data-ring': 'R1', 'data-role': position, 'data-index': String(index)
+  });
+  const role = (position) => element({ 'data-ja-role-target': '', 'data-ring': 'R1', 'data-role': position });
+  const candidate = (id) => element({ 'data-ja-candidate': id });
+  const pool = () => element({ 'data-ja-available-pool': '' });
+  const fire = (name, target) => {
+    const event = { target, prevented: false, preventDefault() { this.prevented = true; } };
+    node('jaContent').handlers[name](event);
+    return event;
+  };
+  const start = (target) => fire('dragstart', target);
+  start(assignment('INVALID', 0, 'sktk'));
+  assert.equal(fire('dragover', pool()).prevented, true, 'invalid legacy assignments can still be returned to the pool');
+  fire('drop', pool());
+  start(assignment('C1', 0));
+  assert.equal(fire('dragover', pool()).prevented, true);
+  fire('drop', pool());
+  start(candidate('C3'));
+  assert.equal(fire('dragover', role('corner')).prevented, true);
+  fire('drop', role('corner'));
+  start(candidate('EXTRA'));
+  assert.equal(fire('dragover', role('sktk')).prevented, true);
+  fire('drop', role('sktk'));
+  await node('jaSave').handlers.click();
+
+  start(candidate('C4'));
+  fire('drop', role('corner'));
+  await node('jaSave').handlers.click();
+  assert.match(node('jaNotice').textContent, /Each staffed Gup ring/);
+
+  start(candidate('C5'));
+  fire('drop', role('corner'));
+  await node('jaSave').handlers.click();
+
+  start(candidate('C1'));
+  assert.equal(fire('dragover', role('corner')).prevented, false, 'a fifth Corner cannot be added to a full ring');
+  assert.deepEqual(writes.map((write) => write.assignments.R1.corner), [['C2', 'C3'], ['C2', 'C3', 'C4', 'C5']]);
+  assert.deepEqual(writes.map((write) => write.assignments.R1.sktk), [['EXTRA'], ['EXTRA']]);
+  assert.deepEqual(writes[0].available, ['CENTER', 'C1', 'C2', 'C3', 'C4', 'C5', 'EXTRA', 'INVALID']);
+  assert.deepEqual(state.phases.P2.assignments.R1.corner, ['C2', 'C3', 'C4', 'C5']);
+  assert.deepEqual(state.phases.P2.available, ['CENTER', 'C1', 'C2', 'C3', 'C4', 'C5', 'EXTRA', 'INVALID']);
 });

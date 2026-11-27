@@ -4,7 +4,7 @@
   <script src="/assets/browser-session.js"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Tournament Management System</title>
+  <title>Event Management System</title>
   <style>
     :root {
       color-scheme: light;
@@ -98,7 +98,7 @@
     }
 
     .content.import-wide {
-      grid-template-columns: 220px minmax(0, 1fr) 360px;
+      grid-template-columns: 280px minmax(0, 1fr) 360px;
     }
 
     #importDetails .table-wrap {
@@ -128,7 +128,7 @@
 
     .content {
       display: grid;
-      grid-template-columns: 220px minmax(0, 1fr) 340px;
+      grid-template-columns: 280px minmax(0, 1fr) 340px;
       gap: 10px;
       padding: 12px;
       align-items: start;
@@ -252,6 +252,8 @@
     #judgeAssignmentsView .ja-filter-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
     #judgeAssignmentsView .ja-filter-controls label { display: grid; flex: 1 1 180px; gap: 4px; margin: 0; }
     #judgeAssignmentsView .ja-filter-controls input { width: 100%; min-width: 0; }
+    #judgeAssignmentsView .ja-availability-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0; }
+    #judgeAssignmentsView .ja-availability-actions span { color: var(--text-soft); font-size: .85rem; }
     #judgeAssignmentsView .ja-empty { margin: 4px 0; color: var(--text-soft); }
     #judgeAssignmentsView .ja-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 4px; }
     #judgeAssignmentsView .ja-card { min-width: 0; border: 1px solid #6f7c8e; padding: 4px; border-radius: 6px; background: #e9eef4; font-size: .85rem; line-height: 1.15; }
@@ -259,6 +261,7 @@
     #judgeAssignmentsView .ja-role { min-width: 0; margin: 2px 0; padding: 2px 4px; border: 1px solid #8793a3; border-radius: 4px; background: #fff; font-size: 11px; line-height: 1.15; }
     #judgeAssignmentsView .ja-role legend { padding: 0 2px; font-weight: 700; }
     #judgeAssignmentsView .ja-role p { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin: 0; }
+    #judgeAssignmentsView .ja-role .ja-drop-zone { display: block; padding: 3px 5px; border: 1px dashed #8793a3; color: #526174; }
     #judgeAssignmentsView .ja-assignment-person { gap: 2px 7px !important; }
     #judgeAssignmentsView .ja-assignment-person > span { min-width: 0; }
     #judgeAssignmentsView .ja-assignment-person strong { color: #344255; }
@@ -266,7 +269,7 @@
     #judgeAssignmentsView .ja-assigned-official[draggable="true"], #judgeAssignmentsView .ja-roster-table tr[data-ja-candidate][draggable="true"] { cursor: grab; }
     #judgeAssignmentsView .ja-assigned-official[draggable="true"]:active, #judgeAssignmentsView .ja-roster-table tr[data-ja-candidate][draggable="true"]:active { cursor: grabbing; }
     #judgeAssignmentsView .ja-drop-target { outline: 2px solid #477faf; outline-offset: -2px; background: #eaf4ff; }
-    #judgeAssignmentsView button[data-ja-remove], #judgeAssignmentsView button[data-ja-unarb] { min-height: 22px !important; height: auto; padding: 0 4px !important; border: 1px solid #718096 !important; border-radius: 3px; background: #e8edf3; color: #1d2734; font-size: 10px; line-height: 1; white-space: nowrap; }
+    #judgeAssignmentsView button[data-ja-unarb] { min-height: 22px !important; height: auto; padding: 0 4px !important; border: 1px solid #718096 !important; border-radius: 3px; background: #e8edf3; color: #1d2734; font-size: 10px; line-height: 1; white-space: nowrap; }
     #judgeAssignmentsView .ja-arbitrator-section { margin: 6px 0 0; }
     #judgeAssignmentsView .ja-arbitrator-section h4 { margin: 0 0 3px; font-size: .9rem; }
     #judgeAssignmentsView .ja-arbitrator-reserves { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; margin: 3px 0; }
@@ -472,11 +475,47 @@
     .event-timing small { color: #64748b; font-size: 12px; }
     .banner-clock { font-variant-numeric: tabular-nums; }
     .estimate-details p { margin: 5px 0; font-size: 12px; }
-    .tournament-reference { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 16px; padding: 10px 12px; border: 1px solid #d8e1ed; border-radius: 8px; background: #f7f9fc; color: #526580; font-size: 13px; }
-    .tournament-reference[hidden] { display: none; }
-    .tournament-reference label { font-weight: 600; color: #344a67; }
-    .tournament-reference select { min-width: min(320px, 100%); max-width: 100%; height: 34px; padding: 5px 9px; border: 1px solid #bac7d8; border-radius: 6px; background: #fff; color: #20334e; font: inherit; }
-    .tournament-reference strong { color: #20334e; }
+    .event-selection { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: 0 0 16px; padding: 12px; border: 1px solid #d8e1ed; border-radius: 8px; background: #f7f9fc; color: #526580; font-size: 13px; }
+    .event-selection[hidden] { display: none; }
+    .event-selection-field { display: grid; flex: 1 1 180px; gap: 5px; min-width: 0; color: #344a67; font-size: 12px; font-weight: 600; }
+    .event-selection select { box-sizing: border-box; width: 100%; min-width: 0; height: 36px; padding: 5px 9px; border: 1px solid #bac7d8; border-radius: 6px; background: #fff; color: #20334e; font: inherit; font-size: 13px; }
+    .tournament-overview { display: grid; gap: 16px; margin-top: 16px; padding: 18px; border: 1px solid #d8e1ed; border-radius: 12px; background: #fff; }
+    .tournament-overview[hidden] { display: none; }
+    .tournament-overview-header, .tournament-overview-activation { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+    .tournament-overview-header h2, .tournament-overview h3 { margin: 0; }
+    .tournament-overview-header h2 { font-size: 20px; }
+    .tournament-overview-header p, .tournament-overview-activation p { margin: 4px 0 0; color: #526580; font-size: 13px; line-height: 1.45; }
+    .tournament-overview-badges { display: flex; flex-wrap: wrap; gap: 7px; }
+    .tournament-overview-badge, .readiness-status { display: inline-flex; align-items: center; border: 1px solid #d8e1ed; border-radius: 999px; padding: 5px 9px; color: #435774; background: #f7f9fc; font-size: 11px; font-weight: 700; white-space: nowrap; }
+    .tournament-overview-badge[data-state="active"], .readiness-status[data-state="ready"] { border-color: #b6dfc0; color: #176b36; background: #effaf2; }
+    .tournament-overview-badge[data-state="inactive"], .readiness-status[data-state="incomplete"] { border-color: #f0d7a2; color: #865800; background: #fff8e9; }
+    .tournament-overview-badge[data-state="missing"] { border-color: #edb8bf; color: #8c2431; background: #fff1f3; }
+    .tournament-readiness-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+    .tournament-readiness-item { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 11px 12px; border: 1px solid #e0e7f0; border-radius: 9px; background: #fbfcfe; }
+    .tournament-readiness-item[data-state="ready"] { border-left: 4px solid #299454; }
+    .tournament-readiness-item[data-state="incomplete"] { border-left: 4px solid #d39a28; }
+    .tournament-readiness-item[data-state="blocked"] { border-left: 4px solid #c83939; background: #fff7f7; }
+    .tournament-readiness-item[data-state="warning"] { border-left: 4px solid #d39a28; background: #fffaf0; }
+    .tournament-readiness-item strong { display: block; color: #243b5a; font-size: 13px; }
+    .tournament-readiness-item p { margin: 3px 0 0; color: #5b6d84; font-size: 12px; line-height: 1.4; }
+    .tournament-readiness-item button { min-height: 34px; padding: 0 10px; }
+    .readiness-status[data-state="blocked"] { border-color: #e6b8c0; color: #8c0018; background: #fff1f4; }
+    .readiness-status[data-state="warning"] { border-color: #f0d7a2; color: #865800; background: #fff8e9; }
+    .tournament-overview-details { display: grid; gap: 10px; padding: 13px; border: 1px solid #e0e7f0; border-radius: 9px; background: #f7f9fc; }
+    .tournament-overview-details h3 { font-size: 14px; }
+    .tournament-overview-details dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 16px; margin: 0; }
+    .tournament-overview-details dt { color: #62738a; font-size: 11px; font-weight: 650; }
+    .tournament-overview-details dd { margin: 3px 0 0; color: #253b58; font-size: 13px; font-weight: 700; overflow-wrap: anywhere; }
+    .tournament-overview-details p { margin: 2px 0 0; color: #62738a; font-size: 11px; line-height: 1.4; }
+    .tournament-overview-activation { padding-top: 13px; border-top: 1px solid #e0e7f0; }
+    .tournament-overview-activation h3 { font-size: 14px; }
+    .tournament-overview-activation button { flex: 0 0 auto; }
+    @media (max-width: 680px) {
+      .tournament-readiness-item { grid-template-columns: minmax(0, 1fr) auto; }
+      .tournament-readiness-item .readiness-status { grid-column: 2; grid-row: 1; }
+      .tournament-readiness-item button { grid-column: 1 / -1; justify-self: start; }
+      .tournament-overview-details dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
     #competitorLookupView { container-type: inline-size; }
     .cl-page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
     .cl-page-head p { margin: 0; color: #526580; font-size: 13px; }
@@ -522,7 +561,7 @@
     #competitorLookupView mark { background: #fff0b5; color: inherit; border-radius: 2px; }
     .cl-footer { padding: 12px 2px; font-size: 13px; color: #526580; }
     .content.competitor-lookup { --cl-details-width: clamp(420px, calc(65vw - 477px), 460px); }
-    .content.competitor-lookup:not(.details-hidden) { grid-template-columns: 220px minmax(0, 1fr) var(--cl-details-width); }
+    .content.competitor-lookup:not(.details-hidden) { grid-template-columns: 280px minmax(0, 1fr) var(--cl-details-width); }
     .content.competitor-lookup > .details { border: 1px solid #d8e1ed; border-radius: 10px; box-shadow: 0 4px 16px #20334e0a; }
     .cl-detail-heading { position: relative; padding-right: 42px; margin-bottom: 18px; }
     .cl-detail-heading h3 { font-size: 21px; line-height: 28px; color: #20334e; margin: 0 0 4px; overflow-wrap: anywhere; }
@@ -535,7 +574,7 @@
     #competitorLookupDetails dd { color: #20334e; margin: 0; overflow-wrap: anywhere; }
     .cl-info { padding: 10px 12px; background: #eff5fd; border: 1px solid #d6e5f8; border-radius: 7px; font-size: 13px; line-height: 20px; color: #42618a; margin: 12px 0 0; }
     @media (max-width: 1380px) {
-      .content.competitor-lookup, .content.competitor-lookup:not(.details-hidden) { grid-template-columns: 220px minmax(0, 1fr); }
+      .content.competitor-lookup, .content.competitor-lookup:not(.details-hidden) { grid-template-columns: 280px minmax(0, 1fr); }
       .content.competitor-lookup > .details:not([hidden]) { position: fixed; z-index: 50; right: 16px; top: 90px; bottom: 16px; width: min(var(--cl-details-width), calc(100vw - 32px)); overflow: auto; box-shadow: -12px 8px 40px #20334e33; }
     }
     @media (max-width: 960px) {
@@ -909,13 +948,14 @@
     }
 
     .content.details-hidden {
-      grid-template-columns: 220px minmax(0, 1fr);
+      grid-template-columns: 280px minmax(0, 1fr);
     }
 
     .sidebar {
       background: #172333;
       border-color: #304158;
       color: #fff;
+      padding: 0 10px 10px;
       position: sticky;
       top: 12px;
       max-height: calc(100dvh - 24px);
@@ -924,14 +964,50 @@
       scrollbar-gutter: stable;
     }
 
+    .sidebar-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 58px;
+      padding: 0 8px;
+      border-bottom: 1px solid #304158;
+      color: #f4f7fb;
+      font-size: 15px;
+      font-weight: 650;
+      white-space: nowrap;
+    }
+
+    .sidebar-brand-icon {
+      width: 21px;
+      height: 21px;
+      flex: 0 0 auto;
+      color: #c6d9f3;
+    }
+
+    .sidebar-icon,
+    .sidebar-brand-icon {
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .sidebar-icon-library {
+      position: absolute;
+      width: 0;
+      height: 0;
+      overflow: hidden;
+    }
+
     .sidebar-item,
     .sidebar-disclosure,
     .sidebar-tool {
       width: 100%;
       display: flex;
       align-items: center;
-      gap: 6px;
-      padding: 11px 8px;
+      gap: 10px;
+      padding: 9px 10px;
       border: 0;
       border-bottom: 1px solid #304158;
       border-radius: 0;
@@ -942,22 +1018,34 @@
       font: inherit;
       font-size: 13px;
       font-weight: 400;
-      white-space: nowrap;
+      white-space: normal;
       cursor: pointer;
     }
 
     .sidebar-disclosure,
     .sidebar > .sidebar-item {
-      background: #213147;
+      background: transparent;
       color: #9fb3ca;
       font-family: "Segoe UI", Arial, sans-serif;
       font-size: 11px;
-      font-weight: 400;
-      letter-spacing: 0.3px;
+      font-weight: 650;
+      letter-spacing: 0.7px;
       text-transform: uppercase;
     }
-    .sidebar-disclosure::after { content: '\25B8'; margin-left: auto; }
-    .sidebar-disclosure[aria-expanded="true"]::after { content: '\25BE'; }
+    .sidebar-disclosure::after {
+      content: '';
+      width: 7px;
+      height: 7px;
+      margin-left: auto;
+      border-right: 1.5px solid currentColor;
+      border-bottom: 1.5px solid currentColor;
+      transform: rotate(-45deg);
+      transition: transform 120ms ease;
+      flex: 0 0 auto;
+    }
+    .sidebar-disclosure[aria-expanded="true"]::after {
+      transform: rotate(45deg) translate(-2px, -2px);
+    }
     .sidebar-children > .sidebar-disclosure {
       color: #fff;
       font: inherit;
@@ -988,6 +1076,31 @@
       width: 18px;
       height: 18px;
       flex: 0 0 auto;
+      color: #afc5e1;
+    }
+
+    .sidebar-disclosure > span,
+    .sidebar-item > span {
+      min-width: 0;
+    }
+
+    .sidebar-group-copy {
+      display: grid;
+      gap: 3px;
+    }
+
+    .sidebar-group-copy small {
+      color: #8da3bf;
+      font-size: 10px;
+      font-weight: 400;
+      letter-spacing: 0;
+      line-height: 1.25;
+      text-transform: none;
+    }
+
+    .sidebar-children > .sidebar-item,
+    .sidebar-children > .sidebar-disclosure {
+      padding-left: 12px;
     }
 
     .panel-head {
@@ -1315,12 +1428,28 @@
 
     .notice.visible { display: block; }
     #eventNameInput::placeholder { color: #8a94a3; font-style: italic; opacity: 1; }
-    .tournament-list-actions { justify-content: flex-end; margin-bottom: 16px; }
     .tournament-form { width: 100%; max-width: none; }
     .tournament-form .field-stack { max-width: 720px; }
+    #metadataPanel { gap: 10px; }
+    #metadataPanel > p[data-help-source] { margin: 0; color: var(--text-soft); font-size: 12px; line-height: 1.4; }
+    #metadataPanel .tournament-form-section { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+    #metadataPanel .tournament-form-section h3 { margin: 0; padding-bottom: 7px; border-bottom: 1px solid #e3e9f1; font-size: 14px; }
+    #metadataPanel .tournament-details-grid, #metadataPanel .tournament-ring-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+    #metadataPanel .field-stack { min-width: 0; max-width: none; gap: 4px; }
+    #metadataPanel .field-stack label { color: var(--text-soft); font-size: 11px; font-weight: 650; letter-spacing: normal; text-transform: none; }
+    #metadataPanel .field-stack input, #metadataPanel .field-stack select { width: 100%; min-width: 0; min-height: 38px; padding: 0 10px; border-radius: 8px; font-size: 13px; }
+    #metadataPanel .field-stack .help-text, #metadataPanel .event-format-hint { margin: 0; font-size: 10px; line-height: 1.35; }
+    #metadataPanel #ringCountSummary { display: block; color: var(--text); font-size: 13px; font-weight: 700; }
+    #metadataPanel #eventConfigurationHelp { margin: 0; color: var(--text-soft); font-size: 11px; line-height: 1.35; }
+    #metadataPanel .metadata-form-actions { gap: 8px; }
+    #metadataPanel .metadata-form-actions button { min-height: 36px; padding: 0 12px; border-radius: 8px; }
+    @media (max-width: 680px) {
+      #metadataPanel .tournament-details-grid, #metadataPanel .tournament-ring-grid { grid-template-columns: minmax(0, 1fr); }
+    }
     .tournament-run-zone, .tournament-danger-zone { border-top: 1px solid #dce3ec; margin-top: 28px; padding-top: 16px; }
     .tournament-danger-zone h3 { font-size: 15px; font-weight: 500; }
     .tournament-name { background: none; border: 0; padding: 0; color: #2257b3; text-align: left; text-decoration: underline; }
+    #simulationSetupFrame, #savedSimulationManagerFrame { display: block; width: 100%; min-height: 640px; height: 760px; border: 0; background: #fff; }
     .notice.ok { border-color: rgba(10, 124, 0, 0.25); background: #f1fbf1; color: #166116; }
     .notice.warn { border-color: rgba(168, 109, 0, 0.25); background: #fff8eb; color: #8d5b00; }
     .notice.error { border-color: rgba(176, 0, 32, 0.25); background: #fff1f4; color: #8c0018; }
@@ -1540,6 +1669,10 @@
     #judgeManagementView .table-wrap thead, #volunteersView .table-wrap thead, #ringJudgesView .table-wrap thead, #judgeAssignmentsView .table-wrap thead { position: sticky; top: 0; z-index: 2; background: var(--panel, #f3f6fa); }
     #judgeManagementView .table-wrap th, #volunteersView .table-wrap th, #ringJudgesView .table-wrap th, #judgeAssignmentsView .table-wrap th { position: static; background: var(--panel, #f3f6fa); color: inherit; }
     #judgeManagementView .jm-toolbar label { min-width: 180px; }
+    #judgeManagementView .jm-environment-toolbar { align-items: flex-start; }
+    #judgeManagementView .jm-environment-toolbar > #jmEnvironmentStatus,
+    #judgeManagementView .jm-environment-toolbar > #jmSimulationSetup,
+    #judgeManagementView .jm-environment-toolbar > #jmSimulationDelete { align-self: center; }
     #judgeAssignmentsView .actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 12px 0; }
     #judgeAssignmentsView .ja-plan-context { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding: 12px; border: 1px solid #748196; border-radius: 8px; background: #eef2f7; }
     #judgeAssignmentsView .ja-plan-context label { display: grid; gap: 4px; margin: 0; font-weight: 700; }
@@ -1582,7 +1715,7 @@
           <path d="M5 7.2c1.7 1 4 1.6 7 1.6s5.3-.6 7-1.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
           <path d="M5 16.8c1.7-1 4-1.6 7-1.6s5.3.6 7 1.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
         </svg>
-        <div class="banner-title">Tournament Management System</div>
+        <div class="banner-title">Event Management System</div>
         <div class="banner-meta" id="bannerMetadata" aria-label="Selected event metadata" aria-live="polite">
           <span><span id="bannerEventLabel">Selected Event:</span> <strong id="bannerEventName">None selected</strong></span>
           <span>Event Date: <strong id="bannerEventDate">Not set</strong></span>
@@ -1594,137 +1727,247 @@
 
       <div class="content" id="pageContent">
         <nav class="sidebar mobile-closed" id="primaryNavigation" aria-label="Primary navigation">
-          <button id="navTournament" class="sidebar-disclosure" type="button" data-nav-group="tournament" aria-expanded="true" aria-controls="navTournamentChildren">Tournament Management</button>
+          <svg class="sidebar-icon-library" aria-hidden="true" focusable="false">
+            <symbol id="nav-icon-trophy" viewBox="0 0 24 24"><path d="M8 4h8v4a4 4 0 0 1-8 0V4ZM8 6H4v2a4 4 0 0 0 4 4m8-6h4v2a4 4 0 0 1-4 4M12 12v5m-4 3h8m-7-3h6"/></symbol>
+            <symbol id="nav-icon-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 19v-1a6 6 0 0 1 12 0v1Zm12-13a3 3 0 0 1 0 6m2 2a5 5 0 0 1 4 5"/></symbol>
+            <symbol id="nav-icon-divisions" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+            <symbol id="nav-icon-volunteers" viewBox="0 0 24 24"><path d="M12 20s-8-4.7-8-10a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.3-8 10-8 10Z"/><path d="M9 12h6m-3-3v6"/></symbol>
+            <symbol id="nav-icon-results" viewBox="0 0 24 24"><path d="M4 20V11m5 9V5m5 15v-7m5 7V3M2 20h20"/></symbol>
+            <symbol id="nav-icon-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></symbol>
+            <symbol id="nav-icon-judge" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21a8 8 0 0 1 16 0M18 5l2 2-4 4-2-2z"/></symbol>
+            <symbol id="nav-icon-clipboard" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2h6v2M8 10h8m-8 4h8m-8 4h5"/></symbol>
+            <symbol id="nav-icon-assignment" viewBox="0 0 24 24"><path d="M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z"/><path d="m15 7 1.5 1.5L19 6"/></symbol>
+            <symbol id="nav-icon-table" viewBox="0 0 24 24"><path d="M3 5h18v6H3zm2 6v9m14-9v9M8 15h8"/></symbol>
+            <symbol id="nav-icon-screen" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></symbol>
+            <symbol id="nav-icon-offline" viewBox="0 0 24 24"><path d="M3 9a14 14 0 0 1 18 0M6.5 12.5a9 9 0 0 1 11 0M10 16a3.5 3.5 0 0 1 4 0M12 20h.01M3 3l18 18"/></symbol>
+            <symbol id="nav-icon-tablet" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M10 5h4m-2 13h.01"/></symbol>
+            <symbol id="nav-icon-qr" viewBox="0 0 24 24"><path d="M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0v3h3m4-3v7h-4m-3-3v3m3-7h4"/></symbol>
+            <symbol id="nav-icon-play" viewBox="0 0 24 24"><path d="m7 4 13 8-13 8z"/></symbol>
+            <symbol id="nav-icon-settings" viewBox="0 0 24 24"><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4m0-12.8L17 7M7 17l-1.4 1.4"/><circle cx="12" cy="12" r="6"/></symbol>
+            <symbol id="nav-icon-team" viewBox="0 0 24 24"><circle cx="8" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M2 20a6 6 0 0 1 12 0m1-5a5 5 0 0 1 7 5"/></symbol>
+            <symbol id="nav-icon-competition" viewBox="0 0 24 24"><path d="M4 20h16M6 17V9l6-5 6 5v8m-9 0v-4h6v4"/></symbol>
+            <symbol id="nav-icon-medal" viewBox="0 0 24 24"><circle cx="12" cy="14" r="6"/><path d="m8 3 2 6m6-6-2 6M12 11l1 2 2 .3-1.5 1.5.4 2.2-1.9-1-1.9 1 .4-2.2L8 13.3l2-.3z"/></symbol>
+            <symbol id="nav-icon-printer" viewBox="0 0 24 24"><path d="M6 8V3h12v5M6 17H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v7H6zm12-5h.01"/></symbol>
+            <symbol id="nav-icon-file" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6zM14 3v5h5M9 12h7m-7 4h7"/></symbol>
+            <symbol id="nav-icon-id" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6 16a3 3 0 0 1 6 0m3-5h3m-3 4h3"/></symbol>
+            <symbol id="nav-icon-check" viewBox="0 0 24 24"><path d="M8 4H5v17h14V4h-3M9 3h6v4H9z"/><path d="m8 13 2 2 5-5m-5 8h6"/></symbol>
+            <symbol id="nav-icon-chart" viewBox="0 0 24 24"><path d="M4 20V12h4v8zm6 0V4h4v16zm6 0V8h4v12z"/></symbol>
+            <symbol id="nav-icon-history" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2M4 5 2 8"/></symbol>
+            <symbol id="nav-icon-clinic" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M12 7v10m-5-5h10"/></symbol>
+            <symbol id="nav-icon-shield" viewBox="0 0 24 24"><path d="M12 3 20 6v5c0 5-3.5 8-8 10-4.5-2-8-5-8-10V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+            <symbol id="nav-icon-account" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+            <symbol id="nav-icon-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4.5" ry="9"/><path d="M3 12h18M5 7.2c1.7 1 4 1.6 7 1.6s5.3-.6 7-1.6M5 16.8c1.7-1 4-1.6 7-1.6s5.3.6 7 1.6"/></symbol>
+          </svg>
+          <div class="sidebar-brand">
+            <svg class="sidebar-brand-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-globe"></use></svg>
+            <span>Event Management</span>
+          </div>
+          <button id="navTournament" class="sidebar-disclosure" type="button" data-nav-group="tournament" aria-expanded="true" aria-controls="navTournamentChildren">
+            <svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-trophy"></use></svg><span>Event Management</span>
+          </button>
           <div id="navTournamentChildren" class="sidebar-children">
-            <button class="sidebar-item" type="button" data-nav-id="event-setup" data-nav-label="Tournament" data-nav-parents="tournament">Tournament</button>
-            <button class="sidebar-item" type="button" data-nav-id="competitors" data-nav-label="Competitors" data-nav-parents="tournament">Competitors</button>
-            <button class="sidebar-item" type="button" data-nav-id="groups" data-nav-label="Divisions" data-nav-parents="tournament">Divisions</button>
-            <button class="sidebar-item" type="button" data-nav-id="results" data-nav-label="Results" data-nav-parents="tournament">Results</button>
-            <button id="navVolunteers" class="sidebar-disclosure" type="button" data-nav-group="volunteer-management" aria-expanded="false" aria-controls="navVolunteerChildren">Volunteer Management</button>
-            <div class="sidebar-children" id="navVolunteerChildren" hidden>
-              <button class="sidebar-item" type="button" data-nav-id="volunteers" data-nav-label="Volunteers" data-nav-parents="tournament volunteer-management">Volunteers</button>
-              <button class="sidebar-item" type="button" data-nav-id="volunteer-types" data-nav-label="Volunteer Types" data-nav-parents="tournament volunteer-management">Volunteer Types</button>
-            </div>
-            <button id="navCompetitionSettings" class="sidebar-disclosure" type="button" data-nav-group="competition-settings" aria-expanded="false" aria-controls="navCompetitionSettingsChildren">Competition Settings</button>
+            <button class="sidebar-item" type="button" data-nav-id="event-setup" data-nav-label="Events" data-nav-parents="tournament"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-trophy"></use></svg><span>Events</span></button>
+            <button class="sidebar-item" type="button" data-nav-id="competitors" data-nav-label="Competitors" data-nav-parents="tournament"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-users"></use></svg><span>Competitors</span></button>
+            <button class="sidebar-item" type="button" data-nav-id="groups" data-nav-label="Divisions" data-nav-parents="tournament"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-divisions"></use></svg><span>Divisions</span></button>
+            <button class="sidebar-item" type="button" data-nav-id="volunteers" data-nav-label="Volunteers" data-nav-parents="tournament"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-volunteers"></use></svg><span>Volunteers</span></button>
+            <button class="sidebar-item" type="button" data-nav-id="team-management" data-nav-label="Teams" data-nav-parents="tournament"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-team"></use></svg><span>Teams</span></button>
+            <button class="sidebar-item" type="button" data-nav-id="results" data-nav-label="Results" data-nav-parents="tournament"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-results"></use></svg><span>Results</span></button>
+          </div>
+          <button id="navRings" class="sidebar-disclosure" type="button" data-nav-group="rings" aria-expanded="true" aria-controls="navRingsChildren">
+            <svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-calendar"></use></svg><span>Day-of Operations</span>
+          </button>
+          <div id="navRingsChildren" class="sidebar-children">
+            <button class="sidebar-item" type="button" data-nav-id="ring-judges" data-nav-label="Ring Judges" data-nav-parents="rings"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-judge"></use></svg><span>Ring Judges</span></button>
+            <button class="sidebar-item" type="button" data-nav-id="judge-assignments" data-nav-label="Judge Assignments" data-nav-parents="rings"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-clipboard"></use></svg><span>Judge Assignments</span></button>
+            <button class="sidebar-item" type="button" data-nav-id="ring-assignment" data-nav-label="Division Assignments" data-nav-parents="rings"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-assignment"></use></svg><span>Division Assignments</span></button>
+            <button class="sidebar-item" type="button" data-nav-id="head-table" data-nav-label="Head Table" data-nav-parents="rings"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-table"></use></svg><span>Head Table</span></button>
+            <button class="sidebar-item" type="button" data-nav-id="audience-viewer" data-nav-label="Audience Viewer" data-nav-parents="rings"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-screen"></use></svg><span>Audience Viewer</span></button>
+          </div>
+          <button id="navOfflineSupport" class="sidebar-disclosure" type="button" data-nav-group="offline-support" aria-expanded="false" aria-controls="navOfflineSupportChildren">
+            <svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-offline"></use></svg><span>Offline Support</span>
+          </button>
+          <div id="navOfflineSupportChildren" class="sidebar-children" hidden>
+            <button class="sidebar-item" type="button" data-nav-id="tablet-pairing" data-nav-label="Tablet Pairing" data-nav-parents="offline-support"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-tablet"></use></svg><span>Tablet Pairing</span></button>
+            <button class="sidebar-item" type="button" data-nav-id="division-qr" data-nav-label="Division QR Codes" data-nav-parents="offline-support"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-qr"></use></svg><span>Division QR Codes</span></button>
+          </div>
+          <button id="navTestingSimulation" class="sidebar-disclosure" type="button" data-nav-group="testing-simulation" aria-expanded="false" aria-controls="navTestingSimulationChildren">
+            <svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-play"></use></svg>
+            <span class="sidebar-group-copy">Testing &amp; Simulation<small>Administrator only</small></span>
+          </button>
+          <div id="navTestingSimulationChildren" class="sidebar-children" hidden>
+            <button class="sidebar-item" type="button" data-nav-id="simulator" data-nav-label="Tournament Simulator" data-nav-parents="testing-simulation"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-play"></use></svg><span>Tournament Simulator</span></button>
+          </div>
+          <button id="navSetupTools" class="sidebar-disclosure" type="button" data-nav-group="setup-tools" aria-expanded="false" aria-controls="navSetupToolsChildren">
+            <svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-settings"></use></svg><span>Setup &amp; Tools</span>
+          </button>
+          <div id="navSetupToolsChildren" class="sidebar-children" hidden>
+            <button class="sidebar-item" type="button" data-nav-id="volunteer-types" data-nav-label="Volunteer Types" data-nav-parents="setup-tools"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-id"></use></svg><span>Volunteer Types</span></button>
+            <button id="navCompetitionSettings" class="sidebar-disclosure" type="button" data-nav-group="competition-settings" aria-expanded="false" aria-controls="navCompetitionSettingsChildren">
+              <svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-competition"></use></svg><span>Competition Settings</span>
+            </button>
             <div id="navCompetitionSettingsChildren" class="sidebar-children" hidden>
-              <button class="sidebar-item" type="button" data-nav-id="competition-types" data-nav-label="Competition Types" data-nav-parents="tournament competition-settings">Competition Types</button>
-              <button class="sidebar-item" type="button" data-nav-id="grand-champion-categories" data-nav-label="Grand Champion Categories" data-nav-parents="tournament competition-settings">Grand Champion Categories</button>
-              <button class="sidebar-item" type="button" data-nav-id="medal-points" data-nav-label="Medal Points" data-nav-parents="tournament competition-settings">Medal Points</button>
+              <button class="sidebar-item" type="button" data-nav-id="competition-types" data-nav-label="Competition Types" data-nav-parents="setup-tools competition-settings"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-divisions"></use></svg><span>Competition Types</span></button>
+              <button class="sidebar-item" type="button" data-nav-id="grand-champion-categories" data-nav-label="Grand Champion Categories" data-nav-parents="setup-tools competition-settings"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-trophy"></use></svg><span>Grand Champion Categories</span></button>
+              <button class="sidebar-item" type="button" data-nav-id="medal-points" data-nav-label="Medal Points" data-nav-parents="setup-tools competition-settings"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-medal"></use></svg><span>Medal Points</span></button>
             </div>
-            <button id="navTeams" class="sidebar-disclosure" type="button" data-nav-group="teams" aria-expanded="false" aria-controls="navTeamsChildren">Team Management</button>
-            <div id="navTeamsChildren" class="sidebar-children" hidden>
-              <button class="sidebar-item" type="button" data-nav-id="team-management" data-nav-label="Teams" data-nav-parents="tournament teams">Teams</button>
-              <button class="sidebar-item" type="button" data-nav-id="team-settings" data-nav-label="Settings" data-nav-parents="tournament teams">Settings</button>
-            </div>
-            <button id="navRings" class="sidebar-disclosure" type="button" data-nav-group="rings" aria-expanded="false" aria-controls="navRingsChildren">Ring Management</button>
-            <div id="navRingsChildren" class="sidebar-children" hidden>
-              <button class="sidebar-item" type="button" data-nav-id="ring-judges" data-nav-label="Ring Judges" data-nav-parents="tournament rings">Ring Judges</button>
-              <button class="sidebar-item" type="button" data-nav-id="judge-assignments" data-nav-label="Judge Assignments" data-nav-parents="tournament rings">Judge Assignments</button>
-              <button class="sidebar-item" type="button" data-nav-id="tablet-pairing" data-nav-label="Tablet Pairing" data-nav-parents="tournament rings">Tablet Pairing</button>
-              <button class="sidebar-item" type="button" data-nav-id="ring-assignment" data-nav-label="Division Assignments" data-nav-parents="tournament rings">Division Assignments</button>
-              <button class="sidebar-item" type="button" data-nav-id="division-qr" data-nav-label="Division QR Codes" data-nav-parents="tournament rings">Division QR Codes</button>
-              <button class="sidebar-item" type="button" data-nav-id="head-table" data-nav-label="Head Table" data-nav-parents="tournament rings">Head Table</button>
-            </div>
-            <button class="sidebar-item" type="button" data-nav-id="printing" data-nav-label="Printing" data-nav-parents="tournament" data-nav-planned="true">Printing</button>
-            <button class="sidebar-item" type="button" data-nav-id="csv-settings" data-nav-label="CSV Settings" data-nav-parents="tournament" data-nav-planned="true">CSV Settings</button>
+            <button class="sidebar-item" type="button" data-nav-id="team-settings" data-nav-label="Settings" data-nav-parents="setup-tools"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-settings"></use></svg><span>Team Settings</span></button>
+            <button class="sidebar-item" type="button" data-nav-id="printing" data-nav-label="Printing" data-nav-parents="setup-tools" data-nav-planned="true"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-printer"></use></svg><span>Printing</span></button>
+            <button class="sidebar-item" type="button" data-nav-id="csv-settings" data-nav-label="CSV Settings" data-nav-parents="setup-tools" data-nav-planned="true"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-file"></use></svg><span>CSV Settings</span></button>
           </div>
-          <button id="navSimulation" class="sidebar-disclosure" type="button" data-nav-group="simulation" aria-expanded="false" aria-controls="navSimulationChildren">Simulation</button>
-          <div id="navSimulationChildren" class="sidebar-children" hidden>
-            <button class="sidebar-item" type="button" data-nav-id="simulation-setup" data-nav-label="Simulation Setup" data-nav-parents="simulation">Simulation Setup</button>
-            <button class="sidebar-item" type="button" data-nav-id="simulator" data-nav-label="Tournament Simulator" data-nav-parents="simulation">Tournament Simulator</button>
-          </div>
-          <button class="sidebar-item" type="button" data-nav-id="audience-viewer" data-nav-label="Audience Viewer">Audience Viewer</button>
-          <button id="navJudgeManagement" class="sidebar-disclosure" type="button" data-nav-group="judge-management" aria-expanded="false" aria-controls="navJudgeManagementChildren">Judge Management</button>
+          <button id="navJudgeManagement" class="sidebar-disclosure" type="button" data-nav-group="judge-management" aria-expanded="false" aria-controls="navJudgeManagementChildren">
+            <svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-id"></use></svg>
+            <span class="sidebar-group-copy">Judge Management<small>Independent of active tournament</small></span>
+          </button>
           <div id="navJudgeManagementChildren" class="sidebar-children" hidden>
-            <button class="sidebar-item" type="button" data-nav-id="judge-management" data-nav-label="Judges" data-nav-parents="judge-management">Judges</button>
-            <button class="sidebar-item" type="button" data-nav-id="judge-testing" data-nav-label="Testing" data-nav-parents="judge-management">Testing</button>
-            <button class="sidebar-item" type="button" data-nav-id="judge-eligibility" data-nav-label="Eligibility" data-nav-parents="judge-management">Eligibility</button>
-            <button class="sidebar-item" type="button" data-nav-id="judge-experience" data-nav-label="Experience" data-nav-parents="judge-management">Experience</button>
-            <button class="sidebar-item" type="button" data-nav-id="judge-csv-settings" data-nav-label="CSV Settings" data-nav-parents="judge-management">CSV Settings</button>
+            <button class="sidebar-item" type="button" data-nav-id="judge-management" data-nav-label="Judges" data-nav-parents="judge-management"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-id"></use></svg><span>Judges</span></button>
+            <button class="sidebar-item" type="button" data-nav-id="judge-testing" data-nav-label="Testing" data-nav-parents="judge-management"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-check"></use></svg><span>Testing</span></button>
+            <button class="sidebar-item" type="button" data-nav-id="judge-eligibility" data-nav-label="Eligibility" data-nav-parents="judge-management"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-shield"></use></svg><span>Eligibility</span></button>
+            <button class="sidebar-item" type="button" data-nav-id="judge-experience" data-nav-label="Experience" data-nav-parents="judge-management"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-chart"></use></svg><span>Experience</span></button>
+            <button class="sidebar-item" type="button" data-nav-id="judge-csv-settings" data-nav-label="CSV Settings" data-nav-parents="judge-management"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-file"></use></svg><span>CSV Settings</span></button>
+            <button class="sidebar-item" type="button" data-nav-id="simulated-judge-history" data-nav-label="Simulated Judge Service History" data-nav-parents="judge-management"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-history"></use></svg><span>Simulated Judge Service History</span></button>
           </div>
-          <button class="sidebar-item" type="button" data-nav-id="clinic-management" data-nav-label="Clinic Management" data-nav-planned="true">Clinic Management</button>
-          <button class="sidebar-item" type="button" data-nav-id="event-history" data-nav-label="Event History" data-nav-planned="true">Event History</button>
-          <button id="navAdministration" class="sidebar-disclosure" type="button" data-nav-group="administration" aria-expanded="false" aria-controls="navAdministrationChildren">Administration</button>
+          <button id="navOther" class="sidebar-disclosure" type="button" data-nav-group="other" aria-expanded="false" aria-controls="navOtherChildren">
+            <svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-file"></use></svg><span>Other</span>
+          </button>
+          <div id="navOtherChildren" class="sidebar-children" hidden>
+            <button class="sidebar-item" type="button" data-nav-id="clinic-management" data-nav-label="Clinic Management" data-nav-parents="other" data-nav-planned="true"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-clinic"></use></svg><span>Clinic Management</span></button>
+            <button class="sidebar-item" type="button" data-nav-id="event-history" data-nav-label="Event History" data-nav-parents="other" data-nav-planned="true"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-history"></use></svg><span>Event History</span></button>
+          </div>
+          <button id="navAdministration" class="sidebar-disclosure" type="button" data-nav-group="administration" aria-expanded="false" aria-controls="navAdministrationChildren">
+            <svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-shield"></use></svg><span>Administration</span>
+          </button>
           <div id="navAdministrationChildren" class="sidebar-children" hidden>
-            <button class="sidebar-item" type="button" data-nav-id="schools" data-nav-label="Schools" data-nav-parents="administration">Schools</button>
-            <button class="sidebar-item" type="button" data-nav-id="ranks" data-nav-label="Ranks" data-nav-parents="administration">Ranks</button>
-            <button class="sidebar-item" type="button" data-nav-id="visual-definitions" data-nav-label="Visual Definitions" data-nav-parents="administration">Visual Definitions</button>
-            <button class="sidebar-item" type="button" data-nav-id="server-maintenance" data-nav-label="Server Maintenance" data-nav-parents="administration">Server Maintenance</button>
-            <button class="sidebar-item" type="button" data-nav-id="users" data-nav-label="Users" data-nav-parents="administration">Users</button>
-            <button class="sidebar-item" type="button" data-nav-id="user-account-settings" data-nav-label="User Account Settings" data-nav-parents="administration">User Account Settings</button>
+            <button class="sidebar-item" type="button" data-nav-id="schools" data-nav-label="Schools" data-nav-parents="administration"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-team"></use></svg><span>Schools</span></button>
+            <button class="sidebar-item" type="button" data-nav-id="ranks" data-nav-label="Ranks" data-nav-parents="administration"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-medal"></use></svg><span>Ranks</span></button>
+            <button class="sidebar-item" type="button" data-nav-id="visual-definitions" data-nav-label="Visual Definitions" data-nav-parents="administration"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-settings"></use></svg><span>Visual Definitions</span></button>
+            <button class="sidebar-item" type="button" data-nav-id="server-maintenance" data-nav-label="Server Maintenance" data-nav-parents="administration"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-settings"></use></svg><span>Server Maintenance</span></button>
+            <button class="sidebar-item" type="button" data-nav-id="users" data-nav-label="Users" data-nav-parents="administration"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-users"></use></svg><span>Users</span></button>
+            <button class="sidebar-item" type="button" data-nav-id="user-account-settings" data-nav-label="User Account Settings" data-nav-parents="administration"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-account"></use></svg><span>User Account Settings</span></button>
           </div>
-          <button class="sidebar-item" type="button" data-nav-id="your-account" data-nav-label="Your Account">Your Account</button>
+          <button class="sidebar-item" type="button" data-nav-id="your-account" data-nav-label="Your Account"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-account"></use></svg><span>Your Account</span></button>
         </nav>
 
-        <section class="workspace" id="workspacePanel" aria-label="Tournament workspace">
+        <section class="workspace" id="workspacePanel" aria-label="Event workspace">
           <div class="workspace-head" data-help-root>
-            <h1 id="workspaceTitle" tabindex="-1" aria-live="polite">Tournaments</h1>
-            <p id="workspaceSubtitle" data-help-source="Overview" data-help-for="*">Manage the event that downstream tournament pages will use.</p>
-          </div>
-          <div class="tournament-reference" id="tournamentReference" aria-live="polite" hidden>
-            <label id="tournamentReferenceLabel" for="tournamentReferenceSelect">Tournament</label>
-            <select id="tournamentReferenceSelect" aria-label="Tournament for this page"></select>
+            <h1 id="workspaceTitle" tabindex="-1" aria-live="polite">Events</h1>
+            <p id="workspaceSubtitle" data-help-source="Overview" data-help-for="*">Manage tournaments.</p>
           </div>
           <div class="workspace-body">
             <div class="notice" id="notice" aria-live="polite"></div>
-            <div class="view" id="eventSetupView" data-help-page="event-setup" data-help-title="Tournament (Event Setup)">
-            <section id="tournamentList" aria-label="Tournaments">
-              <div class="button-row tournament-list-actions">
-                <button class="primary" id="createEventBtn" type="button" data-help="Open the workspace form for a new tournament. Saving does not activate it.">Create Tournament</button>
+            <div class="view" id="eventSetupView" data-help-page="event-setup" data-help-title="Events">
+            <section id="tournamentList" aria-label="Events">
+              <h2>Manage events</h2>
+              <p id="eventManagementSummary">Choose an existing tournament to review its setup checklist, or create a tournament.</p>
+              <div class="event-selection" id="tournamentReference" aria-live="polite" hidden>
+                <div class="event-selection-field" id="eventManagerKindField">
+                  <label for="eventManagerKind">Manage</label>
+                  <select id="eventManagerKind" aria-label="Choose what to manage">
+                    <option value="tournament">Tournaments</option>
+                    <option value="simulation" data-auth-view="simulation-setup">Simulations</option>
+                  </select>
+                </div>
+                <div class="event-selection-field">
+                  <label id="tournamentReferenceLabel" for="tournamentReferenceSelect">Tournament</label>
+                  <select id="tournamentReferenceSelect" aria-label="Select an event"></select>
+                </div>
+                <button id="manageSelectedEventBtn" type="button" disabled>Edit Event Details</button>
+                <button class="primary" id="createEventBtn" type="button" data-help="Create a tournament. Populate competitors and volunteers through CSV imports and use the Live Judge DB. Saving does not activate it.">Create Tournament</button>
+                <button class="primary" id="createSimulationBtn" type="button" data-auth-view="simulation-setup" hidden data-help="Create a simulation using generated rosters and the Simulation Judge DB.">Create Simulation</button>
+                <span id="tournamentReferenceNotice" role="status" aria-live="polite"></span>
               </div>
-              <div class="table-wrap">
-                <table>
-                  <thead><tr><th>Name</th><th>Location</th><th>Date</th><th>Format</th><th>Event Type / Policy</th><th>Status</th></tr></thead>
-                  <tbody id="tournamentListBody"></tbody>
-                </table>
-              </div>
+              <section id="tournamentReadinessOverview" class="tournament-overview" aria-labelledby="tournamentOverviewName" hidden>
+                <header class="tournament-overview-header">
+                  <div>
+                    <h2 id="tournamentOverviewName"></h2>
+                    <p>Prepare this tournament using the existing Events navigation workflows. Saving event details does not activate it.</p>
+                  </div>
+                  <div class="tournament-overview-badges">
+                    <span id="tournamentOverviewScope" class="tournament-overview-badge"></span>
+                    <span id="tournamentOverviewStatus" class="tournament-overview-badge"></span>
+                  </div>
+                </header>
+                <div>
+                  <h3>Setup checklist</h3>
+                  <p id="tournamentReadinessMessage" role="status" aria-live="polite"></p>
+                  <ul id="tournamentReadinessList" class="tournament-readiness-list"></ul>
+                </div>
+                <section class="tournament-overview-details" aria-labelledby="tournamentOverviewDetailsHeading">
+                  <h3 id="tournamentOverviewDetailsHeading">Event details</h3>
+                  <dl>
+                    <div><dt>Date</dt><dd id="overviewEventDate"></dd></div>
+                    <div><dt>Location</dt><dd id="overviewEventLocation"></dd></div>
+                    <div><dt>Ring layout</dt><dd id="overviewRingLayout"></dd></div>
+                  </dl>
+                </section>
+                <footer class="tournament-overview-activation">
+                  <div>
+                    <h3>Activate for live operations</h3>
+                    <p id="tournamentActivationHelp"></p>
+                  </div>
+                  <button id="activateSelectedEventBtn" type="button" data-help="Make the selected tournament active for live operations and connected tablets after confirmation. This does not change the selected event.">Activate for Live Operations</button>
+                </footer>
+              </section>
+            </section>
+            <section id="savedSimulationPanel" class="metadata-panel tournament-form" aria-label="Saved simulated tournaments" hidden>
+              <h2>Selected simulated tournament</h2>
+              <iframe id="savedSimulationManagerFrame" title="Selected simulated tournament"></iframe>
             </section>
             <section class="metadata-panel tournament-form" id="metadataPanel" aria-label="Tournament settings" hidden>
               <h2 id="metadataTitle">Edit Tournament</h2>
               <p data-help-source="Event details" data-help-for="event-setup">Save saves settings without activating the tournament. All settings lock after operational use begins, including while paused. Reset run archives results and unlocks settings without losing competitors or divisions.</p>
-              <div class="field-stack">
-                <label for="eventNameInput">Name</label>
-                <input id="eventNameInput" type="text" autocomplete="off" required>
-                <p id="eventNameHelp" class="help-text"></p>
-              </div>
-              <div class="field-stack">
-                <label for="locationInput">Location</label>
-                <input id="locationInput" type="text">
-              </div>
-              <div class="field-stack">
-                <label for="dateInput">Date</label>
-                <input id="dateInput" type="date">
-              </div>
-              <div class="field-stack">
-                <label for="tournamentDaysInput">Format</label>
-                <select id="tournamentDaysInput" aria-describedby="tournamentDaysHint">
-                  <option value="1">One day - all divisions in one continuous event</option>
-                  <option value="2">Two days - Day 1: Black Belt; Day 2: TT/SD/Gup</option>
-                </select>
-                <p id="tournamentDaysHint" class="event-format-hint"></p>
-              </div>
-              <div class="field-stack">
-                <label for="scopeInput">Event Type</label>
-                <select id="scopeInput" required>
-                  <option value="" disabled>Choose event type</option>
-                  <option value="regional">Regional</option>
-                  <option value="national">National</option>
-                  <option value="world">World</option>
-                  <option value="in-house">In-House</option>
-                </select>
-                <p class="help-text">Regional, National, and World events are sanctioned. In-House events are unsanctioned.</p>
-              </div>
-              <div class="field-stack">
-                <label for="ringConfigXInput">Ring columns (Letters)</label>
-                <input id="ringConfigXInput" type="number" min="0" max="26" step="1" inputmode="numeric" placeholder="0">
-              </div>
-              <div class="field-stack">
-                <label for="ringConfigYInput">Ring rows (Numbers)</label>
-                <input id="ringConfigYInput" type="number" min="0" max="50" step="1" inputmode="numeric" placeholder="0">
-              </div>
-              <output id="ringCountSummary" aria-live="polite"></output>
-              <p id="eventConfigurationHelp" class="help-text"></p>
-              <div class="button-row">
+              <section class="tournament-form-section" aria-labelledby="tournamentDetailsHeading">
+                <h3 id="tournamentDetailsHeading">Tournament details</h3>
+                <div class="tournament-details-grid">
+                  <div class="field-stack">
+                    <label for="eventNameInput">Name</label>
+                    <input id="eventNameInput" type="text" autocomplete="off" required>
+                    <p id="eventNameHelp" class="help-text"></p>
+                  </div>
+                  <div class="field-stack">
+                    <label for="locationInput">Location</label>
+                    <input id="locationInput" type="text">
+                  </div>
+                  <div class="field-stack">
+                    <label for="dateInput">Date</label>
+                    <input id="dateInput" type="date">
+                  </div>
+                  <div class="field-stack">
+                    <label for="scopeInput">Event type</label>
+                    <select id="scopeInput" required>
+                      <option value="" disabled>Choose event type</option>
+                      <option value="regional">Regional</option>
+                      <option value="national">National</option>
+                      <option value="world">World</option>
+                      <option value="in-house">In-House</option>
+                    </select>
+                    <p class="help-text">Regional, National, and World events are sanctioned; In-House events are unsanctioned.</p>
+                  </div>
+                  <div class="field-stack">
+                    <label for="tournamentDaysInput">Format</label>
+                    <select id="tournamentDaysInput" aria-describedby="tournamentDaysHint">
+                      <option value="1">One day - all divisions in one continuous event</option>
+                      <option value="2">Two days - Day 1: Black Belt; Day 2: TT/SD/Gup</option>
+                    </select>
+                    <p id="tournamentDaysHint" class="event-format-hint"></p>
+                  </div>
+                </div>
+              </section>
+              <section class="tournament-form-section" aria-labelledby="tournamentSetupHeading">
+                <h3 id="tournamentSetupHeading">Tournament setup</h3>
+                <div class="tournament-ring-grid">
+                  <div class="field-stack">
+                    <label for="ringConfigXInput">Ring columns</label>
+                    <input id="ringConfigXInput" type="number" min="0" max="26" step="1" inputmode="numeric" placeholder="0">
+                  </div>
+                  <div class="field-stack">
+                    <label for="ringConfigYInput">Ring rows</label>
+                    <input id="ringConfigYInput" type="number" min="0" max="50" step="1" inputmode="numeric" placeholder="0">
+                  </div>
+                </div>
+                <output id="ringCountSummary" aria-live="polite"></output>
+                <p id="eventConfigurationHelp" class="help-text"></p>
+              </section>
+              <div class="button-row metadata-form-actions">
                 <button class="primary" id="saveMetadataBtn" type="button" data-help="Save tournament settings; operational rings synchronize before operational use begins.">Save</button>
                 <button id="resetEventBtn" type="button" data-help="Return to the list, confirming before discarding unsaved edits.">Cancel / Back</button>
               </div>
@@ -1740,6 +1983,9 @@
                   <button class="danger" id="deleteEventBtn" type="button" data-help="Permanently delete this named tournament after confirmation.">Delete Tournament</button>
                 </section>
               </div>
+            </section>
+            <section class="metadata-panel tournament-form" id="simulationSetupPanel" aria-label="Simulated tournament settings" hidden>
+              <iframe id="simulationSetupFrame" title="Create simulated tournament"></iframe>
             </section>
             </div>
 
@@ -1788,7 +2034,7 @@
                     <button class="primary" id="gbBuildBtn" type="button" title="Build groups from the selected event's roster using the chosen maximum size. Review and save separately.">Build Groups</button>
                     <button id="gbAddBtn" type="button" data-help="Add an empty group to arrange competitors manually. Save your changes separately.">+ Add Group</button>
                     <button id="gbSaveBtn" type="button" data-help="Save the reviewed groups for this event. Day-of pages use saved groups, not unsaved drafts.">Save &amp; Finish Setup</button>
-                    <button class="primary" id="gbDoneBtn" type="button" data-help="Open Division Assignments and use its Active Tournament selector to switch live operations after confirmation. This button does not activate automatically." hidden>Go to Division Assignments</button>
+                    <button class="primary" id="gbDoneBtn" type="button" data-help="Open Division Assignments and use Events to choose the tournament for live operations. This button does not activate automatically." hidden>Go to Division Assignments</button>
                   </div>
                   <div class="notice" id="gbNotice" aria-live="polite"></div>
                   <div class="gb-banners" id="gbBanners"></div>
@@ -1798,7 +2044,7 @@
 
             <div class="view" id="ringAssignmentView" data-help-page="ring-assignment" data-help-title="Division Assignments (Ring Assignment)" hidden>
               <div class="overview">
-                <label for="raSourceRun">View</label>
+                <label id="raSourceRunLabel" for="raSourceRun">Simulation run</label>
                 <select id="raSourceRun" aria-label="Division Assignments data source"><option value="">Active event</option></select>
                 <span class="chip">Active Event: <strong id="raEvent">No active event</strong></span>
                 <button id="raRefreshBtn" type="button" data-help="Reload the active event's saved divisions and current ring assignments.">Refresh</button>
@@ -1828,7 +2074,7 @@
 
             <div class="view" id="headTableView" data-help-page="head-table" data-help-title="Head Table" hidden>
               <div class="ht-toolbar">
-                <label for="htSourceRun">View</label>
+                <label id="htSourceRunLabel" for="htSourceRun">Simulation run</label>
                 <select id="htSourceRun" aria-label="Head Table data source">
                   <option value="">Active event</option>
                 </select>
@@ -1856,6 +2102,7 @@
                 <p>Saved competitor roster for the selected tournament.</p>
                 <button id="clImportBtn" class="cl-primary" type="button" data-help="Open Import for the currently selected tournament.">Import Competitors</button>
               </div>
+              <p id="clSimulationNotice" class="notice" role="status" hidden></p>
               <form id="clToolbar" class="cl-toolbar" aria-label="Filter competitors">
                 <label class="cl-search-field">Search
                   <input id="clSearch" type="search" autocomplete="off" placeholder="Search competitors or contacts" aria-describedby="clStatus">
@@ -1929,18 +2176,18 @@
                 <p data-help-source="Tournament-specific settings">Save separate team size and gender policy for Team Sparring and Team Hyung. Settings changes must keep all existing teams valid. Operational use locks writes until Reset Run; resetting preserves teams and settings.</p>
             </div>
             <div class="view" id="visualDefinitionsView" data-help-page="visual-definitions" data-help-title="Visual Definitions" hidden>
-              <p>Typography, style and dimensions are used by Tournament Management and its integrated pages on refresh. Saved colors apply to the Audience Monitor trial on refresh; other pages keep their existing colors. The preview below updates as you edit.</p>
+              <p>Typography, style and dimensions are used by Event Management System and its integrated pages on refresh. Saved colors apply to the Audience Monitor trial on refresh; other pages keep their existing colors. The preview below updates as you edit.</p>
               <p id="vdNotice" role="status" aria-live="polite"></p>
               <form id="vdForm">
                 <div id="vdFields"></div>
                 <div class="actions">
-                  <button id="vdSave" type="submit" data-help="Save definitions. Refresh Tournament Management to apply typography, style and dimensions; existing colors are preserved.">Save Definitions</button>
+                  <button id="vdSave" type="submit" data-help="Save definitions. Refresh Event Management System to apply typography, style and dimensions; existing colors are preserved.">Save Definitions</button>
                   <button id="vdReload" type="button" data-help="Reload saved definitions, confirming before discarding edits.">Reload Saved</button>
                   <button id="vdDefaults" type="button" data-help="Load the starting reference values into this draft; save explicitly to persist them.">Starting Values</button>
                   <span id="vdDirty" role="status"></span>
                 </div>
               </form>
-              <p data-help-source="Visual definitions adoption">Definitions are server-wide, not tournament-specific. Typography, style and dimensions apply to the integrated Tournament Management interface on refresh, not standalone tools or tablets. Saved colors apply to the Audience Monitor as a trial; refresh that page after saving. Other pages keep their existing colors. Draft preview changes are contained in a sandboxed frame.</p>
+              <p data-help-source="Visual definitions adoption">Definitions are server-wide, not tournament-specific. Typography, style and dimensions apply to the integrated Event Management System on refresh, not standalone tools or tablets. Saved colors apply to the Audience Monitor as a trial; refresh that page after saving. Other pages keep their existing colors. Draft preview changes are contained in a sandboxed frame.</p>
               <strong>Preview — not the live application</strong>
               <p id="vdPreviewError" role="alert"></p>
               <iframe id="vdPreview" title="Visual definition preview" sandbox="" hidden></iframe>
@@ -1986,6 +2233,7 @@
               </dialog>
             </div>
             <div class="view" id="volunteersView" data-help-page="volunteers" data-help-title="Volunteer Management" hidden>
+              <p id="vmSimulationNotice" class="notice" role="status" hidden></p>
               <div class="actions"><button id="vmAdd" type="button" data-help="Add a volunteer or volunteer type to this tournament.">Add Volunteer</button><button id="vmReload" type="button" data-help="Reload saved volunteers, types and operational lock status without clearing filters.">Reload Saved</button></div>
               <section id="vmImportArea" aria-labelledby="vmImportTitle">
                 <h3 id="vmImportTitle">Import volunteers from CSV</h3>
@@ -2045,25 +2293,26 @@
                     <h3 id="jaAssignmentTitle">Tournament Ring Assignments</h3>
                     <div class="ja-assignment-toolbar">
                       <div class="ja-assignment-actions">
-                        <button id="jaAuto" type="button" data-help="Build ring assignments for the selected phase using the selected rings and confirmed available judges. Review the result, then save.">Build ring assignments</button>
-                        <button id="jaSave" type="button" aria-describedby="jaSaveState" data-help="Save the assignment plans for both P1 and P2.">Save assignments</button>
+                        <button id="jaAuto" type="button" data-help="Build assignments using confirmed available judges. P2 favors judges who did not serve at their highest role in P1 and lower certifications; then submit the live plan for approval or approve it if you are a Judging Coordinator.">Build ring assignments</button>
+                        <button id="jaSave" type="button" aria-describedby="jaSaveState" data-help="Save both phase plans. Live tournaments require Judging Coordinator approval; simulation assignments do not.">Save assignments</button>
                         <button id="jaReload" type="button" data-help="Reload the selected tournament's saved assignment plans.">Reload</button>
                       </div>
                       <div class="ja-assignment-status">
                         <strong id="jaSaveState" role="status"></strong>
+                        <span id="jaApprovalState" role="status"></span>
                         <span id="jaBuildHint" role="status"></span>
                       </div>
                     </div>
                     <p id="jaStaffingStatus"></p>
                   </div>
-                  <p class="ja-drag-instructions">Drag between assigned judges to swap; drag between an assignment and an available judge to replace.</p>
+                  <p class="ja-drag-instructions">Drag between assigned judges to swap; drag between a ring role and the available list to move judges.</p>
                   <div id="jaRingPlanning"><p class="ja-empty">No tournament rings loaded.</p></div>
                 </section>
               </div>
               <div class="ja-help-sources">
                 <p data-help-source="Planning P1 and P2">P1 and P2 are separate assignment plans. Choose the phase and its Black Belt or Gup discipline together at the top of the page. Select rings and confirm which judges are available for that phase; availability is never assumed, and competitor candidates need coordinator confirmation. A competitor cannot be available in the phase that matches their competition rank. A judge can serve in both phases, but only once per phase.</p>
-                <p data-help-source="Building and saving assignments">Build ring assignments uses only selected rings and judges confirmed available for the selected phase. The system places eligible judges according to certification, priority and progression opportunities; it does not invent judges or bypass role qualifications. Review the resulting ring cards and make any allowed manual adjustments. Building changes a draft only. Save assignments persists both phase plans; incomplete staffing can be saved.</p>
-                <p data-help-source="Staffing and arbitrators">Minimum staffing per ring is one Center, four Corners and one SK/TK for Black Belt, or one Center, two Corners and one SK/TK for Gup. Preferred staffing is one Center, four Corners and two SK/TK. Reserve arbitrators only after confirming availability; reserved judges cannot also fill ring positions in that phase. Removing availability also removes that judge from the phase's positions and arbitrator reservations.</p>
+                <p data-help-source="Building and saving assignments">Build ring assignments uses only selected rings and judges confirmed available for the selected phase. P1 Centers and Corners require Sam Dan (D3) or higher. Qualified Cho Dan, E Dan and Gup-rank SK/TK judges may fill SK/TK positions in either phase. P2 may use qualified Cho Dan and E Dan judges as Corners. Black Belt auto-assignment targets one Center, four Corners and two SK/TKs per ring, then fills remaining rings with one SK/TK when needed. Gup auto-assignment also targets two SK/TKs per ring, falling back to one if needed. Review the result and make allowed adjustments. Building changes a draft only; saving persists both phase plans. Empty rings and incomplete Black Belt staffing can be saved, but any staffed Gup ring must have one Center, either two or four Corners, and one or two SK/TKs.</p>
+                <p data-help-source="Staffing and arbitrators">Black Belt rings require one Center, four Corners and at least one SK/TK; the auto-assignment target is two SK/TKs. Gup rings use one Center, either two or four Corners, and one or two SK/TKs. Both disciplines target two SK/TKs when staffing allows. Drag an assigned judge to another assigned judge to swap; drag to the available list to unassign; drag an available judge onto an open ring role to assign them. Their phase availability remains confirmed. Reserve arbitrators only after confirming availability; reserved judges cannot also fill ring positions in that phase. Removing availability also removes that judge from the phase's positions and arbitrator reservations.</p>
                 <p data-help-source="Eligibility and experience">Role eligibility uses the event date and authoritative Judge Management certification, rank and age rules. A promotion opportunity does not substitute for an awarded certification. Assignments are plans only; they do not record completed service, verify experience, pass tests or award certification.</p>
                 <p data-help-source="Tablet replacement PIN">The four-character replacement PIN is used only to authorize a tablet judge replacement. Set it before tablets load ring plans if that workflow will be used. It is optional for assignment planning; a blank field leaves an existing PIN unchanged. The saved PIN is never shown again.</p>
               </div>
@@ -2117,6 +2366,14 @@
             </div>
             <div class="view" id="judgeManagementView" data-help-page="judge-management" data-help-title="Judge Management" hidden>
               <p id="jmNotice" class="jm-note" role="status" aria-live="polite"></p>
+              <div id="jmEnvironmentControls" class="jm-toolbar jm-environment-toolbar" hidden>
+                <label>Event type<select id="jmEnvironment"><option value="live">Tournament</option><option value="simulation">Simulation</option></select></label>
+                <span id="jmEnvironmentStatus" class="jm-note" role="status"></span>
+                <label id="jmSimulationDateLabel" hidden>Simulation judge pool date<input id="jmSimulationDate" type="date"></label>
+                <label id="jmSimulationJudgeCountLabel" hidden>Simulation judge count<input id="jmSimulationJudgeCount" type="number" min="1" max="250" step="1" value="180"><small>1-250 judges; default 180</small></label>
+                <button type="button" id="jmSimulationSetup" hidden>Set Up Simulation Judge Pool</button>
+                <button type="button" id="jmSimulationDelete" class="danger" hidden>Delete Simulation Judge Pool</button>
+              </div>
               <section id="jmJudges" hidden>
                 <div class="jm-toolbar"><button type="button" id="jmAddJudge">Add Judge</button><button type="button" id="jmImportJudges">Import Judges</button></div>
                 <p id="jmDataSource" class="jm-note" role="status"></p>
@@ -2176,7 +2433,7 @@
                   <button type="submit" id="jmServiceSave">Submit Pending Experience</button>
                   <button type="button" id="jmServiceCancel">Cancel</button>
                 </form>
-                <div class="jm-toolbar"><label>Search experience (name, ID, event or role)<input type="search" id="jmExperienceSearch"></label><label>Verification<select id="jmExperienceVerified"><option value="">All records</option><option value="pending">Pending</option><option value="verified">Verified</option><option value="rejected">Rejected</option></select></label><button type="button" id="jmExperienceClear">Clear filters</button><button type="button" id="jmExperienceResetSimulation" hidden disabled>Reset selected simulation entries</button><span id="jmExperienceResetSelection" role="status"></span><span id="jmExperienceCount" role="status"></span></div>
+                <div class="jm-toolbar"><label>Search experience (name, ID, event or role)<input type="search" id="jmExperienceSearch"></label><label>Verification<select id="jmExperienceVerified"><option value="">All records</option><option value="pending">Pending</option><option value="verified">Verified</option><option value="rejected">Rejected</option></select></label><button type="button" id="jmExperienceClear">Clear filters</button><label id="jmExperienceSimulationEventLabel" hidden>Simulated event<select id="jmExperienceSimulationEvent"><option value="">No pending simulated events</option></select></label><button type="button" id="jmExperienceApproveSimulation" data-help="Approve pending experience for the selected simulated event only. Reject any exceptions individually first; this never approves Live records." hidden disabled>Approve simulated service</button><button type="button" id="jmExperienceResetSimulation" hidden disabled>Reset selected simulation entries</button><span id="jmExperienceResetSelection" role="status"></span><span id="jmExperienceCount" role="status"></span></div>
                 <div class="table-wrap"><table aria-label="Judge experience"><thead><tr><th id="jmExperienceResetHeading" scope="col" hidden>Reset</th><th scope="col">WTSDA ID</th><th scope="col">Judge</th><th scope="col">Event</th><th scope="col">Date</th><th scope="col">Location</th><th scope="col">Credited role</th><th scope="col">Scope</th><th scope="col">Log</th></tr></thead><tbody id="jmExperienceBody"><tr><td colspan="9">Loading experience records...</td></tr></tbody></table></div>
               </section>
               <section id="jmCsvSettings" hidden>
@@ -2215,6 +2472,16 @@
                   <label>CSV File<input id="jmCsv" type="file" accept=".csv,text/csv"></label><button type="button" id="jmImportRun">Import</button>
                 </div>
               </section>
+            </div>
+            <div class="view" id="simulatedJudgeHistoryView" data-help-page="simulated-judge-history" data-help-title="Simulated Judge Service History" hidden>
+              <h2>Simulated Judge Service History</h2>
+              <p class="jm-note">Fabricated, unverified judge service is added when a simulated tournament completes. These records are isolated from the Live Judge DB.</p>
+              <div class="jm-toolbar">
+                <label>Fabricated judge<select id="simulatedJudgeHistorySelect"><option value="">Loading simulated judge history…</option></select></label>
+                <button id="refreshSimulatedJudgeHistory" type="button">Refresh history</button>
+              </div>
+              <p id="simulatedJudgeHistoryStatus" class="jm-note" role="status" aria-live="polite"></p>
+              <div id="simulatedJudgeHistoryRecords" class="table-wrap">Select a fabricated judge to view service across simulated tournaments.</div>
             </div>
             <div class="view" id="administrationToolView" hidden>
               <iframe id="administrationToolFrame" title="Administration tool"></iframe>
@@ -2281,6 +2548,7 @@
   <script src="/tournament-management/ring-judges.js"></script>
   <script src="/tournament-management/judge-assignments.js"></script>
   <script src="/tournament-management/judge-management.js"></script>
+  <script src="/tournament-management/simulated-judge-history.js"></script>
   <script src="/tournament-management/volunteers.js"></script>
   <script src="/assets/tournament-presentation.js" defer></script>
   <script>
@@ -2329,8 +2597,21 @@
         selectedEventMeta: emptyMeta(''),
         metadataMode: '',
         metadataOpen: false,
-        selectionRequestToken: 0
+        selectionRequestToken: 0,
+        tournamentReadiness: null,
+        judgeDatabaseStatus: null,
+        judgeDatabaseStatusError: '',
+        readinessError: '',
+        readinessEventName: '',
+        readinessLoading: false,
+        readinessRequestToken: 0
       };
+      const simulationWorkspaceId = new URLSearchParams(window.location.search).get('simulationWorkspaceId') || '';
+      const simulationWorkspaceViews = new Set([
+        'simulator', 'head-table', 'ring-assignment', 'judge-management', 'judge-testing',
+        'judge-eligibility', 'judge-experience', 'judge-csv-settings', 'judge-assignments',
+        'competitors', 'groups', 'results', 'ring-judges', 'volunteers', 'volunteer-types'
+      ]);
       const visualDefinitions = VisualDefinitions.create({
         document, request: (url, options) => fetchJson(url, options), confirm: (message) => window.confirm(message)
       });
@@ -2344,7 +2625,8 @@
       const ringJudgesWorkspace = RingJudgesWorkspace.create({ document, request: (url, options) => fetchJson(url, options),
         selectedEvent: () => state.selectedEventName, confirm: (message) => window.confirm(message) });
       const judgeAssignmentsWorkspace = JudgeAssignmentsWorkspace.create({ document, request: (url, options) => fetchJson(url, options),
-        selectedEvent: () => state.selectedEventName, confirm: (message) => window.confirm(message) });
+        selectedEvent: () => state.selectedEventName, confirm: (message) => window.confirm(message),
+        canApprove: () => Boolean(window.BrowserSession?.hasRole('judging-coordinator')) });
       const volunteersWorkspace = VolunteersWorkspace.create({ document, request: (url, options) => fetchJson(url, options),
         selectedEvent: () => state.selectedEventName, confirm: (message) => window.confirm(message) });
       const competitionSettings = CompetitionSettingsWorkspace.create({
@@ -2444,10 +2726,17 @@
       const noticeEl = document.getElementById('notice');
       const eventNameInputEl = document.getElementById('eventNameInput');
       const tournamentListEl = document.getElementById('tournamentList');
-      const tournamentListBodyEl = document.getElementById('tournamentListBody');
       const tournamentReferenceEl = document.getElementById('tournamentReference');
       const tournamentReferenceSelectEl = document.getElementById('tournamentReferenceSelect');
       const tournamentReferenceLabelEl = document.getElementById('tournamentReferenceLabel');
+      const tournamentReferenceNoticeEl = document.getElementById('tournamentReferenceNotice');
+      const eventManagerKindEl = document.getElementById('eventManagerKind');
+      const eventManagerKindFieldEl = document.getElementById('eventManagerKindField');
+      const manageSelectedEventBtn = document.getElementById('manageSelectedEventBtn');
+      const activateSelectedEventBtn = document.getElementById('activateSelectedEventBtn');
+      const tournamentReadinessOverviewEl = document.getElementById('tournamentReadinessOverview');
+      const tournamentReadinessListEl = document.getElementById('tournamentReadinessList');
+      if (simulationWorkspaceId) eventManagerKindEl.value = 'simulation';
       const importView = document.getElementById('importView');
       const eventSetupView = document.getElementById('eventSetupView');
       const placeholderView = document.getElementById('placeholderView');
@@ -2467,13 +2756,14 @@
       const importPreviewBody = document.getElementById('importPreviewBody');
       const importWarningList = document.getElementById('importWarningList');
       const viewSubtitles = {
-        'event-setup': 'Manage the event that downstream tournament pages will use.',
+        'event-setup': 'Manage tournaments.',
         import: 'Load competitor registrations into the selected event.',
         groups: 'Build and adjust the competitor groups for the selected event.',
         'ring-assignment': 'Assign the active event\'s saved divisions to rings.',
         'tablet-pairing': 'Authorize tablets for rings and display or print the daily QR codes.',
         'division-qr': 'Print self-contained division QR codes that load divisions onto tablets without a network.',
         'head-table': 'Monitor the active event, respond to assistance, and identify rings needing attention.',
+        'simulated-judge-history': 'Review fabricated judge service accumulated across completed simulation runs.',
         placeholder: ''
       };
       const importResults = new Map();
@@ -2481,6 +2771,7 @@
       let importSnapshotToken = 0;
       let currentView = 'event-setup';
       let viewInitialized = false;
+      let simulationSetupOpen = false;
       window.addEventListener('browser-permissions-changed', () => {
         if (!viewInitialized) return;
         syncTournamentReference();
@@ -2496,6 +2787,11 @@
       let activeRequestToken = 0;
       const dayOfViews = ['tablet-pairing', 'division-qr', 'ring-assignment', 'head-table'];
       const createEventBtn = document.getElementById('createEventBtn');
+      const createSimulationBtn = document.getElementById('createSimulationBtn');
+      const savedSimulationPanel = document.getElementById('savedSimulationPanel');
+      const savedSimulationManagerFrame = document.getElementById('savedSimulationManagerFrame');
+      const simulationSetupPanel = document.getElementById('simulationSetupPanel');
+      const simulationSetupFrame = document.getElementById('simulationSetupFrame');
       const deleteEventBtn = document.getElementById('deleteEventBtn');
       const resetEventBtn = document.getElementById('resetEventBtn');
       const resetRunBtn = document.getElementById('resetRunBtn');
@@ -2595,7 +2891,11 @@
 
       function setMetadataPanelVisible(visible) {
         state.metadataOpen = Boolean(visible);
+        simulationSetupOpen = false;
+        simulationSetupPanel.hidden = true;
         tournamentListEl.hidden = state.metadataOpen;
+        savedSimulationPanel.hidden = state.metadataOpen ||
+          !window.BrowserSession?.canView('simulation-setup') || !simulationWorkspaceId;
         metadataPanelEl.hidden = !visible;
         if (!visible) {
           state.metadataMode = '';
@@ -2606,7 +2906,7 @@
           tournamentDaysInputEl.value = '1';
           scopeInputEl.value = '';
         }
-        workspaceTitle.textContent = visible ? state.metadataMode === 'create' ? 'Create Tournament' : 'Edit Tournament' : 'Tournaments';
+        workspaceTitle.textContent = visible ? state.metadataMode === 'create' ? 'Create Tournament' : 'Edit Tournament' : 'Events';
       }
 
       function populateMetadataForm(meta) {
@@ -2666,7 +2966,7 @@
           placeholderMessage.textContent = state.activeEventError
             ? `Unable to load active event: ${state.activeEventError}`
             : state.activeEventName ? 'Planned.'
-            : 'No active tournament. Choose an Active Tournament above to begin live operations.';
+            : 'No active tournament. Choose a tournament in Events and activate it for live operations.';
           return;
         }
         const name = state.selectedEventName;
@@ -2742,6 +3042,7 @@
         saveMetadataBtn.disabled = !state.metadataOpen || !selectedName || configurationLocked;
         resetRunBtn.disabled = !existsNow;
         eventNameInputEl.disabled = state.metadataMode === 'modify';
+        saveMetadataBtn.textContent = state.metadataMode === 'create' ? 'Create Tournament' : 'Save Tournament';
         document.getElementById('eventNameHelp').textContent = state.metadataMode === 'modify'
           ? 'The name identifies the tournament folder and cannot be renamed.' : 'Required. This name identifies the tournament folder.';
         document.getElementById('tournamentSavedActions').hidden = !existsNow || state.metadataMode === 'create';
@@ -2762,60 +3063,475 @@
       }
 
       let listRequestToken = 0;
-      let tournamentRows = [];
+      let simulationWorkspaces = [];
+      let liveEventNames = [];
       function renderTournamentList() {
-        const scopes = { regional: 'Regional (Sanctioned)', national: 'National (Sanctioned)', world: 'World (Sanctioned)', 'in-house': 'In-House (Unsanctioned)' };
-        tournamentListBodyEl.innerHTML = tournamentRows.map(({ name, meta, error }) =>
-          `<tr><td><button class="tournament-name" type="button" data-edit-tournament="${gbEsc(name)}">${gbEsc(name)}</button></td>`
-          + (error ? `<td colspan="5">Unable to load metadata: ${gbEsc(error)}</td>` :
-            `<td>${gbEsc(meta.location || 'Not set')}</td><td>${gbEsc(meta.date || 'Not set')}</td><td>${gbEsc(formatLabel(meta))}</td>`
-            + `<td>${scopes[meta.scope] || 'Unspecified'}</td><td>${state.activeEventError ? 'Active status unavailable' : name === state.activeEventName ? 'Active' : 'Not active'}${meta.configurationLocked ? ' · Settings locked' : ''}</td>`) + '</tr>'
-        ).join('') || '<tr><td colspan="6">No tournaments. Create a tournament to begin.</td></tr>';
+        syncTournamentReference();
       }
+
+      const tournamentReadinessItems = [
+        { key: 'judge-database', title: 'Live Judge DB', detail: 'The Judging Coordinator must create and populate the shared Live Judge DB.', view: 'judge-management', action: 'Open Judge Management' },
+        { key: 'competitors', title: 'Competitors', detail: 'Import the competitor roster and confirm registrations.', view: 'competitors', action: 'Open Competitors' },
+        { key: 'saved-divisions', title: 'Saved divisions', detail: 'Assign every competitor to a division and save the divisions.', view: 'groups', action: 'Open Divisions' },
+        { key: 'volunteers', title: 'Volunteers', detail: 'Add the event volunteers, including those serving as judges.', view: 'volunteers', action: 'Open Volunteers' },
+        { key: 'validated-judging-volunteer', title: 'Judging volunteer match', detail: 'Confirm at least one Judging volunteer matches a qualified record in the Live Judge DB.', view: 'ring-judges', action: 'Review Candidates' },
+        { key: 'assigned-ring-judges', title: 'Ring judge assignments', detail: 'Evaluate confirmed available judges in both phases, fully staff every selected ring, and save the complete assignment plan.', view: 'judge-assignments', action: 'Open Judge Assignments' },
+        { key: 'judge-approval', title: 'Coordinator approval', detail: 'Submit the current ring assignment schedule for Judging Coordinator approval.', view: 'judge-assignments', action: 'Review Approval' }
+      ];
+
+      function renderTournamentOverview() {
+        const selectedName = state.selectedEventName;
+        const visible = currentView === 'event-setup' && eventManagerKindEl.value === 'tournament' &&
+          !simulationWorkspaceId && !simulationSetupOpen && !state.metadataOpen && eventExists(selectedName);
+        tournamentReadinessOverviewEl.hidden = !visible;
+        const mayActivate = !window.BrowserSession || window.BrowserSession.canView('event-setup');
+        activateSelectedEventBtn.hidden = !visible || !mayActivate;
+        if (!visible) {
+          activateSelectedEventBtn.disabled = true;
+          return;
+        }
+
+        const meta = state.selectedEventMeta;
+        const readinessData = state.readinessEventName === selectedName ? state.tournamentReadiness : null;
+        const checks = new Map((readinessData?.readiness || []).map((check) => [check.key, check]));
+        const judgeDatabaseAssessment = state.judgeDatabaseStatusError || !state.judgeDatabaseStatus
+          ? null : readinessData?.judgeDatabaseAssessment;
+        const allReady = tournamentReadinessItems.every((item) => item.key === 'judge-database'
+          ? judgeDatabaseAssessment?.activationAllowed === true
+          : checks.get(item.key)?.ready === true);
+        const hasJudgeDatabaseWarning = judgeDatabaseAssessment?.state === 'yellow';
+        const judgeDatabase = readinessData?.judgeDatabase;
+        const judgeDatabaseStatus = state.judgeDatabaseStatus;
+        const judgeDatabaseExists = judgeDatabaseStatus?.exists === true;
+        const judgeDatabaseAvailable = judgeDatabase?.available === true;
+        const isActive = selectedName.toLowerCase() === state.activeEventName.toLowerCase();
+        const scopeLabels = {
+          regional: 'Regional', national: 'National', world: 'World',
+          'in-house': 'In-House', in_house: 'In-House'
+        };
+        document.getElementById('tournamentOverviewName').textContent = selectedName;
+        const scopeBadge = document.getElementById('tournamentOverviewScope');
+        scopeBadge.textContent = scopeLabels[String(meta.scope || '').toLowerCase()] || 'Event type not set';
+        const statusBadge = document.getElementById('tournamentOverviewStatus');
+        statusBadge.textContent = isActive ? 'Active' : 'Not active';
+        statusBadge.setAttribute('data-state', isActive ? 'active' : 'inactive');
+        document.getElementById('overviewEventDate').textContent = meta.date || 'Not set';
+        document.getElementById('overviewEventLocation').textContent = meta.location || 'Not set';
+        const ringColumns = Number(meta.ringConfigX);
+        const ringRows = Number(meta.ringConfigY);
+        document.getElementById('overviewRingLayout').textContent = ringColumns > 0 && ringRows > 0
+          ? `${ringColumns * ringRows} rings (${ringColumns} columns × ${ringRows} rows)`
+          : 'Not configured';
+        const readinessMessage = document.getElementById('tournamentReadinessMessage');
+        readinessMessage.textContent = state.readinessError
+          ? `Unable to load readiness: ${state.readinessError}`
+          : state.readinessLoading && !readinessData
+            ? 'Checking tournament readiness…'
+            : readinessData
+              ? allReady
+                ? hasJudgeDatabaseWarning
+                  ? 'All blocking setup requirements are complete. Review the Judge DB warning; activation may proceed.'
+                  : 'All seven setup checklist items are ready.'
+                : 'Complete the red checklist items before activating this tournament.'
+              : 'Tournament readiness has not been checked.';
+        tournamentReadinessListEl.innerHTML = tournamentReadinessItems.map((item) => {
+          const check = checks.get(item.key);
+          const isDatabase = item.key === 'judge-database';
+          const ready = isDatabase ? judgeDatabaseAssessment?.state === 'green' : check?.ready === true;
+          const stateName = isDatabase
+            ? ({ red: 'blocked', yellow: 'warning', green: 'ready', pending: 'unknown', unavailable: 'unknown' }[judgeDatabaseAssessment?.state] || 'unknown')
+            : readinessData ? ready ? 'ready' : 'incomplete' : 'unknown';
+          const databaseStateLabel = {
+            red: 'Action required',
+            yellow: 'Warning — may proceed',
+            green: 'Ready',
+            pending: 'Pending roster',
+            unavailable: 'Unable to verify'
+          }[judgeDatabaseAssessment?.state];
+          const stateLabel = isDatabase
+            ? databaseStateLabel || (state.judgeDatabaseStatusError
+              ? 'Unable to check' : state.readinessLoading ? 'Checking…' : 'Not checked')
+            : readinessData ? ready ? 'Ready' : 'Incomplete'
+              : state.readinessError ? 'Unavailable' : state.readinessLoading ? 'Checking…' : 'Not checked';
+          const detail = isDatabase
+            ? judgeDatabaseAssessment?.message || state.judgeDatabaseStatusError || item.detail
+            : check?.message || item.detail;
+          const canOpen = !window.BrowserSession || window.BrowserSession.canView(item.view);
+          return `<li class="tournament-readiness-item" data-state="${stateName}">
+            <div><strong>${gbEsc(item.title)}</strong><p>${gbEsc(detail)}</p></div>
+            <span class="readiness-status" data-state="${stateName}">${gbEsc(stateLabel)}</span>
+            <button type="button" data-readiness-view="${gbEsc(item.view)}"${canOpen ? '' : ' disabled'}>${gbEsc(item.action)}</button>
+          </li>`;
+        }).join('');
+        const activationHelp = document.getElementById('tournamentActivationHelp');
+        activationHelp.textContent = state.readinessError || state.judgeDatabaseStatusError
+          ? 'Activation is unavailable until readiness and Judge DB presence can be verified.'
+          : !readinessData
+            ? 'Activation stays disabled while readiness is being checked.'
+            : !judgeDatabaseStatus
+              ? 'Activation stays disabled while Judge DB presence is being checked.'
+            : !judgeDatabaseAvailable
+              ? judgeDatabaseExists
+                ? 'The Live Judge DB is present in EMS but could not be verified. Populate Judges from Volunteers requires a usable database; this page does not repair it.'
+                : 'No Live Judge DB was found in EMS. Populate Judges from Volunteers requires the database; this page only checks for it and does not create it.'
+              : judgeDatabaseAssessment?.state === 'red'
+                ? judgeDatabaseAssessment.message
+              : !allReady
+                ? 'Complete the red checklist items before activation.'
+              : hasJudgeDatabaseWarning
+                ? `${judgeDatabaseAssessment.message} You may proceed, but consider adding judges before activation.`
+                : isActive
+                  ? 'This tournament is already active for live operations.'
+                  : 'All requirements are complete. Activation switches live operations and connected tablets to this tournament.';
+        activateSelectedEventBtn.disabled = activationBusy || !readinessData || !judgeDatabaseStatus ||
+          !judgeDatabaseAvailable || !judgeDatabaseExists ||
+          !judgeDatabaseAssessment?.activationAllowed || !allReady || isActive || Boolean(simulationWorkspaceId);
+        activateSelectedEventBtn.textContent = isActive ? 'Active for Live Operations' : 'Activate for Live Operations';
+      }
+
+      async function refreshTournamentReadiness(eventName = state.selectedEventName) {
+        const selectedName = normalizeEventName(eventName);
+        const requestToken = ++state.readinessRequestToken;
+        state.readinessEventName = selectedName;
+        state.tournamentReadiness = null;
+        state.judgeDatabaseStatus = null;
+        state.judgeDatabaseStatusError = '';
+        state.readinessError = '';
+        state.readinessLoading = viewInitialized && currentView === 'event-setup' && !state.metadataOpen &&
+          !simulationWorkspaceId && eventExists(selectedName);
+        renderTournamentOverview();
+        if (!state.readinessLoading) return;
+        try {
+          const [readinessResult, judgeDatabaseResult] = await Promise.allSettled([
+            fetchJson(`/api/events/readiness?eventName=${encodeURIComponent(selectedName)}`),
+            fetchJson('/api/judge-management/status')
+          ]);
+          if (requestToken !== state.readinessRequestToken || state.selectedEventName !== selectedName) return;
+          if (readinessResult.status === 'fulfilled') {
+            const data = readinessResult.value;
+            if (!Array.isArray(data.readiness) || !data.judgeDatabase ||
+                typeof data.judgeDatabase.exists !== 'boolean' ||
+                typeof data.judgeDatabase.available !== 'boolean' ||
+                data.judgeDatabase.available && !data.judgeDatabase.exists ||
+                !Number.isSafeInteger(data.competitorCount) || data.competitorCount < 0 ||
+                !data.judgeDatabaseAssessment ||
+                !['red', 'yellow', 'green', 'pending', 'unavailable'].includes(data.judgeDatabaseAssessment.state) ||
+                typeof data.judgeDatabaseAssessment.activationAllowed !== 'boolean') {
+              state.readinessError = 'The server returned an outdated or incomplete Judge DB status. Restart the server and reload to verify database usability.';
+            } else {
+              state.tournamentReadiness = data;
+            }
+          } else {
+            state.readinessError = readinessResult.reason.message;
+          }
+          if (judgeDatabaseResult.status === 'fulfilled') {
+            const status = judgeDatabaseResult.value;
+            if (!status || typeof status.exists !== 'boolean' ||
+                status.exists && (!Number.isSafeInteger(status.count) || status.count < 0) ||
+                !status.exists && Object.hasOwn(status, 'count')) {
+              state.judgeDatabaseStatusError = 'The server returned an invalid Judge DB presence response.';
+            } else {
+              state.judgeDatabaseStatus = status;
+            }
+          } else {
+            state.judgeDatabaseStatusError = judgeDatabaseResult.reason.message;
+          }
+          if (state.tournamentReadiness && state.judgeDatabaseStatus) {
+            const reportedDatabase = state.tournamentReadiness.judgeDatabase;
+            const expectedCount = state.judgeDatabaseStatus.exists ? state.judgeDatabaseStatus.count : null;
+            if (reportedDatabase.exists !== state.judgeDatabaseStatus.exists ||
+                (reportedDatabase.count ?? null) !== expectedCount) {
+              state.judgeDatabaseStatusError = 'Judge DB contents changed while being checked. Reload the tournament setup to reassess.';
+              state.judgeDatabaseStatus = null;
+            }
+          }
+        } catch (error) {
+          if (requestToken !== state.readinessRequestToken || state.selectedEventName !== selectedName) return;
+          state.readinessError = error.message;
+        } finally {
+          if (requestToken === state.readinessRequestToken) {
+            state.readinessLoading = false;
+            renderTournamentOverview();
+            syncTournamentReference();
+          }
+        }
+      }
+
       async function refreshEvents() {
         const token = ++listRequestToken;
-        tournamentListBodyEl.innerHTML = '<tr><td colspan="6">Loading tournaments…</td></tr>';
+        setTournamentReferenceNotice('Loading tournaments…');
         let data;
         try {
           data = await fetchJson('/api/events/list');
         } catch (error) {
-          if (token === listRequestToken) tournamentListBodyEl.innerHTML = `<tr><td colspan="6">Unable to load tournaments: ${gbEsc(error.message)}</td></tr>`;
+          if (token === listRequestToken) setTournamentReferenceNotice(`Unable to load tournaments: ${error.message}`);
           throw error;
         }
-        const rows = await Promise.all((Array.isArray(data.events) ? data.events : []).map(async (name) => {
-          try { return { name, meta: await loadEventConfig(name) }; }
-          catch (error) { return { name, error: error.message }; }
-        }));
         if (token !== listRequestToken) return state.events;
         state.events = Array.isArray(data.events) ? data.events : [];
-        tournamentRows = rows;
+        setTournamentReferenceNotice('');
         renderTournamentList();
-        syncTournamentReference();
         return state.events;
       }
 
       function syncTournamentReference() {
-        const selectedViewItem = navById.get(currentView);
-        const isLivePage = dayOfViews.includes(currentView);
-        const tournamentScoped = !isLivePage && currentView !== 'event-setup' && (currentView === 'import' || currentView === 'groups'
-          || currentView === 'competitors'
-          || (selectedViewItem && (selectedViewItem.getAttribute('data-nav-parents') || '').split(' ').includes('tournament')));
-        tournamentReferenceEl.hidden = !isLivePage && !tournamentScoped;
-        tournamentReferenceSelectEl.hidden = !isLivePage && !tournamentScoped;
+        const isLivePage = dayOfViews.includes(currentView) && !simulationWorkspaceId;
+        const eventManagerOpen = currentView === 'event-setup' && !state.metadataOpen && !simulationSetupOpen;
+        tournamentReferenceEl.hidden = !eventManagerOpen;
         const mayActivate = !window.BrowserSession || window.BrowserSession.canView('event-setup');
-        tournamentReferenceSelectEl.disabled = activationBusy || importBusy || isLivePage && !mayActivate;
-        if (!isLivePage && !tournamentScoped) return;
-        tournamentReferenceLabelEl.textContent = isLivePage ? 'Active Tournament' : 'Tournament for this page';
-        tournamentReferenceSelectEl.setAttribute('aria-label', tournamentReferenceLabelEl.textContent);
-        tournamentReferenceSelectEl.setAttribute('data-help', isLivePage
-          ? mayActivate ? 'Switch the tournament used by live operations and connected tablets after confirmation. Browsing preparation tournaments does not activate them.'
-            : 'Only an Event Coordinator or Administrator can change the active tournament.'
-          : 'Select a tournament for preparation without changing the active tournament.');
-        const names = state.activeEventName && !state.events.includes(state.activeEventName)
-          ? [...state.events, state.activeEventName] : state.events;
-        tournamentReferenceSelectEl.innerHTML = `<option value="">${isLivePage ? 'No active tournament — choose a tournament…' : 'Select a tournament…'}</option>`
-          + names.map((name) => `<option value="${gbEsc(name)}">${gbEsc(name)}</option>`).join('');
-        tournamentReferenceSelectEl.value = isLivePage ? state.activeEventName : state.selectedEventName;
+        const canManageSimulations = window.BrowserSession &&
+          window.BrowserSession.canView('simulation-setup');
+        if (!canManageSimulations) eventManagerKindEl.value = 'tournament';
+        eventManagerKindFieldEl.hidden = !canManageSimulations;
+        const managesSimulations = canManageSimulations && eventManagerKindEl.value === 'simulation';
+        document.getElementById('eventManagementSummary').textContent = managesSimulations
+          ? 'Select a simulation to manage, or create a new simulation.'
+          : state.selectedEventName && eventExists(state.selectedEventName)
+            ? 'Review the selected tournament setup checklist, edit event details, or create another tournament.'
+            : 'Select a tournament to review its setup checklist, or create a tournament.';
+        createEventBtn.hidden = !eventManagerOpen || managesSimulations;
+        createSimulationBtn.hidden = !eventManagerOpen || !managesSimulations;
+        manageSelectedEventBtn.hidden = !eventManagerOpen;
+        savedSimulationPanel.hidden = !eventManagerOpen || !managesSimulations || !simulationWorkspaceId;
+        if (canManageSimulations && simulationWorkspaceId) {
+          const managerUrl = new URL('/simulation-setup/', window.location.origin);
+          managerUrl.searchParams.set('embedded', '1');
+          managerUrl.searchParams.set('mode', 'manager');
+          managerUrl.searchParams.set('selectedWorkspaceId', simulationWorkspaceId);
+          if (savedSimulationManagerFrame.getAttribute('src') !== managerUrl.href) {
+            savedSimulationManagerFrame.setAttribute('src', managerUrl.href);
+          }
+        }
+        tournamentReferenceSelectEl.disabled = activationBusy || importBusy || !eventManagerOpen;
+        const kind = managesSimulations ? 'simulation' : 'tournament';
+        if (eventManagerOpen) {
+          tournamentReferenceLabelEl.textContent = kind === 'simulation' ? 'Select simulation' : 'Select tournament';
+          tournamentReferenceSelectEl.setAttribute('aria-label', kind === 'simulation' ? 'Select a simulation' : 'Select a tournament');
+          tournamentReferenceSelectEl.setAttribute('data-help', kind === 'simulation'
+            ? 'Choose a saved simulation to open its management workspace. Simulation data stays in its isolated workspace and uses the Simulation Judge DB.'
+            : 'Choose a tournament to manage it. Tournament data uses the Live DB; use Activate for Live Operations only when tablet operations should switch.');
+        } else {
+          tournamentReferenceLabelEl.textContent = isLivePage ? 'Active Live Tournament'
+            : simulationWorkspaceId ? 'Simulated Tournament' : 'Tournament for this page';
+          tournamentReferenceSelectEl.setAttribute('aria-label', tournamentReferenceLabelEl.textContent);
+          tournamentReferenceSelectEl.setAttribute('data-help', isLivePage
+            ? mayActivate ? 'Switch the tournament used by live operations and connected tablets after confirmation. Browsing preparation tournaments does not activate them.'
+              : 'Only an Event Coordinator or Administrator can change the active tournament.'
+            : simulationWorkspaceId
+              ? 'Select a live or simulated tournament. Live data stays in the Live DB; simulation data stays in the selected isolated workspace.'
+              : 'Select a tournament for this page without changing the active live tournament.');
+        }
+        const liveNames = simulationWorkspaceId ? liveEventNames : state.events;
+        const availableLiveNames = !simulationWorkspaceId && state.activeEventName && !liveNames.includes(state.activeEventName)
+          ? [...liveNames, state.activeEventName] : liveNames;
+        const unavailableSimulation = simulationWorkspaceId &&
+          !simulationWorkspaces.some((item) => item.id === simulationWorkspaceId);
+        const liveOptions = availableLiveNames.map((name) =>
+          `<option value="${gbEsc(name)}">${gbEsc(name)}${name === state.activeEventName ? ' (Active)' : ''}</option>`).join('');
+        const simulatedOptions = `${unavailableSimulation
+          ? `<option value="simulation:${gbEsc(simulationWorkspaceId)}">${gbEsc(new URLSearchParams(window.location.search).get('simulationEventName') || 'Unavailable simulation')}</option>`
+          : ''}${simulationWorkspaces.map((item) =>
+            `<option value="simulation:${gbEsc(item.id)}">${gbEsc(item.name)}</option>`).join('')}`;
+        if (eventManagerOpen) {
+          const current = tournamentReferenceSelectEl.value;
+          tournamentReferenceSelectEl.innerHTML = kind === 'simulation'
+            ? `<option value="">Select a simulation…</option>${simulatedOptions}`
+            : `<option value="">Select a tournament…</option>${liveOptions}`;
+          if (kind === 'simulation') {
+            const preferred = simulationWorkspaceId ? `simulation:${simulationWorkspaceId}` : current;
+            const available = simulationWorkspaces.some((item) => `simulation:${item.id}` === preferred)
+              || unavailableSimulation && preferred === `simulation:${simulationWorkspaceId}`;
+            tournamentReferenceSelectEl.value = available ? preferred : '';
+          } else {
+            const preferred = availableLiveNames.includes(current) ? current : state.selectedEventName;
+            tournamentReferenceSelectEl.value = availableLiveNames.includes(preferred) ? preferred : '';
+          }
+        } else {
+          tournamentReferenceSelectEl.innerHTML = `<option value="">Select a tournament…</option>`
+            + (availableLiveNames.length ? `<optgroup label="Live tournaments">${liveOptions}</optgroup>` : '')
+            + (canManageSimulations && (simulationWorkspaces.length || unavailableSimulation)
+              ? `<optgroup label="Simulated tournaments">${simulatedOptions}</optgroup>` : '');
+          tournamentReferenceSelectEl.value = simulationWorkspaceId
+            ? `simulation:${simulationWorkspaceId}`
+            : isLivePage ? state.activeEventName : state.selectedEventName;
+        }
+        const selected = tournamentReferenceSelectEl.value;
+        manageSelectedEventBtn.textContent = managesSimulations ? 'Open Simulation' : 'Edit Event Details';
+        manageSelectedEventBtn.disabled = !selected || activationBusy || importBusy;
+        renderTournamentOverview();
+      }
+
+      function setTournamentReferenceNotice(message) {
+        tournamentReferenceNoticeEl.textContent = message;
+      }
+
+      async function refreshSimulationWorkspaces() {
+        if (!window.BrowserSession || !window.BrowserSession.canView('simulation-setup')) return;
+        setTournamentReferenceNotice('Loading simulated tournaments…');
+        try {
+          const result = await fetchJson('/api/simulation-workspaces');
+          simulationWorkspaces = Array.isArray(result.workspaces) ? result.workspaces : [];
+          setTournamentReferenceNotice('');
+          syncTournamentReference();
+          renderTournamentList();
+        } catch (error) {
+          const message = `Unable to load simulated tournaments: ${error.message}`;
+          setTournamentReferenceNotice(message);
+          if (currentView !== 'event-setup') showNotice(message, 'error');
+        }
+      }
+
+      function openSimulationSetup() {
+        if (!window.BrowserSession?.canView('simulation-setup')) {
+          showNotice('Only Administrators can create simulated tournaments.', 'error');
+          return;
+        }
+        setMetadataPanelVisible(false);
+        simulationSetupOpen = true;
+        tournamentListEl.hidden = true;
+        simulationSetupPanel.hidden = false;
+        workspaceTitle.textContent = 'Create Simulated Tournament';
+        document.getElementById('workspaceSubtitle').textContent =
+          'Set up a simulated tournament with generated competitors and volunteers.';
+        if (!simulationSetupFrame.getAttribute('src')) {
+          simulationSetupFrame.setAttribute('src', '/simulation-setup/?embedded=1&mode=create');
+        }
+      }
+
+      function closeSimulationSetup() {
+        simulationSetupOpen = false;
+        simulationSetupPanel.hidden = true;
+        tournamentListEl.hidden = false;
+        workspaceTitle.textContent = 'Events';
+        document.getElementById('workspaceSubtitle').textContent = viewSubtitles['event-setup'];
+        refreshSimulationWorkspaces();
+      }
+
+      function openSimulationSetupFromUrl() {
+        const url = new URL(window.location.href);
+        if (url.searchParams.get('createSimulation') !== '1' || currentView !== 'event-setup') return;
+        eventManagerKindEl.value = 'simulation';
+        syncTournamentReference();
+        openSimulationSetup();
+        url.searchParams.delete('createSimulation');
+        window.history.replaceState(window.history.state, '', url.href);
+        currentPageUrl = window.location.href;
+      }
+
+      async function refreshLiveEvents() {
+        if (!simulationWorkspaceId) return;
+        const result = await fetchJson('/api/live-events/list');
+        if (!Array.isArray(result.events)) throw new Error('Invalid live tournament list returned by server.');
+        liveEventNames = result.events;
+      }
+
+      function switchToLiveTournament(nextName, openEditor = false) {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('simulationWorkspaceId');
+        url.searchParams.delete('simulationEventName');
+        url.searchParams.delete('returnEventName');
+        url.searchParams.delete('judgeEnvironment');
+        url.searchParams.delete('simulatorRunId');
+        url.searchParams.delete('source');
+        url.searchParams.delete('division');
+        url.searchParams.set('eventName', nextName);
+        storeLastSelectedEvent(nextName);
+        if (openEditor) url.searchParams.set('editTournament', '1');
+        const view = currentView === 'simulator' || dayOfViews.includes(currentView)
+          ? 'groups' : currentView;
+        url.searchParams.set('view', view);
+        window.location.assign(url.href);
+      }
+
+      async function changeSimulationWorkspace(nextId) {
+        const url = new URL(window.location.href);
+        if (!nextId) {
+          syncTournamentReference();
+          return;
+        }
+        if (nextId === simulationWorkspaceId) return;
+        const workspace = simulationWorkspaces.find((item) => item.id === nextId);
+        if (!workspace) throw new Error('The selected simulation workspace is unavailable.');
+        if (!allowLeavingTournamentForm() ||
+            !allowTournamentSelection(`Simulated: ${workspace.name}`)) {
+          syncTournamentReference();
+          return;
+        }
+        if (currentView === 'event-setup') {
+          storeLastSelectedEvent(workspace.name);
+          const returnEventName = url.searchParams.get('returnEventName') ||
+            (!simulationWorkspaceId ? state.selectedEventName : '');
+          url.searchParams.set('view', 'event-setup');
+          url.searchParams.set('simulationWorkspaceId', nextId);
+          url.searchParams.set('simulationEventName', workspace.name);
+          for (const key of ['eventName', 'simulatorRunId', 'source', 'division', 'judgeEnvironment']) {
+            url.searchParams.delete(key);
+          }
+          if (returnEventName) url.searchParams.set('returnEventName', returnEventName);
+          window.location.assign(url.href);
+          return;
+        }
+        tournamentReferenceSelectEl.disabled = true;
+        setTournamentReferenceNotice('Opening simulated tournament…');
+        await fetchJson(`/api/simulation-workspaces/${encodeURIComponent(nextId)}/open`, {
+          method: 'POST'
+        });
+        const view = simulationWorkspaceViews.has(currentView) ? currentView : 'groups';
+        const returnEventName = url.searchParams.get('returnEventName') ||
+          (!simulationWorkspaceId ? state.selectedEventName : '');
+        url.searchParams.set('view', view);
+        url.searchParams.set('simulationWorkspaceId', nextId);
+        url.searchParams.set('simulationEventName', workspace.name);
+        url.searchParams.delete('eventName');
+        url.searchParams.delete('simulatorRunId');
+        url.searchParams.delete('source');
+        url.searchParams.delete('division');
+        if (returnEventName) url.searchParams.set('returnEventName', returnEventName);
+        window.location.assign(url.href);
+      }
+
+      async function changeTournamentReference() {
+        const selection = tournamentReferenceSelectEl.value;
+        if (currentView === 'event-setup') {
+          if (eventManagerKindEl.value === 'simulation' || selection.startsWith('simulation:') || simulationWorkspaceId) {
+            syncTournamentReference();
+            return;
+          }
+          if (!selection) {
+            syncTournamentReference();
+            return;
+          }
+          if (!allowTournamentSelection(selection)) {
+            syncTournamentReference();
+            return;
+          }
+          eventNameInputEl.value = selection;
+          await handleSelectionChange();
+          return;
+        }
+        if (selection.startsWith('simulation:')) {
+          await changeSimulationWorkspace(selection.slice('simulation:'.length));
+          return;
+        }
+        if (!selection) {
+          syncTournamentReference();
+          return;
+        }
+        if (simulationWorkspaceId) {
+          if (!allowLeavingTournamentForm() ||
+              !allowTournamentSelection(`Live: ${selection}`)) {
+            syncTournamentReference();
+            return;
+          }
+          switchToLiveTournament(selection);
+          return;
+        }
+        if (dayOfViews.includes(currentView)) {
+          await switchLiveTournament();
+          return;
+        }
+        eventNameInputEl.value = selection;
+        normalizeSelectionFromInput();
       }
 
       async function loadEventConfig(eventName) {
@@ -2856,30 +3572,41 @@
         const requestToken = ++state.selectionRequestToken;
         if (!selectedName) {
           state.selectedEventMeta = emptyMeta('');
+          await refreshTournamentReadiness('');
+          syncButtons();
+          return;
+        }
+
+        if (simulationWorkspaceId) {
+          state.selectedEventMeta = emptyMeta(selectedName);
+          storeLastSelectedEvent(selectedName);
+          await refreshTournamentReadiness('');
           syncButtons();
           return;
         }
 
         if (!eventExists(selectedName)) {
           state.selectedEventMeta = emptyMeta(selectedName);
+          await refreshTournamentReadiness('');
           syncButtons();
           return;
         }
 
+        const readinessRequest = refreshTournamentReadiness(selectedName);
         const meta = await loadEventConfig(selectedName);
         if (requestToken !== state.selectionRequestToken) {
           return;
         }
         state.selectedEventMeta = meta;
         storeLastSelectedEvent(selectedName);
+        await readinessRequest;
         syncButtons();
       }
 
       function tournamentSelectionHasUnsavedChanges() {
         const meta = state.selectedEventMeta;
-        const metadataDirty = state.metadataOpen && (
-          state.metadataMode === 'create'
-          || normalizeTextValue(locationInputEl.value) !== meta.location
+        const metadataDirty = state.metadataOpen && state.metadataMode !== 'create' && (
+          normalizeTextValue(locationInputEl.value) !== meta.location
           || scopeInputEl.value !== meta.scope
           || dateInputEl.value !== meta.date
           || Number(ringConfigXInputEl.value) !== Number(meta.ringConfigX)
@@ -2918,6 +3645,7 @@
       }
 
       function reloadSelectedWorkspace() {
+        if (currentView === 'simulated-judge-history') { simulatedJudgeHistory.load(); return; }
         if (currentView === 'judge-assignments') { judgeAssignmentsWorkspace.load(); return; }
         if (['volunteers', 'volunteer-types'].includes(currentView)) { volunteersWorkspace.load(currentView); return; }
         if (currentView === 'ring-judges') { ringJudgesWorkspace.load(); return; }
@@ -2949,9 +3677,23 @@
       async function initializePage() {
         await refreshEvents();
         await refreshActiveEvent();
+        await refreshLiveEvents();
+        await refreshSimulationWorkspaces();
+        syncTournamentReference();
         if (!getSelectedEventName() && !state.metadataOpen) {
-          const initialName = findExistingEventName(readLastSelectedEvent()) || findExistingEventName(state.activeEventName);
+          const initialName = findExistingEventName(readLastSelectedEvent());
           eventNameInputEl.value = initialName;
+        }
+        if (simulationWorkspaceId) {
+          const workspace = simulationWorkspaces.find((item) => item.id === simulationWorkspaceId);
+          if (workspace) {
+            eventNameInputEl.value = workspace.name;
+            if (!eventExists(workspace.name)) {
+              state.selectedEventName = workspace.name;
+              state.selectedEventMeta = emptyMeta(workspace.name);
+              storeLastSelectedEvent(workspace.name);
+            }
+          }
         }
         await refreshSelectedEventFromInput();
         syncButtons();
@@ -2961,13 +3703,23 @@
         state.metadataMode = mode;
         setMetadataPanelVisible(true);
         populateMetadataForm(meta || emptyMeta(state.selectedEventName));
-        saveMetadataBtn.textContent = 'Save';
         document.getElementById('metadataTitle').textContent = mode === 'create' ? 'Create Tournament' : 'Edit Tournament';
         syncButtons();
       }
 
       async function createEvent() {
         if (!allowLeavingTournamentForm()) return;
+        if (simulationWorkspaceId) {
+          const url = new URL(window.location.href);
+          for (const key of ['simulationWorkspaceId', 'simulationEventName', 'returnEventName',
+            'judgeEnvironment', 'simulatorRunId', 'source', 'division', 'eventName']) {
+            url.searchParams.delete(key);
+          }
+          url.searchParams.set('view', 'event-setup');
+          url.searchParams.set('createTournament', '1');
+          window.location.assign(url.href);
+          return;
+        }
         const selectedName = '';
         state.selectionRequestToken += 1;
         eventNameInputEl.value = '';
@@ -2996,6 +3748,7 @@
         if (token !== state.selectionRequestToken) return;
         state.selectedEventName = selectedName;
         state.selectedEventMeta = meta;
+        storeLastSelectedEvent(selectedName);
         openMetadataPanel('modify', meta);
         showNotice('Review or edit the event details, then save the event.', 'info');
         syncButtons();
@@ -3084,10 +3837,16 @@
       async function switchLiveTournament() {
         const nextName = normalizeEventName(tournamentReferenceSelectEl.value);
         const previousName = state.activeEventName;
+        const eventManagerPage = currentView === 'event-setup';
+        const availableLiveNames = simulationWorkspaceId ? liveEventNames : state.events;
         if (importBusy || activationBusy || ra.busy || ht.busy ||
-            !nextName || !eventExists(nextName) || nextName === previousName ||
-            !dayOfViews.includes(currentView)) {
+            !nextName || !availableLiveNames.includes(nextName) || nextName === previousName ||
+            !eventManagerPage && !dayOfViews.includes(currentView)) {
           syncTournamentReference();
+          if (!eventManagerPage && !simulationWorkspaceId && !dayOfViews.includes(currentView)) {
+            eventNameInputEl.value = '';
+            normalizeSelectionFromInput();
+          }
           return;
         }
         if (!window.confirm(`Switch live operations to ${nextName}? Connected tablets will use this tournament instead of the current active tournament.`)) {
@@ -3228,25 +3987,129 @@
         handleSelectionChange().catch((error) => showNotice(error.message, 'error'));
       }
 
+      async function manageSelectedEvent() {
+        const selection = tournamentReferenceSelectEl.value;
+        if (!selection) {
+          showNotice('Select an existing event first, or create one.', 'warn');
+          return;
+        }
+        if (eventManagerKindEl.value === 'simulation') {
+          if (!selection.startsWith('simulation:')) throw new Error('Select a simulation from the list.');
+          await changeSimulationWorkspace(selection.slice('simulation:'.length));
+          return;
+        }
+        if (simulationWorkspaceId) {
+          switchToLiveTournament(selection, true);
+          return;
+        }
+        if (!allowTournamentSelection(selection)) {
+          syncTournamentReference();
+          return;
+        }
+        eventNameInputEl.value = selection;
+        await modifyEvent();
+      }
+
       eventNameInputEl.addEventListener('input', () => {
         if (state.metadataMode === 'create') {
           state.selectedEventName = normalizeEventName(eventNameInputEl.value);
           syncButtons();
         }
       });
-      tournamentListBodyEl.addEventListener('click', (event) => {
-        const button = event.target.closest('[data-edit-tournament]');
-        if (!button || !allowTournamentSelection(button.getAttribute('data-edit-tournament'))) return;
-        eventNameInputEl.value = button.getAttribute('data-edit-tournament');
-        modifyEvent().catch((error) => showNotice(error.message, 'error'));
-      });
       tournamentReferenceSelectEl.addEventListener('change', () => {
-        if (dayOfViews.includes(currentView)) return switchLiveTournament();
         if (activationBusy) { syncTournamentReference(); return; }
-        eventNameInputEl.value = tournamentReferenceSelectEl.value;
-        normalizeSelectionFromInput();
+        return changeTournamentReference().catch((error) => {
+          setTournamentReferenceNotice(`Unable to open tournament: ${error.message}`);
+          syncTournamentReference();
+        });
+      });
+      eventManagerKindEl.addEventListener('change', () => {
+        tournamentReferenceSelectEl.value = '';
+        syncTournamentReference();
+      });
+      manageSelectedEventBtn.addEventListener('click', () => {
+        manageSelectedEvent().catch((error) => showNotice(error.message, 'error'));
+      });
+      tournamentReadinessListEl.addEventListener('click', (event) => {
+        const button = event.target?.closest?.('[data-readiness-view]');
+        if (!button || button.disabled) return;
+        const view = button.getAttribute('data-readiness-view');
+        const item = view === 'import' ? importDestination : navById.get(view);
+        if (item) showView(view, item);
+      });
+      activateSelectedEventBtn.addEventListener('click', () => {
+        switchLiveTournament().catch((error) => showNotice(error.message, 'error'));
       });
       createEventBtn.addEventListener('click', createEvent);
+      document.getElementById('createSimulationBtn').addEventListener('click', () => {
+        openSimulationSetup();
+      });
+      window.addEventListener('message', (event) => {
+        const sourceFrame = event.source === simulationSetupFrame.contentWindow ? simulationSetupFrame
+          : event.source === savedSimulationManagerFrame.contentWindow ? savedSimulationManagerFrame : null;
+        if (event.origin !== window.location.origin || !sourceFrame) return;
+        if (event.data?.type === 'simulation-setup-cancel' && sourceFrame === simulationSetupFrame) {
+          closeSimulationSetup();
+          return;
+        }
+        if (event.data?.type === 'simulation-setup-resize') {
+          const height = event.data.height;
+          if (Number.isFinite(height) && height >= 640 && height <= 12000) {
+            sourceFrame.style.height = `${Math.ceil(height)}px`;
+          }
+          return;
+        }
+        if (['simulation-workspace-deleted', 'simulation-workspace-updated'].includes(event.data?.type) &&
+            typeof event.data.workspaceId === 'string' &&
+            /^[a-f0-9-]{36}$/i.test(event.data.workspaceId)) {
+          if (event.data.type === 'simulation-workspace-deleted' &&
+              currentView === 'event-setup' && event.data.workspaceId === simulationWorkspaceId) {
+            const url = new URL(window.location.href);
+            const returnEventName = url.searchParams.get('returnEventName') || '';
+            for (const key of ['simulationWorkspaceId', 'simulationEventName', 'returnEventName',
+              'simulatorRunId', 'source', 'division', 'judgeEnvironment']) {
+              url.searchParams.delete(key);
+            }
+            url.searchParams.set('view', 'event-setup');
+            if (returnEventName) url.searchParams.set('eventName', returnEventName);
+            window.location.assign(url.href);
+            return;
+          }
+          refreshSimulationWorkspaces().then(() => {
+            if (event.data.type !== 'simulation-workspace-updated' ||
+                event.data.workspaceId !== simulationWorkspaceId) return;
+            const updated = simulationWorkspaces.find((item) => item.id === event.data.workspaceId);
+            if (!updated) return;
+            const url = new URL(window.location.href);
+            url.searchParams.set('simulationEventName', updated.name);
+            window.history.replaceState(window.history.state, '', url.href);
+            currentPageUrl = window.location.href;
+          });
+          return;
+        }
+        if (event.data?.type !== 'simulation-workspace-created' ||
+            typeof event.data.workspaceId !== 'string' ||
+            !/^[a-f0-9-]{36}$/i.test(event.data.workspaceId)) return;
+        (async () => {
+          await refreshSimulationWorkspaces();
+          const created = simulationWorkspaces.find((item) => item.id === event.data.workspaceId);
+          if (!created) {
+            throw new Error('The new simulation was created but could not be loaded into Events.');
+          }
+          const url = new URL(window.location.href);
+          const returnEventName = url.searchParams.get('returnEventName') ||
+            (!simulationWorkspaceId ? state.selectedEventName : '');
+          url.searchParams.set('view', 'event-setup');
+          url.searchParams.set('simulationWorkspaceId', created.id);
+          url.searchParams.set('simulationEventName', created.name);
+          for (const key of ['eventName', 'simulatorRunId', 'source', 'division', 'judgeEnvironment',
+            'createSimulation']) {
+            url.searchParams.delete(key);
+          }
+          if (returnEventName) url.searchParams.set('returnEventName', returnEventName);
+          window.location.assign(url.href);
+        })().catch((error) => showNotice(error.message, 'error'));
+      });
       deleteEventBtn.addEventListener('click', deleteEvent);
       resetEventBtn.addEventListener('click', resetSelection);
       saveMetadataBtn.addEventListener('click', saveMetadata);
@@ -3326,6 +4189,9 @@
           } else showJudgeManagementPanel(panel, title);
         }
       });
+      const simulatedJudgeHistory = SimulatedJudgeHistory.create({
+        document, request: (url, options) => fetchJson(url, options)
+      });
       for (const [id, origin] of [['jmAddJudge', 'judge-management'], ['jmTestingAdd', 'judge-testing'],
         ['jmEligibilityAdd', 'judge-eligibility'], ['jmExperienceAdd', 'judge-experience']]) {
         document.getElementById(id).addEventListener('click', () => {
@@ -3339,6 +4205,16 @@
       function showView(view, item = navById.get(view), historyMode = 'push') {
         if (window.BrowserSession && !window.BrowserSession.canView(view)) {
           showNotice('Your role does not permit this workspace.', 'error');
+          return;
+        }
+        if (view === 'simulator' && !simulationWorkspaceId) {
+          document.getElementById('administrationToolView').hidden = true;
+          document.getElementById('administrationToolFrame').removeAttribute('src');
+          showNotice('Select a simulated tournament before opening Tournament Simulator.', 'warn');
+          return;
+        }
+        if (simulationWorkspaceId && !simulationWorkspaceViews.has(view) && view !== 'event-setup') {
+          showNotice('This page is not connected to the selected simulation workspace. Choose a supported tournament screen.', 'warn');
           return;
         }
         if (activationBusy) { showNotice('Wait for live activation to finish before changing pages.', 'warn'); return; }
@@ -3381,6 +4257,11 @@
         if (historyMode !== 'none') {
           const url = new URL(window.location.href);
           url.searchParams.set('view', view);
+          if (view === 'event-setup') {
+            for (const key of ['simulatorRunId', 'source', 'division', 'judgeEnvironment']) {
+              url.searchParams.delete(key);
+            }
+          }
           if (view === 'groups' && pendingDivisionSelection) {
             url.searchParams.set('source', 'saved');
             url.searchParams.set('division', pendingDivisionSelection);
@@ -3407,6 +4288,18 @@
         ringAssignmentView.hidden = view !== 'ring-assignment';
         headTableView.hidden = view !== 'head-table';
         document.getElementById('competitorLookupView').hidden = view !== 'competitors';
+        document.getElementById('raSourceRunLabel').hidden = !simulationWorkspaceId;
+        document.getElementById('raSourceRun').hidden = !simulationWorkspaceId;
+        document.getElementById('htSourceRunLabel').hidden = !simulationWorkspaceId;
+        document.getElementById('htSourceRun').hidden = !simulationWorkspaceId;
+        const competitorSimulationNotice = document.getElementById('clSimulationNotice');
+        competitorSimulationNotice.hidden = !simulationWorkspaceId || view !== 'competitors';
+        competitorSimulationNotice.textContent = 'Simulation workspace: this competitor roster is isolated from live tournaments and read-only in this view.';
+        const competitorImportButton = document.getElementById('clImportBtn');
+        competitorImportButton.disabled = Boolean(simulationWorkspaceId);
+        competitorImportButton.title = simulationWorkspaceId
+          ? 'Competitor import is not available in a simulation workspace.'
+          : 'Open Import for the currently selected tournament.';
         document.getElementById('teamsView').hidden = view !== 'team-management';
         document.getElementById('teamSettingsView').hidden = view !== 'team-settings';
         document.getElementById('visualDefinitionsView').hidden = view !== 'visual-definitions';
@@ -3417,11 +4310,16 @@
         document.getElementById('ringJudgesView').hidden = view !== 'ring-judges';
         document.getElementById('judgeAssignmentsView').hidden = view !== 'judge-assignments';
         document.getElementById('judgeManagementView').hidden = !Object.hasOwn(judgeManagementPanels, view);
+        document.getElementById('simulatedJudgeHistoryView').hidden = view !== 'simulated-judge-history';
         document.getElementById('volunteersView').hidden = !['volunteers', 'volunteer-types'].includes(view);
-        const toolPaths = { 'server-maintenance': '/admin/?embedded=1', simulator: '/simulator/?embedded=1',
-          'simulation-setup': '/simulation-setup/?embedded=1',
+        const volunteerSimulationNotice = document.getElementById('vmSimulationNotice');
+        volunteerSimulationNotice.hidden = !simulationWorkspaceId || !['volunteers', 'volunteer-types'].includes(view);
+        volunteerSimulationNotice.textContent = 'Simulation workspace: volunteer changes are saved to this isolated event and do not affect live tournaments.';
+        const workspaceQuery = simulationWorkspaceId ? `&simulationWorkspaceId=${encodeURIComponent(simulationWorkspaceId)}` : '';
+        const toolPaths = { 'server-maintenance': '/admin/?embedded=1',
+          simulator: `/simulator/?embedded=1${workspaceQuery}`,
           users: '/account/users?embedded=1', 'user-account-settings': '/account/settings?embedded=1',
-          'audience-viewer': '/audience-monitor/?embedded=1', 'your-account': '/account/profile?embedded=1',
+          'audience-viewer': `/audience-monitor/?embedded=1${workspaceQuery}`, 'your-account': '/account/profile?embedded=1',
           'tablet-pairing': '/tablet-pairing/?embedded=1', 'division-qr': '/division-qr/?embedded=1' };
         const toolFrame = document.getElementById('administrationToolFrame');
         document.getElementById('administrationToolView').hidden = !toolPaths[view];
@@ -3432,11 +4330,20 @@
         const planned = item.getAttribute('data-nav-planned') === 'true';
         placeholderView.hidden = !planned;
         const title = navLabel(item);
-        workspaceTitle.textContent = view === 'event-setup' ? state.metadataOpen ? 'Edit Tournament' : 'Tournaments' : view === 'results' ? 'Running Results' : title;
+        workspaceTitle.textContent = view === 'event-setup'
+          ? state.metadataOpen ? state.metadataMode === 'create' ? 'Create Tournament' : 'Edit Tournament'
+            : simulationSetupOpen ? 'Create Simulated Tournament' : 'Events'
+          : view === 'results' ? 'Running Results' : title;
         if (Object.hasOwn(judgeManagementPanels, view)) showJudgeManagementPanel(judgeManagementPanels[view], title);
         document.getElementById('workspacePanel').setAttribute('aria-label', `${title} workspace`);
         placeholderTitle.textContent = title;
-        workspaceSubtitle.textContent = viewSubtitles[view];
+        const canManageSimulations = window.BrowserSession &&
+          window.BrowserSession.canView('simulation-setup');
+        workspaceSubtitle.textContent = view === 'event-setup'
+          ? !canManageSimulations ? 'Manage tournaments.'
+            : simulationSetupOpen ? 'Set up a simulated tournament with generated competitors and volunteers.'
+              : 'Manage tournaments and simulations.'
+          : viewSubtitles[view];
         workspaceSubtitle.hidden = !viewSubtitles[view];
         if (planned) {
           placeholderTitle.textContent = title;
@@ -3458,6 +4365,7 @@
           return;
         }
         if (toolPaths[view]) { renderState(); return; }
+        if (view === 'simulated-judge-history') { renderState(); simulatedJudgeHistory.load(); return; }
         if (Object.hasOwn(judgeManagementPanels, view)) { renderState(); judgeManagementWorkspace.load(); return; }
         if (view === 'results') { renderState(); resultsWorkspace.load(); return; }
         if (view === 'ring-judges') { renderState(); ringJudgesWorkspace.load(); return; }
@@ -4372,7 +5280,7 @@
         eventName: '', groups: [], rings: [], available: [], selectedRingId: '', selectedGroupId: '',
         ready: false, busy: false, requestToken: 0, timer: null, estimates: null, startedAt: '', completion: null,
         heartbeatSeconds: 90, config: {}, pointerDrag: null, nativeDragging: false, suppressClickUntil: 0,
-        simulatorRunId: new URLSearchParams(window.location.search).get('simulatorRunId') || '', simulatorStatus: '',
+        simulatorRunId: simulationWorkspaceId ? new URLSearchParams(window.location.search).get('simulatorRunId') || '' : '', simulatorStatus: '',
         schedule: null, filters: new Set()
       };
       const raDivisionsEl = document.getElementById('raDivisions');
@@ -4396,17 +5304,22 @@
         const token = ++ra.requestToken;
         const selected = ra.simulatorRunId;
         let runListError = '';
-        try {
-          const response = await fetchJson('/api/simulator/runs');
-          if (token !== ra.requestToken || activationBusy || selected !== ra.simulatorRunId || currentView !== 'ring-assignment') return;
-          if (!Array.isArray(response.runs)) throw new Error('Invalid simulator run list returned by server.');
-          raSourceRunEl.innerHTML = `<option value="">Active event</option>${response.runs.map((run) =>
-            `<option value="${gbEsc(run.runId)}">SIM - ${gbEsc(run.sourceEventName)} (${gbEsc(run.status)}, ${gbEsc(run.runId.slice(0, 8))})</option>`).join('')}${
-              selected && !response.runs.some((run) => run.runId === selected)
-                ? `<option value="${gbEsc(selected)}">Unavailable simulation (${gbEsc(selected.slice(0, 8))})</option>` : ''}`;
-          raSourceRunEl.value = selected;
-        } catch (error) {
-          runListError = error.message;
+        if (simulationWorkspaceId) {
+          try {
+            const response = await fetchJson('/api/simulator/runs');
+            if (token !== ra.requestToken || activationBusy || selected !== ra.simulatorRunId || currentView !== 'ring-assignment') return;
+            if (!Array.isArray(response.runs)) throw new Error('Invalid simulator run list returned by server.');
+            raSourceRunEl.innerHTML = `<option value="">Active event</option>${response.runs.map((run) =>
+              `<option value="${gbEsc(run.runId)}">SIM - ${gbEsc(run.sourceEventName)} (${gbEsc(run.status)}, ${gbEsc(run.runId.slice(0, 8))})</option>`).join('')}${
+                selected && !response.runs.some((run) => run.runId === selected)
+                  ? `<option value="${gbEsc(selected)}">Unavailable simulation (${gbEsc(selected.slice(0, 8))})</option>` : ''}`;
+            raSourceRunEl.value = selected;
+          } catch (error) {
+            runListError = error.message;
+          }
+        } else {
+          ra.simulatorRunId = '';
+          raSourceRunEl.value = '';
         }
         if (token !== ra.requestToken || activationBusy || currentView !== 'ring-assignment') return;
         await raLoad();
@@ -4879,7 +5792,8 @@
 
       async function raQueue(ringId, divisionId) {
         if (ra.simulatorRunId || !ra.ready || ra.busy) return;
-        if (!ra.rings.some((ring) => ring.ringId === ringId)) {
+        const ring = ra.rings.find((item) => item.ringId === ringId);
+        if (!ring) {
           raNotice('Select a ring before assigning a division.', 'warn');
           return;
         }
@@ -4890,6 +5804,16 @@
         const schedule = raScheduleState();
         if (schedule.days === 2 && !schedule.day2Started && DivisionRules.scheduleCategory(raGroup(divisionId)) !== 'BB') {
           raNotice('Day 2 divisions cannot be assigned until Day 2 is started.', 'warn');
+          return;
+        }
+        if (raConnection(ring).tone !== 'connected') {
+          raNotice(`Connect a tablet to Ring ${ring.ringLabel} before assigning a division.`, 'warn');
+          return;
+        }
+        const phase = String(ring.currentPhaseName || ring.currentPhase || ring.phase || '')
+          .trim().toLowerCase().replace(/[\s_-]+/g, '');
+        if (ring.groupDivisionNumber && phase !== 'awards') {
+          raNotice(`Wait until the active division on Ring ${ring.ringLabel} reaches Awards before queuing another division.`, 'warn');
           return;
         }
         ra.selectedRingId = ringId;
@@ -5044,7 +5968,7 @@
       const ht = {
         eventName: '', groups: [], rings: [], available: [], selectedRingId: '', selectedGroupId: '',
         ready: false, busy: false, error: '', lastLoadedAt: null, heartbeatSeconds: 90, estimates: null, startedAt: '', completion: null,
-        simulatorRunId: new URLSearchParams(window.location.search).get('simulatorRunId') || '',
+        simulatorRunId: simulationWorkspaceId ? new URLSearchParams(window.location.search).get('simulatorRunId') || '' : '',
         simulatorStatus: '', requestToken: 0, timer: null, freshnessTimer: null, historyOpen: false, order: [], hovering: false
       };
       const htRingsEl = document.getElementById('htRings');
@@ -5089,11 +6013,16 @@
       async function htPrepareAndLoad() {
         const token = ++ht.requestToken;
         let runListError = '';
-        try {
-          await htLoadSimulatorRuns();
-        } catch (error) {
-          runListError = error.message;
-          console.error('Head Table simulator run list refresh failed:', error);
+        if (simulationWorkspaceId) {
+          try {
+            await htLoadSimulatorRuns();
+          } catch (error) {
+            runListError = error.message;
+            console.error('Head Table simulator run list refresh failed:', error);
+          }
+        } else {
+          ht.simulatorRunId = '';
+          htSourceRunEl.value = '';
         }
         if (token !== ht.requestToken || activationBusy || currentView !== 'head-table') return;
         await htLoad();
@@ -5352,9 +6281,11 @@
           : '';
         htSourceRunEl.disabled = ht.busy;
         htAssignmentBtn.hidden = false;
-        htAudienceMonitorLink.href = simulationMode
-          ? `/audience-monitor/?simulatorRunId=${encodeURIComponent(ht.simulatorRunId)}`
-          : '/audience-monitor/';
+        const audienceUrl = new URL('/audience-monitor/', window.location.origin);
+        if (simulationMode) audienceUrl.searchParams.set('simulatorRunId', ht.simulatorRunId);
+        const simulationWorkspaceId = new URLSearchParams(window.location.search).get('simulationWorkspaceId');
+        if (simulationWorkspaceId) audienceUrl.searchParams.set('simulationWorkspaceId', simulationWorkspaceId);
+        htAudienceMonitorLink.href = `${audienceUrl.pathname}${audienceUrl.search}`;
         let rings = ht.rings.slice().sort((a, b) =>
           (htOrderEl.value === 'ring' ? 0 : htAttention(a).rank - htAttention(b).rank) || a.ringLabel.localeCompare(b.ringLabel, undefined, { numeric: true }));
         if (ht.order.length && (ht.selectedRingId || ht.hovering || focusedId)) {
@@ -5841,24 +6772,42 @@
       (window.BrowserSession ? window.BrowserSession.ready : Promise.resolve()).then(initializePage)
         .then(() => {
           const params = new URLSearchParams(window.location.search);
-          const requestedTournament = findExistingEventName(params.get('eventName'));
+          const requestedTournament = findExistingEventName(params.get('simulationEventName') || params.get('eventName'));
           if (requestedTournament) {
             eventNameInputEl.value = requestedTournament;
             return refreshSelectedEventFromInput().then(() => {
               pendingDivisionSelection = params.get('division') || '';
               const view = params.get('view');
               showView(initialPermittedView(view), undefined, 'replace');
+              openRequestedTournamentEditor(params);
+              if (params.get('createTournament') === '1' && currentView === 'event-setup') {
+                createEvent().catch((error) => showNotice(error.message, 'error'));
+              }
+              openSimulationSetupFromUrl();
             });
           }
           pendingDivisionSelection = params.get('division') || '';
           const view = params.get('view');
           showView(initialPermittedView(view), undefined, 'replace');
+          openRequestedTournamentEditor(params);
+          if (params.get('createTournament') === '1' && currentView === 'event-setup') {
+            createEvent().catch((error) => showNotice(error.message, 'error'));
+          }
+          openSimulationSetupFromUrl();
         })
         .catch((error) => showNotice(error.message, 'error'));
       function initialPermittedView(view) {
         if (!window.BrowserSession) return navById.has(view) ? view : 'event-setup';
         if (navById.has(view) && window.BrowserSession.canView(view)) return view;
         return [...navById.keys()].find((candidate) => window.BrowserSession.canView(candidate));
+      }
+      function openRequestedTournamentEditor(params) {
+        if (params.get('editTournament') !== '1' || currentView !== 'event-setup') return;
+        const url = new URL(window.location.href);
+        url.searchParams.delete('editTournament');
+        window.history.replaceState(window.history.state, '', url.href);
+        currentPageUrl = window.location.href;
+        modifyEvent().catch((error) => showNotice(error.message, 'error'));
       }
     }());
   </script>

@@ -398,15 +398,36 @@ async function main() {
     assert.strictEqual(clear.status, 200);
     assert.strictEqual(state.rings['ring-a-1'].assistanceType, '');
 
+    const disconnectedQueue = await requestJson(server, 'POST', '/api/rings/ring-a-1/queue', { groupId: '22' });
+    assert.strictEqual(disconnectedQueue.status, 409);
+    assert.match(disconnectedQueue.body.error, /Connect a tablet/);
+
+    state.rings['ring-a-1'].tabletLabel = 'Tablet-1';
+    state.rings['ring-a-1'].lastHeartbeatAt = new Date(Date.now() - 100_000).toISOString();
+    const staleQueue = await requestJson(server, 'POST', '/api/rings/ring-a-1/queue', { groupId: '22' });
+    assert.strictEqual(staleQueue.status, 409);
+    assert.match(staleQueue.body.error, /Connect a tablet/);
+
+    state.rings['ring-a-1'].lastHeartbeatAt = new Date().toISOString();
     const queueResponse = await requestJson(server, 'POST', '/api/rings/ring-a-1/queue', { groupId: '22' });
     assert.strictEqual(queueResponse.status, 200);
-    assert.strictEqual(queueResponse.body.groupDivisionNumber, '');
-    assert.deepStrictEqual(queueResponse.body.queuedGroupDivisionNumbers, ['22']);
+    assert.strictEqual(queueResponse.body.groupDivisionNumber, '22');
+    assert.deepStrictEqual(queueResponse.body.queuedGroupDivisionNumbers, []);
     assert.strictEqual(Object.prototype.hasOwnProperty.call(queueResponse.body, legacyQueueAliasKey()), false);
     assert.strictEqual(Object.prototype.hasOwnProperty.call(queueResponse.body, 'queuedGroupIds'), false);
     assert.strictEqual(Object.prototype.hasOwnProperty.call(queueResponse.body, 'currentGroupId'), false);
     assert.strictEqual(Object.prototype.hasOwnProperty.call(queueResponse.body, 'currentGroupDivisionNumber'), false);
     assert.strictEqual(Object.prototype.hasOwnProperty.call(queueResponse.body, 'completedGroupIds'), false);
+    state.rings['ring-a-1'].phase = 'hyungs';
+    const preAwardsQueue = await requestJson(server, 'POST', '/api/rings/ring-a-1/queue', { groupId: '23' });
+    assert.strictEqual(preAwardsQueue.status, 409);
+    assert.match(preAwardsQueue.body.error, /reaches Awards/);
+    state.rings['ring-a-1'].phase = 'awards';
+    const awardsQueue = await requestJson(server, 'POST', '/api/rings/ring-a-1/queue', { groupId: '23' });
+    assert.strictEqual(awardsQueue.status, 200);
+    assert.deepStrictEqual(awardsQueue.body.queuedGroupDivisionNumbers, ['23']);
+    state.rings['ring-a-1'] = makeRingState({ queuedGroupDivisionNumbers: ['22'], queuedGroupIds: ['22'] });
+    state.eventStartedAt = '';
 
     state.rings['ring-a-2'] = makeRingState({
       ringLabel: 'A2',

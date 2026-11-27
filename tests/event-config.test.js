@@ -25,7 +25,13 @@ test('activation primes the named cache before atomically publishing and preserv
       path,
       EVENTS_ROOT: 'mock-events',
       ACTIVE_EVENT_FILE: 'mock-active',
+      DEFAULT_JUDGE_DATABASE: 'mock-judges',
       readAssignmentState: (name) => calls.push(['assignments', name]),
+      readEventConfig: () => ({ date: '2027-01-09' }),
+      getTournamentReadinessSnapshot: async () => ({
+        readiness: [{ key: 'ready', label: 'ready', ready: true }],
+        judgeDatabaseAssessment: { state: 'green', activationAllowed: true }
+      }),
       primeGroupCacheFromDatabase: async (name) => {
         calls.push(['prime', name]);
         await priming;
@@ -43,6 +49,7 @@ test('activation primes the named cache before atomically publishing and preserv
     let result;
     const response = { status(code) { status = code; return this; }, json(data) { result = data; return this; } };
     const activating = handler({ body: { eventName: 'Next Event' } }, response);
+    await new Promise(setImmediate);
     assert.equal(active, 'Previous Event');
     assert.deepEqual(calls, [['assignments', 'Next Event'], ['prime', 'Next Event']]);
     release();
@@ -53,6 +60,78 @@ test('activation primes the named cache before atomically publishing and preserv
     assert.equal(calls.some(([operation]) => operation === 'atomic'), failure !== 'database');
     assert.equal(Boolean(result.ok), !failure);
   }
+});
+
+test('red Judge DB size blocks activation while yellow size allows proceeding', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'group-server.js'), 'utf8');
+  const endpoint = source.match(/app\.post\('\/api\/events\/activate',[\s\S]*?\n\}\);/)[0];
+  for (const state of ['red', 'yellow']) {
+    let handler;
+    let active = 'Previous Event';
+    const calls = [];
+    vm.runInNewContext(endpoint, {
+      app: { post: (_route, callback) => { handler = callback; } },
+      fs: { existsSync: () => true },
+      path,
+      EVENTS_ROOT: 'mock-events',
+      ACTIVE_EVENT_FILE: 'mock-active',
+      DEFAULT_JUDGE_DATABASE: 'mock-judges',
+      readAssignmentState: (name) => calls.push(['assignments', name]),
+      readEventConfig: () => ({ date: '2027-01-09' }),
+      getTournamentReadinessSnapshot: async () => ({
+        readiness: [{ key: 'ready', label: 'ready', ready: true }],
+        judgeDatabaseAssessment: {
+          state,
+          activationAllowed: state === 'yellow',
+          message: `Judge DB assessment is ${state}.`
+        }
+      }),
+      primeGroupCacheFromDatabase: async (name) => calls.push(['prime', name]),
+      writeJsonAtomicSync: (_file, value) => { active = value.activeEvent; },
+      console: { error() {} }
+    });
+    let status = 200;
+    let result;
+    const response = { status(code) { status = code; return this; }, json(data) { result = data; return this; } };
+    await handler({ body: { eventName: 'Next Event' } }, response);
+    assert.equal(status, state === 'red' ? 409 : 200);
+    assert.equal(active, state === 'red' ? 'Previous Event' : 'Next Event');
+    assert.equal(calls.some(([operation]) => operation === 'prime'), state === 'yellow');
+    assert.equal(Boolean(result.ok), state === 'yellow');
+  }
+});
+
+test('readiness endpoint returns the named tournament checklist and Judge DB status', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'group-server.js'), 'utf8');
+  const endpoint = source.match(/app\.get\('\/api\/events\/readiness',[\s\S]*?\n\}\);/)[0];
+  let handler;
+  const snapshot = {
+    readiness: [{ key: 'competitors', ready: false }],
+    judgeDatabase: { exists: false, available: false, message: 'No Live Judge DB was found in the Event Management System.' }
+  };
+  vm.runInNewContext(endpoint, {
+    app: { get: (_route, callback) => { handler = callback; } },
+    EVENTS_ROOT: 'mock-events',
+    DEFAULT_JUDGE_DATABASE: 'mock-judges',
+    getTournamentReadinessSnapshot: async (options) => {
+      assert.equal(options.eventName, 'Example Tournament');
+      return snapshot;
+    },
+    readEventConfig: () => ({}),
+    console: { error() {} }
+  });
+  let status = 200;
+  let result;
+  const response = {
+    status(code) { status = code; return this; },
+    json(data) { result = data; return this; }
+  };
+  await handler({ query: { eventName: 'Example Tournament' } }, response);
+  assert.equal(status, 200);
+  assert.equal(result.eventName, 'Example Tournament');
+  assert.equal(result.judgeDatabase.exists, false);
+  assert.equal(result.judgeDatabase.available, false);
+  assert.equal(result.readiness[0].key, 'competitors');
 });
 
 test('running order ignores gender, prioritizes BB oldest then TT/SD then Gup youngest, and uses numeric ties', () => {
@@ -185,6 +264,11 @@ test('event type is required and determines sanctioned policy', (t) => {
     assert.equal(store.readEventConfig('Event').sanctioned, scope !== 'in-house');
     assert.equal(isSanctionedTournamentScope(scope), scope !== 'in-house');
   }
+  fs.mkdirSync(path.join(root, 'Simulation'));
+  const simulationStore = createEventConfigStore(root, { judgeDatabaseEnvironment: 'simulation' });
+  const simulationEvent = simulationStore.writeEventConfig('Simulation', { scope: 'regional' });
+  assert.equal(simulationEvent.judgeDatabaseEnvironment, 'simulation');
+  assert.equal(simulationStore.readEventConfig('Simulation').judgeDatabaseEnvironment, 'simulation');
   for (const scope of ['', undefined, null, 'Regional', 'international', ' ', 1, true, {}, []]) {
     assert.throws(() => normalizeTournamentScope(scope), (error) => error.statusCode === 400);
     assert.throws(() => store.writeEventConfig('Event', { scope }), /scope/);
@@ -407,16 +491,22 @@ test('event APIs synchronize an active event, lock every field, and archive/rese
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'event-api-'));
   fs.mkdirSync(path.join(root, 'db'));
   await initializeDatabase(path.join(root, 'db', 'tournament.db'));
+  const judgeFile = path.join(root, 'judge-management-data', 'judges.db');
+  await require('../db/judgeManagement').initializeJudgeDatabase(judgeFile);
   const filename = path.join(__dirname, '..', 'group-server.js');
   const { configFile, config } = require('./helpers/httpsFixture').createHttpsFixture(root);
   const tlsConfig = require('../backend/httpsConfig').loadHttpsConfig(configFile);
   const accounts = await require('../backend/accountSessions').createAccountSessions({ file: config.accountDatabase });
-  await accounts.createAccount({ userId: 'admin', password: 'A long isolated test password1!', roles: ['administrator'], actor: 'test' });
+  await accounts.createAccount({ userId: 'admin', password: 'A long isolated test password1!', roles: ['administrator', 'judging-coordinator'], actor: 'test' });
   // Run the real routes against an isolated event root without starting fixed-port listeners.
   const source = fs.readFileSync(filename, 'utf8').replace(/\nstartServer\(\)\.catch\(async \(error\) => \{[\s\S]*?\n\}\);/, '') +
     '\nreturn { app, db, simulatorRouter, authorize: (store, config) => { accountWeb = createAccountWeb({store, config, surface: "pre"}); } };';
   const loadServer = vm.compileFunction(source, ['require', '__dirname', 'console', 'process'], { filename });
-  const { app, db, simulatorRouter, authorize } = loadServer(createRequire(filename), root,
+  const serverRequire = createRequire(filename);
+  const isolatedRequire = (request) => request === './db/judgeManagement'
+    ? { ...serverRequire(request), DEFAULT_JUDGE_DATABASE: judgeFile }
+    : serverRequire(request);
+  const { app, db, simulatorRouter, authorize } = loadServer(isolatedRequire, root,
     { log() {}, warn() {}, error() {} }, { env: { TOURNAMENT_HTTPS_CONFIG: configFile }, argv: [], on() {} });
   authorize(accounts, tlsConfig);
   const https = require('node:https');
@@ -431,9 +521,9 @@ test('event APIs synchronize an active event, lock every field, and archive/rese
     fs.rmSync(root, { recursive: true, force: true });
   });
   let cookie = '', csrfToken = '';
-  const request = (route, body) => new Promise((resolve, reject) => {
+  const request = (route, body, method) => new Promise((resolve, reject) => {
     const req = https.request({ hostname: '127.0.0.1', port: server.address().port, path: `/api${route}`,
-      servername: config.hostname, ca: fs.readFileSync(config.caFile), method: body === undefined ? 'GET' : 'POST',
+      servername: config.hostname, ca: fs.readFileSync(config.caFile), method: method || (body === undefined ? 'GET' : 'POST'),
       headers: { Host: 'tourn-svr.home.arpa:3443', Origin: 'https://tourn-svr.home.arpa:3443',
         Cookie: cookie, 'X-CSRF-Token': csrfToken, 'Content-Type': 'application/json' }
     }, (res) => {
@@ -448,7 +538,7 @@ test('event APIs synchronize an active event, lock every field, and archive/rese
   assert.equal(login.status, 200);
   cookie = login.headers['set-cookie'][0].split(';')[0];
   csrfToken = login.data.csrfToken;
-  const metadata = { eventName: 'Event', ringConfigX: 4, ringConfigY: 4, tournamentDays: 2, location: 'Venue', scope: 'national' };
+  const metadata = { eventName: 'Event', date: '2027-01-09', ringConfigX: 4, ringConfigY: 4, tournamentDays: 2, location: 'Venue', scope: 'national' };
   assert.equal((await request('/events/create', { ...metadata, eventName: 'Missing Type', scope: '' })).status, 400);
   assert.equal(fs.existsSync(path.join(root, 'events', 'Missing Type')), false);
   assert.equal((await request('/events/create', { ...metadata, eventName: 'Invalid', scope: 'Regional' })).status, 400);
@@ -456,28 +546,119 @@ test('event APIs synchronize an active event, lock every field, and archive/rese
   assert.equal((await request('/events/create', metadata)).status, 200);
   const savedConfig = (await request('/events/config?eventName=Event')).data.eventConfig;
   assert.equal(savedConfig.scope, 'national');
+  assert.equal(savedConfig.date, '2027-01-09');
   assert.equal(savedConfig.sanctioned, true);
   assert.deepEqual((await request('/events/list')).data.events, ['Event']);
+  const readinessSnapshot = await request('/events/readiness?eventName=Event');
+  assert.equal(readinessSnapshot.status, 200);
+  assert.equal(readinessSnapshot.data.judgeDatabase.exists, true);
+  assert.equal(readinessSnapshot.data.judgeDatabase.available, true);
+  assert.equal(readinessSnapshot.data.readiness.length, 6);
   assert.equal((await request('/events/modify', { ...metadata, scope: 'bad' })).status, 400);
-  assert.equal((await request('/events/modify', { eventName: 'Event' })).data.eventConfig.scope, 'national');
+  const partialUpdate = await request('/events/modify', { eventName: 'Event' });
+  assert.equal(partialUpdate.data.eventConfig.scope, 'national');
+  assert.equal(partialUpdate.data.eventConfig.date, '2027-01-09');
   const eventDir = path.join(root, 'events', 'Event');
   const assignmentsFile = path.join(eventDir, 'ring-assignments.json');
   assert.deepEqual(JSON.parse(fs.readFileSync(assignmentsFile)).config, { letterCount: 4, numberCount: 4 });
   const sqlite3 = require('sqlite3');
   const eventDb = new sqlite3.Database(path.join(eventDir, 'tournament.db'));
   await new Promise((resolve, reject) => eventDb.run(
-    "INSERT INTO competitors (firstName, lastName, rank, groupDivisionNumber, groupDivisionId, groupDivisionName) VALUES ('Test', 'Competitor', 'D1', 1, 'group-1', 'Division 1')",
+    `INSERT INTO competitors (firstName, lastName, rank, age, ageAsOf, groupDivisionNumber, groupDivisionId, groupDivisionName)
+     VALUES ('Test', 'Competitor', 'D1', 30, '2027-01-09', 1, 'group-1', 'Division 1'),
+       ('Other', 'Competitor', 'G1', 16, '2027-01-09', 2, 'group-2', 'Division 2')`,
     (error) => error ? reject(error) : resolve()
   ));
+  await new Promise((resolve, reject) => eventDb.run(
+    `INSERT INTO volunteers
+      (id, first_name, last_name, association_id, school, rank, certification, primary_type, age, age_as_of)
+      VALUES ('vol-1', 'Test', 'Judge', 'JUDGE-1', 'School', 'D3', 'UNKNOWN', 'judging', 30, '2027-01-09')`,
+    (error) => error ? reject(error) : resolve()
+  ));
+  for (let index = 2; index <= 6; index += 1) {
+    const rank = index === 6 ? 'G1' : 'D3';
+    await new Promise((resolve, reject) => eventDb.run(
+      `INSERT INTO volunteers
+        (id, first_name, last_name, association_id, school, rank, certification, primary_type, age, age_as_of)
+        VALUES (?, ?, 'Official', ?, 'School', ?, 'UNKNOWN', 'judging', 30, '2027-01-09')`,
+      [`vol-${index}`, `Judge${index}`, `JUDGE-${index}`, rank],
+      (error) => error ? reject(error) : resolve()
+    ));
+  }
   await new Promise((resolve, reject) => eventDb.close((error) => error ? reject(error) : resolve()));
-  assert.equal((await request('/events/activate', { eventName: 'Event' })).status, 200);
+  const blockedActivation = await request('/events/activate', { eventName: 'Event' });
+  assert.equal(blockedActivation.status, 409);
+  assert.ok(blockedActivation.data.readiness.some((check) => !check.ready));
+  assert.equal((await request('/events/active')).data.activeEvent, '');
+  const judgeDb = new (require('sqlite3').Database)(judgeFile);
+  const judgeRows = Array.from({ length: 15 }, (_, index) => {
+    const number = index + 1;
+    const certification = number === 1 ? 'REGIONAL'
+      : number <= 5 ? 'CORNER'
+        : number === 6 ? 'SK_TK' : 'REGIONAL';
+    return [
+      `JUDGE-${number}`, number === 1 ? 'Test' : `Judge${number}`,
+      number === 1 ? 'Judge' : 'Official', 'School',
+      number === 6 ? 'G1' : 'D3', certification, '2027-12-31'
+    ];
+  });
+  await new Promise((resolve, reject) => judgeDb.run(
+    `INSERT INTO judges
+      (association_id, first_name, last_name, school, rank, certification, certification_expiration)
+     VALUES ${judgeRows.map(() => '(?,?,?,?,?,?,?)').join(',')}`,
+    judgeRows.flat(),
+    (error) => error ? reject(error) : resolve()
+  ));
+  await new Promise((resolve, reject) => judgeDb.close((error) => error ? reject(error) : resolve()));
+  const assignmentDraft = await request('/judge-assignments?eventName=Event');
+  assert.equal(assignmentDraft.status, 200);
+  const candidateId = (associationId) =>
+    assignmentDraft.data.judges.find((candidate) => candidate.associationId === associationId)?.id;
+  const centerId = candidateId('JUDGE-1');
+  const cornerIds = [2, 3, 4, 5].map((number) => candidateId(`JUDGE-${number}`));
+  const sktkId = candidateId('JUDGE-6');
+  assert.ok(centerId && cornerIds.every(Boolean) && sktkId);
+  const available = [centerId, ...cornerIds, sktkId];
+  const completePhase = (phase, phaseName) => ({
+    ...phase,
+    rings: ['A1'],
+    available,
+    assignments: {
+      A1: {
+        center: [centerId],
+        corner: phaseName === 'P1' ? cornerIds : cornerIds.slice(0, 2),
+        sktk: [sktkId]
+      }
+    }
+  });
+  const submitted = await request('/judge-assignments?eventName=Event', {
+    revision: assignmentDraft.data.revision, sourceRevision: assignmentDraft.data.sourceRevision,
+    approvalAction: 'submit',
+    phases: {
+      P1: completePhase(assignmentDraft.data.phases.P1, 'P1'),
+      P2: completePhase(assignmentDraft.data.phases.P2, 'P2')
+    }
+  }, 'PUT');
+  assert.equal(submitted.status, 200, JSON.stringify(submitted.data));
+  const approved = await request('/judge-assignments?eventName=Event', {
+    revision: submitted.data.revision, sourceRevision: submitted.data.sourceRevision,
+    approvalAction: 'approve', phases: submitted.data.phases
+  }, 'PUT');
+  assert.equal(approved.status, 200);
+  const activation = await request('/events/activate', { eventName: 'Event' });
+  assert.equal(activation.status, 200, JSON.stringify(activation.data));
   const modified = { ...metadata, ringConfigX: 2, ringConfigY: 3 };
   assert.equal((await request('/events/modify', modified)).status, 200);
   let board = await request('/rings?eventName=Event');
   assert.equal(board.status, 200);
   assert.equal(board.data.rings.length, 6);
+  const ringA1 = board.data.rings.find((ring) => ring.ringLabel === 'A1');
+  assert.deepEqual(ringA1.queuedGroupDivisionNumbers, []);
   assert.equal((await request('/events/config?eventName=Event')).data.configurationLocked, false);
-  assert.equal((await request('/rings/ring-a-1/queue?eventName=Event', { groupDivisionNumber: 1 })).status, 200);
+  const heartbeat = await request('/rings/ring-a-2/heartbeat', { tabletLabel: 'Test Tablet' });
+  assert.equal(heartbeat.status, 200, JSON.stringify(heartbeat.data));
+  const queueResult = await request('/rings/ring-a-2/queue?eventName=Event', { groupDivisionNumber: 1 });
+  assert.equal(queueResult.status, 200, JSON.stringify(queueResult.data));
   const settings = await request('/events/config?eventName=Event');
   assert.equal(settings.data.configurationLocked, true);
   for (const change of [{ location: 'New venue' }, { tournamentDays: 1 }, { scope: 'world' }, { ringConfigX: 4 }, {}]) {
@@ -500,7 +681,7 @@ test('event APIs synchronize an active event, lock every field, and archive/rese
   assert.equal(fs.readFileSync(path.join(eventDir, reset.data.archive, 'results', 'result.json'), 'utf8'), '{"winner":"Test"}');
   assert.deepEqual(fs.readFileSync(path.join(eventDir, 'tournament.db')), databaseBefore);
   assert.equal((await request('/events/active')).data.activeEvent, 'Event');
-  assert.equal((await request('/groups?eventName=Event')).data.groups.length, 1);
+  assert.equal((await request('/groups?eventName=Event')).data.groups.length, 2);
   assert.equal((await request('/events/config?eventName=Event')).data.configurationLocked, false);
   assert.equal((await request('/events/modify', { ...modified, ringConfigX: 3, tournamentDays: 1 })).status, 200);
   board = await request('/rings?eventName=Event');

@@ -14,21 +14,26 @@ function createDivisionRouter(deps) {
       res.json({ groups });
     } catch (err) {
       console.error('Failed to load saved groups:', err);
-      res.status(500).json({ error: 'Failed to load saved divisions' });
+      res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : 'Failed to load saved divisions' });
     }
   });
 
   router.get('/groups/:groupId', (req, res) => {
-    const eventName = String((req.query || {}).eventName || '').trim();
-    const group = groupStore.loadGroup(req.params.groupId, eventName);
-    if (!group) {
-      return res.status(404).json({
-        error: 'Group not found',
-        groupId: req.params.groupId,
-        availableAt: `/api/groups/${req.params.groupId}`
-      });
+    try {
+      const eventName = String((req.query || {}).eventName || '').trim();
+      const group = groupStore.loadGroup(req.params.groupId, eventName);
+      if (!group) {
+        return res.status(404).json({
+          error: 'Group not found',
+          groupId: req.params.groupId,
+          availableAt: `/api/groups/${req.params.groupId}`
+        });
+      }
+      return res.json(group);
+    } catch (err) {
+      console.error('Failed to load group:', err);
+      return res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : 'Failed to load group' });
     }
-    return res.json(group);
   });
 
   router.post('/divisions/build', async (req, res) => {
@@ -68,7 +73,7 @@ function createDivisionRouter(deps) {
     } catch (err) {
       console.error('BUILD ERROR:', err);
       if (err.code === 'INVALID_DIVISION_GROUP') return res.status(400).json({ error: err.message });
-      return res.status(500).json({ error: 'Failed to build divisions' });
+      return res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : 'Failed to build divisions' });
     }
   });
 
@@ -104,7 +109,7 @@ function createDivisionRouter(deps) {
     } catch (err) {
       console.error('SAVE ERROR:', err);
       if (err.code === 'INVALID_DIVISION_GROUP') return res.status(400).json({ error: err.message });
-      return res.status(500).json({ error: 'Failed to save divisions' });
+      return res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : 'Failed to save divisions' });
     }
   });
 

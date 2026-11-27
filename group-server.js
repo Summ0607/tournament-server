@@ -31,11 +31,15 @@ const { createResultPacketStore } = require('./backend/resultPacket');
 const { createSimulatorRunStore } = require('./backend/simulatorRunStore');
 const { createSimulatorRunRouter } = require('./backend/simulatorRunRoutes');
 const { createSimulatorRunClientFactory } = require('./backend/simulatorRunAdapter');
+const { loadGroupsFromDatabase } = require('./backend/savedGroupDatabase');
 const { createSimulationWorkspaceRouter } = require('./backend/simulationWorkspaceRoutes');
 const { resolveSurfaceName } = require('./backend/surfacePorts');
 const { registerPageRoutes } = require('./backend/pages');
 const { createServerControl } = require('./backend/serverControl');
 const { createEventConfigStore, normalizeEventRingConfig, normalizeTournamentScope, hasOperationalUse } = require('./backend/eventConfig');
+const {
+  getTournamentReadinessSnapshot
+} = require('./backend/eventPreparation');
 const { writeJsonAtomicSync } = require('./backend/atomicJsonFile');
 const { normalizeTournamentDays } = require('./backend/tournamentSchedule');
 const { createAccountSessions } = require('./backend/accountSessions');
@@ -68,7 +72,8 @@ const judgeServicePacketStore = createJudgeServicePacketStore({
   root: path.join(ROOT_DIR, 'judge-management-data', 'service-packets')
 });
 const simulationWorkspaceRouter = createSimulationWorkspaceRouter({
-  root: path.join(ROOT_DIR, 'simulation-workspaces')
+  root: path.join(ROOT_DIR, 'simulation-workspaces'),
+  judgeDatabaseFile: path.join(ROOT_DIR, 'simulation-judge-management-data', 'judges.db')
 });
 const CONTROL_BOARD_DIR = path.join(ROOT_DIR, 'head-table');
 const DISCONNECT_AFTER_MS = 90 * 1000;
@@ -146,72 +151,6 @@ async function primeGroupCacheFromDatabase(eventName = readActiveEvent()) {
   return currentGroupStore(eventName).saveGroups(groups);
 }
 
-function groupRowsToGroups(rows) {
-  const groupsByKey = new Map();
-  for (const row of rows) {
-    const groupDivisionNumber = Number.parseInt(row.groupDivisionNumber, 10);
-    const key = Number.isFinite(groupDivisionNumber)
-      ? `num-${groupDivisionNumber}`
-      : `id-${String(row.groupDivisionId || '').trim()}`;
-    if (!groupsByKey.has(key)) {
-      const legacyId = String(row.groupDivisionId || '').trim();
-      const displayNumber = Number.isFinite(groupDivisionNumber) ? groupDivisionNumber : null;
-      groupsByKey.set(key, {
-        groupId: displayNumber != null ? `group-${displayNumber}` : String(legacyId || `group-${groupsByKey.size + 1}`),
-        id: displayNumber != null ? String(displayNumber) : String(legacyId || `group-${groupsByKey.size + 1}`),
-        name: String(row.groupDivisionName || (displayNumber != null ? `Division ${displayNumber}` : legacyId || `Group ${groupsByKey.size + 1}`)),
-        groupDivisionNumber: displayNumber != null ? displayNumber : undefined,
-        competitors: []
-      });
-    }
-
-    const group = groupsByKey.get(key);
-    group.competitors.push({
-      ...row,
-      id: String(row.id),
-      firstName: row.firstName || '',
-      lastName: row.lastName || '',
-      fullName: [row.firstName, row.lastName].filter(Boolean).join(' ') || '',
-      gender: row.gender || 'Unknown',
-      rank: row.rank || '',
-      age: row.age
-    });
-  }
-
-  return Array.from(groupsByKey.values()).map((group) => ({
-    ...group,
-    competitors: group.competitors.sort((a, b) => {
-      const aDivision = Number.parseInt(a.competitionDivisionNumber, 10);
-      const bDivision = Number.parseInt(b.competitionDivisionNumber, 10);
-      if (Number.isFinite(aDivision) && Number.isFinite(bDivision) && aDivision !== bDivision) {
-        return aDivision - bDivision;
-      }
-      return Number.parseInt(a.id, 10) - Number.parseInt(b.id, 10);
-    })
-  }));
-}
-
-async function loadGroupsFromDatabase(dbPath) {
-  if (!dbPath || !fs.existsSync(dbPath)) {
-    return [];
-  }
-
-  const db = new sqlite3.Database(dbPath, sqlite3.OPEN_READONLY);
-  try {
-    const rows = await new Promise((resolve, reject) => {
-      db.all('SELECT * FROM competitors WHERE groupDivisionNumber IS NOT NULL ORDER BY groupDivisionNumber ASC, competitionDivisionNumber ASC, id ASC', (err, result) => {
-        if (err) {
-          reject(err);
-          return;
-        }
-        resolve(result || []);
-      });
-    });
-    return groupRowsToGroups(rows);
-  } finally {
-    await new Promise((resolve) => db.close(() => resolve()));
-  }
-}
 const db = new sqlite3.Database(TOURNAMENT_DB_PATH);
 
 // ─────────────────────────────────────────────
@@ -226,9 +165,18 @@ app.use((req, res, next) => {
   return accountWeb(req, res, next);
 });
 app.use(express.json({ limit: '50mb' }));
+app.use('/api', simulationWorkspaceRouter);
 app.use('/api', createJudgeManagementRouter({
   file: DEFAULT_JUDGE_DATABASE,
+  fileForRequest: (req) => req.get('x-judge-environment') === 'simulation'
+    ? path.join(ROOT_DIR, 'simulation-judge-management-data', 'judges.db')
+    : DEFAULT_JUDGE_DATABASE,
+  allowSimulationForRequest: (req) => req.get('x-judge-environment') === 'simulation',
+  allowManualJudgeEntryForRequest: (req) => req.get('x-judge-environment') === 'simulation',
   databaseLabel: 'Live Judge Management (judge-management-data\\judges.db)',
+  databaseLabelForRequest: (req) => req.get('x-judge-environment') === 'simulation'
+    ? 'Simulation Judge Management (simulation-judge-management-data\\judges.db)'
+    : 'Live Judge Management (judge-management-data\\judges.db)',
   servicePacketStore: judgeServicePacketStore,
   readActiveEvent,
   readEventConfig
@@ -433,11 +381,10 @@ function ensureStateStructure(rawState) {
   };
 }
 
-function readAssignmentsState() {
-  const eventName = readActiveEvent();
+function readAssignmentsState(eventName = readActiveEvent()) {
   if (eventName) {
     const normalized = ensureStateStructure(readAssignmentState(eventName));
-    writeAssignmentsState(normalized);
+    writeAssignmentsState(normalized, eventName);
     return normalized;
   }
   const ringAssignmentsFile = resolveRingAssignmentsFile();
@@ -466,8 +413,8 @@ function readAssignmentsState() {
   return normalized;
 }
 
-function writeAssignmentsState(state) {
-  const ringAssignmentsFile = resolveRingAssignmentsFile();
+function writeAssignmentsState(state, eventName = readActiveEvent()) {
+  const ringAssignmentsFile = resolveRingAssignmentsFile(eventName);
   ensureAssignmentsFile(ringAssignmentsFile);
   if (hasOperationalUse(state) && !state.configLockedAt) state.configLockedAt = new Date().toISOString();
   writeJsonAtomicSync(ringAssignmentsFile, {
@@ -828,7 +775,6 @@ function saveUploadedDivisionPacket(ringId, packet) {
 
 app.use(createAppReleaseRouter());
 app.use('/app-releases', (_req, res) => res.status(404).json({ error: 'Use the app update endpoints.' }));
-app.use('/api', simulationWorkspaceRouter);
 registerPageRoutes(app, ROOT_DIR, CONTROL_BOARD_DIR, ACTIVE_SURFACE);
 
 app.get('/api/health', (req, res) => {
@@ -994,7 +940,7 @@ app.use('/api', createRankRouter(path.join(ROOT_DIR, 'ranks.json')));
 app.use('/api', createCompetitionSettingRouter({ eventsRoot: EVENTS_ROOT, configurationStatus }));
 app.use('/api', createTournamentResultRouter({ eventsRoot: EVENTS_ROOT, runsRoot: path.join(ROOT_DIR, 'simulator-runs') }));
 app.use('/api', createRingJudgeRouter({ eventsRoot: EVENTS_ROOT, configurationStatus, judgeFile: DEFAULT_JUDGE_DATABASE }));
-app.use('/api', createJudgeAssignmentRouter({ eventsRoot: EVENTS_ROOT, readActiveEvent }));
+app.use('/api', createJudgeAssignmentRouter({ eventsRoot: EVENTS_ROOT, readActiveEvent, judgeFile: DEFAULT_JUDGE_DATABASE }));
 app.use('/api', createVolunteerRouter({ eventsRoot: EVENTS_ROOT, configurationStatus }));
 app.use('/api', createDivisionRouter({
   competitorStore: (eventName) => createCompetitorStore(resolveEventDbPath(eventName, { strict: !!String(eventName || '').trim() })),
@@ -1012,6 +958,21 @@ app.use('/api', createDivisionPackageRouter({
   loadSavedGroups: primeGroupCacheFromDatabase,
   readActiveEvent
 }));
+
+app.get('/api/events/readiness', async (req, res) => {
+  try {
+    const eventName = String((req.query || {}).eventName || '').trim();
+    const snapshot = await getTournamentReadinessSnapshot({
+      eventsRoot: EVENTS_ROOT, eventName, judgeFile: DEFAULT_JUDGE_DATABASE, readEventConfig
+    });
+    return res.json({ ok: true, eventName, ...snapshot });
+  } catch (err) {
+    console.error('Failed to read tournament readiness:', err);
+    return res.status(err.statusCode || 500).json({
+      error: err.statusCode ? err.message : 'Failed to read tournament readiness'
+    });
+  }
+});
 
 app.post('/api/events/activate', async (req, res) => {
   const body = req.body || {};
@@ -1031,6 +992,27 @@ app.post('/api/events/activate', async (req, res) => {
 
   try {
     readAssignmentState(eventName);
+    const snapshot = await getTournamentReadinessSnapshot({
+      eventsRoot: EVENTS_ROOT, eventName, judgeFile: DEFAULT_JUDGE_DATABASE, readEventConfig
+    });
+    const readiness = snapshot.readiness;
+    const missing = readiness.filter((check) => !check.ready);
+    if (!snapshot.judgeDatabaseAssessment.activationAllowed) {
+      const databaseCheck = {
+        key: 'judge-database',
+        label: snapshot.judgeDatabaseAssessment.message,
+        ready: false
+      };
+      missing.push(databaseCheck);
+      readiness.push(databaseCheck);
+    }
+    if (missing.length) {
+      const requirements = missing.map((check) => check.label.toLowerCase());
+      return res.status(409).json({
+        error: `Tournament is not ready for activation: ${requirements.join('; ')}.`,
+        readiness
+      });
+    }
     await primeGroupCacheFromDatabase(eventName);
     writeJsonAtomicSync(ACTIVE_EVENT_FILE, { activeEvent: eventName });
     return res.json({ ok: true, activeEvent: eventName, dbPath: path.join(eventDir, 'tournament.db') });
@@ -1098,7 +1080,7 @@ app.post('/api/events/import-csv', async (req, res) => {
   }
 });
 
-app.get('/api/events/list', (req, res) => {
+app.get(['/api/events/list', '/api/live-events/list'], (req, res) => {
   try {
     if (!fs.existsSync(EVENTS_ROOT)) {
       fs.mkdirSync(EVENTS_ROOT, { recursive: true });
@@ -1218,9 +1200,9 @@ app.post('/api/events/modify', (req, res) => {
     const currentConfig = readEventConfig(eventName);
     const updatedConfig = writeEventConfig(eventName, {
       scope: Object.hasOwn(body, 'scope') ? normalizeTournamentScope(body.scope) : currentConfig.scope,
-      name: String(body.name || eventName).trim() || eventName,
-      location: String(body.location || '').trim(),
-      date: String(body.date || '').trim(),
+      name: String(body.name ?? currentConfig.name ?? eventName).trim() || eventName,
+      location: String(body.location ?? currentConfig.location ?? '').trim(),
+      date: String(body.date ?? currentConfig.date ?? '').trim(),
       tournamentDays: body.tournamentDays ?? currentConfig.tournamentDays,
       ringConfigX: body.ringConfigX ?? currentConfig.ringConfigX,
       ringConfigY: body.ringConfigY ?? currentConfig.ringConfigY,
@@ -1368,7 +1350,7 @@ async function startServer() {
   accountWeb = createAccountWeb({ store: accountStore, config: httpsConfig, surface: ACTIVE_SURFACE, tabletStore,
     getTabletContext: () => {
       const event = readActiveEvent();
-      return { event, rings: event ? ensureStateStructure(readAssignmentState(event)).rings : {} };
+      return { event, rings: event ? readAssignmentsState(event).rings : {} };
     } });
   try {
     await primeGroupCacheFromDatabase();
@@ -1413,7 +1395,7 @@ async function shutdownServer(restart = false) {
         server.close((error) => error ? reject(error) : resolve());
         server.closeIdleConnections();
       })));
-    await Promise.all([drained, simulatorRouter.shutdown()]);
+    await Promise.all([drained, simulatorRouter.shutdown(), simulationWorkspaceRouter.closeSimulationApps()]);
     await simulatorRouter.shutdown();
     await new Promise((resolve, reject) => db.close((error) => error ? reject(error) : resolve()));
     if (tabletStore) await tabletStore.close();

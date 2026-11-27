@@ -1085,6 +1085,17 @@ function createRingRouter(deps) {
     }
     normalizeRingAssignmentState(ringState);
 
+    const heartbeatAt = Date.parse(ringState.lastHeartbeatAt);
+    if (!ringState.tabletLabel || !Number.isFinite(heartbeatAt) ||
+        Date.now() - heartbeatAt >= DISCONNECT_AFTER_MS) {
+      return res.status(409).json({ error: 'Connect a tablet to this ring before assigning a division.' });
+    }
+    if (ringState.currentGroupId && String(ringState.phase || '').trim().toLowerCase() !== 'awards') {
+      return res.status(409).json({
+        error: 'Wait until the active division reaches Awards before queuing another division.'
+      });
+    }
+
     if (isDayBlocked(loadGroup(groupId), currentSchedule(state))) {
       return res.status(409).json({ error: 'Day 2 divisions cannot be assigned until all Black Belt divisions finish and an administrator starts Day 2.' });
     }

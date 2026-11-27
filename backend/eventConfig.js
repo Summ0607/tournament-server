@@ -45,7 +45,10 @@ function normalizeEventRingConfig(config) {
   return dimensions;
 }
 
-function createEventConfigStore(eventsRoot) {
+function createEventConfigStore(eventsRoot, { judgeDatabaseEnvironment = 'live' } = {}) {
+  if (!['live', 'simulation'].includes(judgeDatabaseEnvironment)) {
+    throw new Error('judgeDatabaseEnvironment must be live or simulation.');
+  }
   function configFile(eventName) {
     return path.join(eventsRoot, eventName, 'event-config.json');
   }
@@ -90,6 +93,7 @@ function createEventConfigStore(eventsRoot) {
       location: '',
       scope: '',
       sanctioned: null,
+      judgeDatabaseEnvironment,
       date: '',
       tournamentDays: 1,
       ringConfigX: 0,
@@ -143,6 +147,7 @@ function createEventConfigStore(eventsRoot) {
       location: String(config && config.location || '').trim(),
       scope,
       sanctioned: isSanctionedTournamentScope(scope),
+      judgeDatabaseEnvironment,
       date: String(config && config.date || '').trim(),
       tournamentDays: normalizeTournamentDays(config && config.tournamentDays),
       ...normalizeEventRingConfig(config),
@@ -178,7 +183,8 @@ function createEventConfigStore(eventsRoot) {
       fs.mkdirSync(resultsDir, { recursive: true });
       writeJsonAtomicSync(path.join(eventDir, 'ring-assignments.json'), {
         config: { letterCount: config.ringConfigX, numberCount: config.ringConfigY },
-        configLockedAt: '', eventStartedAt: '', day2StartedAt: '', rings: {}
+        configLockedAt: '', eventStartedAt: '', day2StartedAt: '',
+        rings: {}
       });
     } catch (error) {
       if (hadResults) {
