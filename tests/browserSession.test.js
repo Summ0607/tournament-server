@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
 
-async function harness({ audience = false, initialSession = true } = {}) {
+async function harness({ audience = false, initialSession = true, simulationWorkspaceId = '', shellView = '', judgeEnvironment = '' } = {}) {
   const nodes = new Map(), intervals = [], handlers = {}, calls = [];
   let valid = initialSession, timestamp = 0, rejectLogin = false, legacySession = false;
   class Node {
@@ -30,7 +30,14 @@ async function harness({ audience = false, initialSession = true } = {}) {
   roleNode.getAttribute = (name) => name === 'data-nav-id' ? 'users' : null;
   const body = new Node();
   const origin = 'https://tourn-svr.home.arpa:3443';
-  const location = { href: `${origin}/${audience ? 'audience-monitor/' : 'tournament-management/'}`, origin,
+  const pagePath = shellView ? `/tournament-management/?view=${shellView}`
+    : audience ? '/audience-monitor/' : simulationWorkspaceId ? '/simulator/' : '/tournament-management/';
+  const href = `${origin}${pagePath}${simulationWorkspaceId
+    ? `${pagePath.includes('?') ? '&' : '?'}simulationWorkspaceId=${encodeURIComponent(simulationWorkspaceId)}` : ''}${judgeEnvironment
+    ? `${pagePath.includes('?') || simulationWorkspaceId ? '&' : '?'}judgeEnvironment=${encodeURIComponent(judgeEnvironment)}` : ''}`;
+  const parsedLocation = new URL(href);
+  const location = { href, origin, protocol: parsedLocation.protocol, hostname: parsedLocation.hostname,
+    search: parsedLocation.search,
     assign: (value) => { location.assigned = value; }, replace: (value) => { location.replaced = value; } };
   class BrowserRequest extends Request {
     constructor(input, options) { super(typeof input === 'string' ? new URL(input, location.href) : input, options); }
@@ -64,11 +71,11 @@ async function harness({ audience = false, initialSession = true } = {}) {
         : selector === '[data-nav-id], [data-auth-view]' ? [roleNode] : [],
       addEventListener: (name, callback) => { handlers[name] = callback; }
     },
-    URL, Headers, Request: BrowserRequest, CustomEvent: class {}, Date: { now: () => timestamp },
+    URL, URLSearchParams, Headers, Request: BrowserRequest, CustomEvent: class {}, Date: { now: () => timestamp },
     setInterval: (callback) => intervals.push(callback)
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'assets', 'browser-session.js'), 'utf8'), context);
-  if (initialSession) await window.BrowserSession.ready;
+  if (initialSession && window.BrowserSession) await window.BrowserSession.ready;
   async function signIn() {
     nodes.get('browserLoginPassword').value = 'a password';
     await nodes.get('browserLoginForm').handlers.submit({ preventDefault() {} });
@@ -80,6 +87,118 @@ async function harness({ audience = false, initialSession = true } = {}) {
     switchAccount: (userId) => { session.account.userId = userId; valid = true; },
     rejectLogin: () => { rejectLogin = true; }, useLegacySession: () => { legacySession = true; } };
 }
+
+test('same-origin workspace simulator keeps browser authentication and scopes its API requests', async () => {
+  const simulationWorkspaceId = '123e4567-e89b-12d3-a456-426614174000';
+  const h = await harness({ simulationWorkspaceId });
+  assert.ok(h.window.BrowserSession);
+  assert.equal(h.calls[0].endpoint, '/api/account/session');
+  assert.equal(h.calls[0].headers.get('x-simulation-workspace'), null);
+  const response = await h.window.fetch('/api/simulator/runs');
+  assert.equal(response.status, 200);
+  assert.equal(h.calls.at(-1).headers.get('x-simulation-workspace'), simulationWorkspaceId);
+});
+
+test('workspace context scopes simulated setup reads without rerouting live tournament APIs', async () => {
+  const simulationWorkspaceId = '123e4567-e89b-12d3-a456-426614174000';
+  const workspacePage = await harness({ simulationWorkspaceId, shellView: 'head-table' });
+  await workspacePage.window.fetch('/api/events');
+  assert.equal(workspacePage.calls.at(-1).headers.get('x-simulation-workspace'), null);
+  await workspacePage.window.fetch('/api/simulator/runs');
+  assert.equal(workspacePage.calls.at(-1).headers.get('x-simulation-workspace'), simulationWorkspaceId);
+  const simulatorShell = await harness({ simulationWorkspaceId, shellView: 'simulator' });
+  await simulatorShell.window.fetch('/api/events');
+  assert.equal(simulatorShell.calls.at(-1).headers.get('x-simulation-workspace'), null);
+  await simulatorShell.window.fetch('/api/events/list');
+  assert.equal(simulatorShell.calls.at(-1).headers.get('x-simulation-workspace'), simulationWorkspaceId);
+  await simulatorShell.window.fetch('/api/live-events/list');
+  assert.equal(simulatorShell.calls.at(-1).headers.get('x-simulation-workspace'), null);
+  await simulatorShell.window.fetch('/api/simulator/runs');
+  assert.equal(simulatorShell.calls.at(-1).headers.get('x-simulation-workspace'), simulationWorkspaceId);
+  const simulatorFrame = await harness({ simulationWorkspaceId });
+  await simulatorFrame.window.fetch('/api/events/list');
+  assert.equal(simulatorFrame.calls.at(-1).headers.get('x-simulation-workspace'), simulationWorkspaceId);
+  const simulationSetupPage = await harness({ simulationWorkspaceId, shellView: 'event-setup' });
+  for (const endpoint of [
+    '/api/events/list',
+    '/api/events/active',
+    '/api/events/config?eventName=Regional%20Simulation'
+  ]) {
+    await simulationSetupPage.window.fetch(endpoint);
+    assert.equal(simulationSetupPage.calls.at(-1).headers.get('x-simulation-workspace'), simulationWorkspaceId);
+  }
+  await simulationSetupPage.window.fetch('/api/live-events/list');
+  assert.equal(simulationSetupPage.calls.at(-1).headers.get('x-simulation-workspace'), null);
+  const ordinarySetupPage = await harness({ shellView: 'event-setup' });
+  await ordinarySetupPage.window.fetch('/api/events/list');
+  assert.equal(ordinarySetupPage.calls.at(-1).headers.get('x-simulation-workspace'), null);
+  const assignmentsPage = await harness({ simulationWorkspaceId, shellView: 'judge-assignments' });
+  for (const endpoint of [
+    '/api/events/list',
+    '/api/events/active',
+    '/api/events/config?eventName=Regional%20Simulation',
+    '/api/judge-assignments?eventName=Regional%20Simulation'
+  ]) {
+    await assignmentsPage.window.fetch(endpoint);
+    assert.equal(assignmentsPage.calls.at(-1).headers.get('x-simulation-workspace'), simulationWorkspaceId);
+  }
+  await assignmentsPage.window.fetch('/api/rings');
+  assert.equal(assignmentsPage.calls.at(-1).headers.get('x-simulation-workspace'), null);
+  const competitorsPage = await harness({ simulationWorkspaceId, shellView: 'competitors' });
+  for (const endpoint of [
+    '/api/events/list',
+    '/api/events/active',
+    '/api/events/config?eventName=Regional%20Simulation',
+    '/api/competitors?eventName=Regional%20Simulation',
+    '/api/groups?eventName=Regional%20Simulation'
+  ]) {
+    await competitorsPage.window.fetch(endpoint);
+    assert.equal(competitorsPage.calls.at(-1).headers.get('x-simulation-workspace'), simulationWorkspaceId);
+  }
+  const divisionsPage = await harness({ simulationWorkspaceId, shellView: 'groups' });
+  for (const endpoint of ['/api/competitors?eventName=Regional%20Simulation',
+    '/api/groups?eventName=Regional%20Simulation', '/api/divisions/build', '/api/divisions/save']) {
+    const options = endpoint.includes('/build') || endpoint.includes('/save') ? { method: 'POST' } : undefined;
+    await divisionsPage.window.fetch(endpoint, options);
+    assert.equal(divisionsPage.calls.at(-1).headers.get('x-simulation-workspace'), simulationWorkspaceId);
+  }
+  const resultsPage = await harness({ simulationWorkspaceId, shellView: 'results' });
+  await resultsPage.window.fetch('/api/tournament-results?eventName=Regional%20Simulation');
+  assert.equal(resultsPage.calls.at(-1).headers.get('x-simulation-workspace'), simulationWorkspaceId);
+  const ringJudgesPage = await harness({ simulationWorkspaceId, shellView: 'ring-judges' });
+  await ringJudgesPage.window.fetch('/api/ring-judges?eventName=Regional%20Simulation');
+  assert.equal(ringJudgesPage.calls.at(-1).headers.get('x-simulation-workspace'), simulationWorkspaceId);
+  const volunteersPage = await harness({ simulationWorkspaceId, shellView: 'volunteers' });
+  for (const endpoint of ['/api/events/list', '/api/events/config?eventName=Regional%20Simulation',
+    '/api/volunteers?eventName=Regional%20Simulation']) {
+    await volunteersPage.window.fetch(endpoint);
+    assert.equal(volunteersPage.calls.at(-1).headers.get('x-simulation-workspace'), simulationWorkspaceId);
+  }
+  const liveCompetitorsPage = await harness({ simulationWorkspaceId, shellView: 'event-setup' });
+  await liveCompetitorsPage.window.fetch('/api/competitors?eventName=Regional%20Simulation');
+  assert.equal(liveCompetitorsPage.calls.at(-1).headers.get('x-simulation-workspace'), null);
+});
+
+test('Judge Management selects the shared database environment and only scopes simulation workspaces', async () => {
+  const simulationWorkspaceId = '123e4567-e89b-12d3-a456-426614174000';
+  const sharedSimulation = await harness({ shellView: 'judge-management', judgeEnvironment: 'simulation' });
+  await sharedSimulation.window.fetch('/api/judge-management');
+  assert.equal(sharedSimulation.calls.at(-1).headers.get('x-judge-environment'), 'simulation');
+  assert.equal(sharedSimulation.calls.at(-1).headers.get('x-simulation-workspace'), null);
+  assert.equal(sharedSimulation.window.BrowserSession.hasRole('administrator'), false);
+
+  const workspaceSimulation = await harness({ shellView: 'judge-management', simulationWorkspaceId });
+  await workspaceSimulation.window.fetch('/api/judge-management');
+  assert.equal(workspaceSimulation.calls.at(-1).headers.get('x-judge-environment'), 'simulation');
+  assert.equal(workspaceSimulation.calls.at(-1).headers.get('x-simulation-workspace'), simulationWorkspaceId);
+
+  const workspaceLive = await harness({
+    shellView: 'judge-management', simulationWorkspaceId, judgeEnvironment: 'live'
+  });
+  await workspaceLive.window.fetch('/api/judge-management');
+  assert.equal(workspaceLive.calls.at(-1).headers.get('x-judge-environment'), null);
+  assert.equal(workspaceLive.calls.at(-1).headers.get('x-simulation-workspace'), null);
+});
 
 test('sign-in without a known page owner opens role home instead of resuming the old page', async () => {
   const h = await harness({ initialSession: false });

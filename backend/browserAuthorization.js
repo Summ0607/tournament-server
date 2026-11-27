@@ -28,10 +28,27 @@ function createBrowserAuthorization({ config, security }) {
       if (isAppUpdateEndpoint(req.method, pathname)) return next();
       const session = await security.authenticate(req, res);
       const roles = session.account.roles;
+      const judgeEnvironment = req.get('x-judge-environment');
+      if (judgeEnvironment && judgeEnvironment !== 'simulation') {
+        return res.status(400).json({ error: 'The Judge Management environment is invalid.' });
+      }
+      const requestedJudgeEnvironment = req.query.judgeEnvironment;
+      if (requestedJudgeEnvironment && !['live', 'simulation'].includes(requestedJudgeEnvironment)) {
+        return res.status(400).json({ error: 'The Judge Management environment is invalid.' });
+      }
+      if ((judgeEnvironment === 'simulation' || requestedJudgeEnvironment === 'simulation' ||
+           req.get('x-simulation-workspace') ||
+           req.query.simulationWorkspaceId) && !hasRole(roles, ['administrator'])) {
+        return res.status(403).json({ error: 'Only Administrators may access simulation data.' });
+      }
       if (isApi) {
         const allowed = apiRoles(req.method, pathname);
         if (!allowed) return res.status(404).json({ error: 'Endpoint not available.' });
         if (!hasRole(roles, allowed)) return res.status(403).json({ error: 'Your role does not permit this operation.' });
+        if (/^\/api\/simulator(?:\/|$)/.test(pathname) &&
+            pathname !== '/api/simulator/judge-lifecycle' && !req.get('x-simulation-workspace')) {
+          return res.status(409).json({ error: 'Tournament Simulator requires a selected simulated tournament.' });
+        }
       } else {
         if (view === 'shell') {
           if (roles.length === 1 && roles[0] === 'viewer') return res.redirect('/audience-monitor/');
@@ -39,9 +56,14 @@ function createBrowserAuthorization({ config, security }) {
           if (requested && (!Object.hasOwn(VIEW_ROLES, requested) || !hasRole(roles, VIEW_ROLES[requested]))) {
             return res.status(403).type('html').send('<h1>Permission required</h1><p>This account cannot open that workspace.</p><a href="/">Return to your permitted home page</a>');
           }
+          if (requested === 'simulator' && !req.query.simulationWorkspaceId) {
+            return res.redirect('/tournament-management/?view=event-setup&createSimulation=1');
+          }
           if (pathname === '/') return res.redirect(homePath(roles));
         } else if (!hasRole(roles, VIEW_ROLES[view])) {
           return res.status(403).type('html').send('<h1>Permission required</h1><p>This account cannot open that page.</p><a href="/">Return to your permitted home page</a>');
+        } else if (view === 'simulator' && !req.query.simulationWorkspaceId) {
+          return res.redirect('/tournament-management/?view=event-setup&createSimulation=1');
         }
       }
       return next();

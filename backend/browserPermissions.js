@@ -19,6 +19,7 @@ const VIEW_ROLES = {
   'judge-eligibility': ['administrator', 'judging-coordinator'],
   'judge-experience': ['administrator', 'judging-coordinator'],
   'judge-csv-settings': ['administrator', 'judging-coordinator'],
+  'simulated-judge-history': ['administrator'],
   'clinic-management': EVENT, 'tablet-pairing': DAY, 'division-qr': DAY, 'ring-assignment': DAY, 'head-table': DAY, 'audience-viewer': AUDIENCE,
   printing: EVENT, 'csv-settings': EVENT, 'event-history': EVENT,
   schools: ['administrator'], ranks: ['administrator'], 'visual-definitions': ['administrator'],
@@ -42,8 +43,11 @@ function homePath(roles) {
 const segment = '[^/]+';
 const rules = [];
 function rule(methods, pattern, roles) { rules.push({ methods: methods.split(' '), pattern, roles }); }
-rule('GET', /^\/api\/events\/(list|active|config)$/, JUDGING.concat('tournament-operator'));
+rule('GET', /^\/api\/(?:events\/(list|active|config|readiness)|live-events\/list)$/, JUDGING.concat('tournament-operator'));
 rule('POST', /^\/api\/events\/(activate|import-csv|create|modify|delete|reset|reset-run)$/, EVENT);
+rule('GET PUT', /^\/api\/simulation$/, ['administrator']);
+rule('GET POST', /^\/api\/simulation\/events(?:\/import-setup)?$/, ['administrator']);
+rule('GET POST', /^\/api\/simulation\/participation$/, ['administrator']);
 rule('GET', /^\/api\/(competitors(?:\/table)?|tournament-results|results(?:\/group\/[^/]+|\/[^/]+)?)$/, EVENT);
 rule('GET', /^\/search$/, EVENT);
 rule('GET', /^\/api\/groups(?:\/[^/]+)?$/, DAY);
@@ -57,13 +61,17 @@ rule('GET POST PUT', /^\/api\/competition-settings\/[^/]+(?:\/[^/]+)?$/, EVENT);
 rule('GET POST PUT', /^\/api\/(ring-judges|volunteers|volunteer-types)(?:\/[^/]+)?$/, JUDGING);
 rule('GET PUT', /^\/api\/judge-assignments$/, JUDGING);
 rule('POST', /^\/api\/judge-assignments\/auto$/, JUDGING);
+rule('GET', /^\/api\/judge-management\/status$/, EVENT);
 rule('GET POST PUT', /^\/api\/judge-management(?:\/[^/]+(?:\/award)?|-settings|-import)?$/, ['administrator', 'judging-coordinator']);
 rule('GET', /^\/api\/judge-management\/service-packets$/, ['administrator', 'judging-coordinator']);
 rule('PUT', /^\/api\/judge-management\/service-packets\/[a-f0-9-]{36}\/replacement-reviews$/, ['administrator', 'judging-coordinator']);
 rule('POST', /^\/api\/judge-management\/service-packets\/[a-f0-9-]{36}\/import$/, ['administrator', 'judging-coordinator']);
 rule('PUT DELETE', /^\/api\/judge-management\/experience\/[1-9]\d*$/, ['administrator', 'judging-coordinator']);
 rule('POST', /^\/api\/judge-management\/experience\/[1-9]\d*\/reject$/, ['administrator', 'judging-coordinator']);
+rule('POST', /^\/api\/judge-management\/experience\/verify-simulation$/, ['administrator']);
 rule('DELETE', /^\/api\/judge-management\/experience\/simulation-reset$/, ['administrator', 'judging-coordinator']);
+rule('GET', /^\/api\/judge-management-environment$/, ['administrator', 'judging-coordinator']);
+rule('POST DELETE', /^\/api\/judge-management-environment\/simulation$/, ['administrator']);
 rule('GET', /^\/api\/rings\/monitor$/, AUDIENCE);
 rule('GET', /^\/api\/tablet\/server-addresses$/, DAY);
 rule('POST', /^\/api\/tablet\/codes$/, DAY);
@@ -81,6 +89,8 @@ rule('GET', /^\/api\/simulator\/runs\/[^/]+\/(head-table|ring-assignment)$/, DAY
 rule('GET', /^\/api\/simulator\/runs\/[^/]+\/results$/, EVENT);
 rule('GET POST DELETE', /^\/api\/simulator\/runs(?:\/[^/]+(?:\/(?:log|step|start|pause|resume|speed|stop|run|reset|schedule\/day2))?)?$/, ['administrator']);
 rule('GET POST', /^\/api\/simulation-workspaces(?:\/[a-f0-9-]{36}\/(?:open|stop))?$/, ['administrator']);
+rule('PUT', /^\/api\/simulation-workspaces\/[a-f0-9-]{36}\/settings$/, ['administrator']);
+rule('DELETE', /^\/api\/simulation-workspaces\/[a-f0-9-]{36}$/, ['administrator']);
 rule('GET POST', /^\/api\/server-control\/(status|restart)$/, ['administrator']);
 rule('GET', /^\/(?:api\/version|download-app)$/, Object.keys(ROLE_LABELS));
 

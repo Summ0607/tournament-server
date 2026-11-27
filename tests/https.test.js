@@ -217,6 +217,20 @@ test('browser page aliases require sign-in and deny disallowed roles; raw reposi
     '/node_modules/express/package.json', '/group-server.js', '/assets/../backend/accountSessions.js']) {
     assert.equal((await request(tlsServer, { pathname, headers })).status, pathname.includes('/../') ? 400 : 404, pathname);
   }
+  const adminHeaders = await roleLogin(tlsServer, 'admin');
+  const crossSiteHeaders = {
+    ...adminHeaders,
+    Origin: 'http://127.0.0.1:3456',
+    'Sec-Fetch-Site': 'cross-site',
+    'Sec-Fetch-Mode': 'navigate',
+    'Sec-Fetch-Dest': 'document'
+  };
+  assert.equal((await request(tlsServer, {
+    pathname: '/simulation-setup/', headers: crossSiteHeaders
+  })).status, 403);
+  assert.equal((await request(tlsServer, {
+    pathname: '/api/events/list', headers: crossSiteHeaders
+  })).status, 403);
 });
 
 test('all five roles have enforced API permissions, including union of roles and read-only Viewer', async (t) => {
@@ -229,6 +243,7 @@ test('all five roles have enforced API permissions, including union of roles and
   }
   const cases = [
     ['GET', '/api/events/list', ['administrator', 'event-coordinator', 'judging-coordinator', 'tournament-operator']],
+    ['GET', '/api/live-events/list', ['administrator', 'event-coordinator', 'judging-coordinator', 'tournament-operator']],
     ['GET', '/api/version', Object.keys(ROLE_LABELS)],
     ['POST', '/api/events/create', ['administrator', 'event-coordinator']],
     ['GET', '/api/groups', ['administrator', 'event-coordinator', 'tournament-operator']],
@@ -254,7 +269,10 @@ test('all five roles have enforced API permissions, including union of roles and
     for (const [method, pathname, permitted] of cases) {
       const response = await request(tlsServer, { pathname, method, headers,
         ...(method === 'GET' ? {} : { body: {} }) });
-      assert.equal(response.status, permitted.includes(role) ? 200 : 403, `${role}: ${method} ${pathname}`);
+      const expectedStatus = permitted.includes(role)
+        ? pathname.startsWith('/api/simulator/') && pathname !== '/api/simulator/judge-lifecycle' ? 409 : 200
+        : 403;
+      assert.equal(response.status, expectedStatus, `${role}: ${method} ${pathname}`);
     }
     const response = await request(tlsServer, { pathname: '/api/account/session', headers });
     assert.deepEqual(response.json.allowedViews, allowedViews([role]));
@@ -262,9 +280,10 @@ test('all five roles have enforced API permissions, including union of roles and
     for (const view of ['judge-management', 'judge-testing', 'judge-eligibility', 'judge-experience', 'judge-csv-settings']) {
       assert.equal(response.json.allowedViews.includes(view), ['administrator', 'judging-coordinator'].includes(role), `${role}: ${view}`);
     }
+    assert.equal(response.json.allowedViews.includes('simulated-judge-history'), role === 'administrator', `${role}: simulated-judge-history`);
     if (role !== 'viewer') {
       for (const view of ['head-table', 'ring-judges', 'users', 'clinic-management', 'judge-management',
-        'judge-testing', 'judge-eligibility', 'judge-experience', 'judge-csv-settings', 'server-maintenance']) {
+        'judge-testing', 'judge-eligibility', 'judge-experience', 'judge-csv-settings', 'simulated-judge-history', 'server-maintenance']) {
         assert.equal((await request(tlsServer, { pathname: `/tournament-management/?view=${view}`, headers })).status,
           allowedViews([role]).includes(view) ? 200 : 403, `${role}: workspace ${view}`);
       }
@@ -276,6 +295,20 @@ test('all five roles have enforced API permissions, including union of roles and
   assert.equal((await request(tlsServer, { pathname: '/api/ring-judges', headers: combined })).status, 200);
   assert.equal((await request(tlsServer, { pathname: '/api/rings/monitor', headers: combined })).status, 200);
   assert.equal((await request(tlsServer, { pathname: '/api/groups', headers: combined })).status, 403);
+  assert.equal((await request(tlsServer, { pathname: '/api/simulator/runs', headers: roleHeaders.administrator })).status, 409);
+  assert.equal((await request(tlsServer, { pathname: '/api/simulator/runs',
+    headers: { ...roleHeaders.administrator, 'X-Simulation-Workspace': '123e4567-e89b-12d3-a456-426614174000' } })).status, 200);
+  assert.equal((await request(tlsServer, { pathname: '/api/simulator/runs',
+    headers: { ...roleHeaders['event-coordinator'], 'X-Simulation-Workspace': '123e4567-e89b-12d3-a456-426614174000' } })).status, 403);
+  for (const pathname of ['/tournament-management/?view=simulator', '/simulator/?embedded=1']) {
+    const response = await request(tlsServer, { pathname, headers: roleHeaders.administrator });
+    assert.equal(response.status, 302, pathname);
+    assert.equal(response.headers.location, '/tournament-management/?view=event-setup&createSimulation=1');
+  }
+  assert.equal((await request(tlsServer, {
+    pathname: '/tournament-management/?view=simulator',
+    headers: roleHeaders['event-coordinator']
+  })).status, 403);
 });
 
 test('browser API mutations require same-origin JSON and shared session CSRF before parsers/handlers', async (t) => {
@@ -332,6 +365,36 @@ test('current roles apply when role-change revocation is disabled, and restartin
   assert.equal((await request(tlsServer, { pathname: '/api/events/create', method: 'POST', body: {}, headers: admin })).status, 200);
 });
 
+test('simulation Judge Management and workspace requests require Administrator roles', async (t) => {
+  const { tlsServer, store } = await setup(t);
+  await store.createAccount({
+    userId: 'judge-coordinator',
+    password: 'A long administrator test phrase1!',
+    roles: ['judging-coordinator'],
+    actor: 'test'
+  });
+  const coordinator = await roleLogin(tlsServer, 'judge-coordinator');
+  const simulationEnvironment = { 'X-Judge-Environment': 'simulation' };
+  const simulationWorkspace = { 'X-Simulation-Workspace': '123e4567-e89b-12d3-a456-426614174000' };
+  assert.equal((await request(tlsServer, {
+    pathname: '/api/judge-management-environment',
+    headers: { ...coordinator, ...simulationEnvironment }
+  })).status, 403);
+  assert.equal((await request(tlsServer, {
+    pathname: '/api/events/list',
+    headers: { ...coordinator, ...simulationWorkspace }
+  })).status, 403);
+  const admin = await roleLogin(tlsServer, 'admin');
+  assert.equal((await request(tlsServer, {
+    pathname: '/api/judge-management-environment',
+    headers: { ...admin, ...simulationEnvironment }
+  })).status, 200);
+  assert.deepEqual(apiRoles('GET', '/api/judge-management-environment'),
+    ['administrator', 'judging-coordinator']);
+  assert.deepEqual(apiRoles('POST', '/api/judge-management-environment/simulation'), ['administrator']);
+  assert.deepEqual(apiRoles('DELETE', '/api/judge-management-environment/simulation'), ['administrator']);
+});
+
 test('Dalvik user agents no longer bypass authorization on either listener', async (t) => {
   const { tlsServer, httpServer } = await setup(t);
   const native = { 'User-Agent': 'Dalvik/2.1.0 (Linux; Android)', Origin: '' };
@@ -365,6 +428,10 @@ test('Dalvik user agents no longer bypass authorization on either listener', asy
   assert.deepEqual(apiRoles('POST', '/api/simulation-workspaces'), ['administrator']);
   assert.deepEqual(apiRoles('POST', '/api/simulation-workspaces/123e4567-e89b-12d3-a456-426614174000/open'), ['administrator']);
   assert.deepEqual(apiRoles('POST', '/api/simulation-workspaces/123e4567-e89b-12d3-a456-426614174000/stop'), ['administrator']);
+  assert.deepEqual(apiRoles('PUT', '/api/simulation-workspaces/123e4567-e89b-12d3-a456-426614174000/settings'), ['administrator']);
+  assert.deepEqual(apiRoles('DELETE', '/api/simulation-workspaces/123e4567-e89b-12d3-a456-426614174000'), ['administrator']);
+  assert.equal(apiRoles('PUT', '/api/simulation-workspaces/not-a-workspace-id/settings'), null);
+  assert.equal(apiRoles('DELETE', '/api/simulation-workspaces/not-a-workspace-id'), null);
 });
 
 test('mounted account API applies its size/origin/CSRF checks before legacy parsers and CORS', async (t) => {

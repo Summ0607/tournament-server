@@ -1,7 +1,74 @@
 (function () {
   'use strict';
   const originalFetch = window.fetch.bind(window);
-  const audience = /^\/audience-monitor(?:\/(?:index\.html)?|\.html)?$/.test(new URL(location.href).pathname);
+  const pageUrl = new URL(location.href);
+  if (pageUrl.protocol === 'http:' && pageUrl.hostname === '127.0.0.1' &&
+      pageUrl.pathname === '/' && !pageUrl.searchParams.has('simulationWorkspaceId')) return;
+  const audience = /^\/audience-monitor(?:\/(?:index\.html)?|\.html)?$/.test(pageUrl.pathname);
+  function workspaceIdForCurrentPage() {
+    const current = new URL(location.href);
+    const shellViews = ['event-setup', 'simulator', 'head-table', 'ring-assignment', 'judge-management',
+      'judge-testing', 'judge-eligibility', 'judge-experience', 'judge-csv-settings',
+      'judge-assignments', 'competitors', 'groups', 'results', 'ring-judges',
+      'volunteers', 'volunteer-types'];
+    const scopedPath = ['/simulator', '/audience-monitor', '/head-table', '/dashboard',
+      '/event-progress', '/administration-progress', '/ring-assignment'].includes(
+      current.pathname.replace(/\/+$/, '') || '/');
+    const scopedShellView = current.pathname.replace(/\/+$/, '') === '/tournament-management' &&
+      shellViews.includes(current.searchParams.get('view'));
+    return scopedPath || scopedShellView
+      ? current.searchParams.get('simulationWorkspaceId') || ''
+      : '';
+  }
+  function judgeEnvironmentForCurrentPage() {
+    const current = new URL(location.href);
+    if (current.pathname.replace(/\/+$/, '') !== '/tournament-management' ||
+        !['judge-management', 'judge-testing', 'judge-eligibility', 'judge-experience', 'judge-csv-settings']
+          .includes(current.searchParams.get('view'))) return '';
+    return current.searchParams.get('judgeEnvironment') ||
+      (current.searchParams.has('simulationWorkspaceId') ? 'simulation' : 'live');
+  }
+  function isWorkspaceApi(url) {
+    const current = new URL(location.href);
+    const pathname = current.pathname.replace(/\/+$/, '') || '/';
+    const shellView = pathname === '/tournament-management' ? current.searchParams.get('view') : '';
+    const simulatorApi = /^\/api\/simulator(?:\/|$)/.test(url.pathname);
+    if (shellView === 'event-setup') {
+      return /^\/api\/events\/(?:list|active|config)(?:\/|$)/.test(url.pathname);
+    }
+    if (shellView === 'simulator') {
+      return /^\/api\/(?:simulator|simulation|events\/(?:list|active|config)|groups|rings|judge-assignments|ring-judges)(?:\/|$)/.test(url.pathname);
+    }
+    if (['head-table', 'ring-assignment'].includes(shellView)) return simulatorApi;
+    if (['judge-management', 'judge-testing', 'judge-eligibility', 'judge-experience',
+      'judge-csv-settings'].includes(shellView)) {
+      if (judgeEnvironmentForCurrentPage() === 'live') return false;
+      return /^\/api\/(?:simulation|judge-management|judge-management-import|judge-management-settings|volunteers|ring-judges|judge-assignments)(?:\/|$)/.test(url.pathname);
+    }
+    if (shellView === 'judge-assignments') {
+      return /^\/api\/(?:events\/(?:list|active|config)|simulation|judge-management|judge-management-import|judge-management-settings|volunteers|ring-judges|judge-assignments)(?:\/|$)/.test(url.pathname);
+    }
+    if (shellView === 'competitors') {
+      return /^\/api\/(?:events\/(?:list|active|config)|competitors|groups)(?:\/|$)/.test(url.pathname);
+    }
+    if (shellView === 'groups') {
+      return /^\/api\/(?:events\/(?:list|active|config)|competitors|groups|divisions)(?:\/|$)/.test(url.pathname);
+    }
+    if (shellView === 'results') {
+      return /^\/api\/(?:events\/(?:list|active|config)|tournament-results)(?:\/|$)/.test(url.pathname);
+    }
+    if (shellView === 'ring-judges') {
+      return /^\/api\/(?:events\/(?:list|active|config)|ring-judges)(?:\/|$)/.test(url.pathname);
+    }
+    if (['volunteers', 'volunteer-types'].includes(shellView)) {
+      return /^\/api\/(?:events\/(?:list|active|config)|volunteers)(?:\/|$)/.test(url.pathname);
+    }
+    if (pathname === '/simulator') {
+      return /^\/api\/(?:simulator|simulation|judge-management|judge-management-import|judge-management-settings|volunteers|ring-judges|judge-assignments|groups|divisions|tournament-results)(?:\/|$)/.test(url.pathname) ||
+        url.pathname === '/api/events/list' || url.pathname === '/api/events/active';
+    }
+    return pathname === '/audience-monitor' && simulatorApi;
+  }
   let session = null, pendingLogin = null, resolveLogin = null, dialog, message, user, password, submit;
   let lastActivity = 0, checking = false, recovering = false;
   const domReady = new Promise((resolve) => {
@@ -128,7 +195,12 @@
     catch (error) { await requireLogin(error.status === 401 ? undefined : `Unable to check session: ${error.message}`); }
   }
   const ready = initialize();
-  window.BrowserSession = { ready, canView, get homePath() { return session?.homePath || '/'; } };
+  window.BrowserSession = {
+    ready,
+    canView,
+    hasRole: (role) => Boolean(session?.account.roles.includes(role)),
+    get homePath() { return session?.homePath || '/'; }
+  };
   window.fetch = async (input, options) => {
     const url = new URL(input instanceof Request ? input.url : input, location.href);
     if (url.origin !== location.origin || url.pathname.startsWith('/api/account/')) return originalFetch(input, options);
@@ -138,6 +210,13 @@
     const read = ['GET', 'HEAD'].includes(request.method);
     const headers = new Headers(request.headers);
     if (audience) headers.set('X-Tournament-Audience', 'true');
+    const simulationWorkspaceId = workspaceIdForCurrentPage();
+    if (simulationWorkspaceId && isWorkspaceApi(url)) {
+      headers.set('X-Simulation-Workspace', simulationWorkspaceId);
+    }
+    if (judgeEnvironmentForCurrentPage() === 'simulation') {
+      headers.set('X-Judge-Environment', 'simulation');
+    }
     if (!read) {
       headers.set('X-CSRF-Token', session.csrfToken);
       if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');

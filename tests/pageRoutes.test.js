@@ -5,6 +5,7 @@ const vm = require('node:vm');
 const { test } = require('node:test');
 const express = require('express');
 const { registerPageRoutes } = require('../backend/pages');
+const simulationWorkspaceId = '123e4567-e89b-12d3-a456-426614174000';
 
 function simulatorPageHarness({ runs = [], storage = new Map(), failDelete = '', confirm = () => true,
   serverFetch, page = 'simulator' } = {}) {
@@ -25,8 +26,9 @@ function simulatorPageHarness({ runs = [], storage = new Map(), failDelete = '',
     localStorage: { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value),
       removeItem: (key) => storage.delete(key) },
     setInterval: () => 1, clearInterval() {}, confirm,
+    URL: require('node:url').URL, URLSearchParams: require('node:url').URLSearchParams,
     setTimeout: (callback) => { callback(); }, AbortSignal,
-    location: { reload() { reloads += 1; } },
+    location: { search: page === 'simulator' ? `?simulationWorkspaceId=${simulationWorkspaceId}` : '', origin: 'http://localhost', reload() { reloads += 1; } },
     fetch: async (url, options = {}) => {
       requests.push({ url, method: options.method });
       if (serverFetch && url.startsWith('/api/server-control/')) return serverFetch(url, options);
@@ -178,35 +180,54 @@ test('/admin/ serves the administration page', async () => {
   assert.match(response.body, /Tournament Administration/);
 });
 
-test('simulator history only permits deleting the latest tournament and retains earlier runs', async () => {
+test('simulator history allows multiple unstarted runs and the last service run to be deleted', async () => {
   const runs = [
-    { runId: 'latest', sourceEventName: 'Source', tournamentDate: '2027-01-01', status: 'complete' },
-    { runId: 'old-1', sourceEventName: 'Source', tournamentDate: '2026-01-01', status: 'complete' },
-    { runId: 'old-2', sourceEventName: 'Source', tournamentDate: '2025-01-01', status: 'stopped' },
-    { runId: 'live', sourceEventName: 'Source', tournamentDate: '2024-01-01', status: 'running' }
+    { runId: 'newer-1', sourceEventName: 'Source', tournamentDate: '2029-01-01', status: 'created', canDelete: true },
+    { runId: 'newer-2', sourceEventName: 'Source', tournamentDate: '2028-01-01', status: 'created', canDelete: true },
+    { runId: 'latest-service', sourceEventName: 'Source', tournamentDate: '2027-01-01', status: 'complete', hasJudgeServiceRecords: true, canDelete: true },
+    { runId: 'old-1', sourceEventName: 'Source', tournamentDate: '2026-01-01', status: 'complete', hasJudgeServiceRecords: true, canDelete: false },
+    { runId: 'old-2', sourceEventName: 'Source', tournamentDate: '2025-01-01', status: 'stopped', canDelete: false }
   ];
   const { nodes, requests, context, storage } = simulatorPageHarness({ runs });
   await new Promise(setImmediate);
-  vm.runInContext("selectRun('latest')", context);
+  vm.runInContext("selectRun('latest-service')", context);
   nodes.get('selectAllRunsButton').handlers.click();
   assert.equal(nodes.get('deleteSelectedRunsButton').disabled, false);
   assert.equal(nodes.get('runHistory').options[0].options[0].disabled, false);
-  assert.equal(nodes.get('runHistory').options[1].options[0].disabled, true);
-  assert.equal(nodes.get('runHistory').options[2].options[0].disabled, true);
+  assert.equal(nodes.get('runHistory').options[1].options[0].disabled, false);
+  assert.equal(nodes.get('runHistory').options[2].options[0].disabled, false);
   assert.equal(nodes.get('runHistory').options[3].options[0].disabled, true);
+  assert.equal(nodes.get('runHistory').options[4].options[0].disabled, true);
   await nodes.get('deleteSelectedRunsButton').handlers.click();
   assert.deepEqual(requests.filter((request) => request.method === 'DELETE').map((request) => request.url),
-    ['/api/simulator/runs/latest']);
-  assert.match(nodes.get('notice').textContent, /Deleted 1 of 1/);
-  assert.equal(storage.has('tournament-simulator-current-run'), false);
+    ['/api/simulator/runs/newer-1', '/api/simulator/runs/newer-2', '/api/simulator/runs/latest-service']);
+  assert.match(nodes.get('notice').textContent, /Deleted 3 of 3/);
+  assert.equal(storage.has(`tournament-simulator-current-run:${simulationWorkspaceId}`), false);
   assert.equal(nodes.get('runLogContext').textContent, 'No run selected.');
-  assert.equal(nodes.get('runHistory').options.length, 3);
+  assert.equal(nodes.get('runHistory').options.length, 2);
   nodes.get('clearRunSelectionButton').handlers.click();
   assert.equal(nodes.get('deleteSelectedRunsButton').disabled, true);
 });
 
+test('active runs block deleting the last completed service run but not unstarted runs', async () => {
+  const runs = [
+    { runId: 'latest-service', sourceEventName: 'Source', tournamentDate: '2027-01-01', status: 'complete', hasJudgeServiceRecords: true, canDelete: false },
+    { runId: 'unstarted', sourceEventName: 'Source', tournamentDate: '2026-01-01', status: 'created', canDelete: true },
+    { runId: 'active', sourceEventName: 'Source', tournamentDate: '2025-01-01', status: 'running', canDelete: false }
+  ];
+  const { nodes, requests } = simulatorPageHarness({ runs });
+  await new Promise(setImmediate);
+  nodes.get('selectAllRunsButton').handlers.click();
+  assert.equal(nodes.get('runHistory').options[0].options[0].disabled, true);
+  assert.equal(nodes.get('runHistory').options[1].options[0].disabled, false);
+  assert.equal(nodes.get('runHistory').options[2].options[0].disabled, true);
+  await nodes.get('deleteSelectedRunsButton').handlers.click();
+  assert.deepEqual(requests.filter((request) => request.method === 'DELETE').map((request) => request.url),
+    ['/api/simulator/runs/unstarted']);
+});
+
 test('simulator bulk deletion honors cancellation and rechecks running status', async () => {
-  const run = { runId: 'old', sourceEventName: 'Source', status: 'complete' };
+  const run = { runId: 'old', sourceEventName: 'Source', status: 'complete', hasJudgeServiceRecords: true, canDelete: true };
   let confirmed = false;
   const { nodes, requests } = simulatorPageHarness({ runs: [run], confirm: () => confirmed });
   await new Promise(setImmediate);
@@ -219,7 +240,7 @@ test('simulator bulk deletion honors cancellation and rechecks running status', 
   run.status = 'running';
   await nodes.get('deleteSelectedRunsButton').handlers.click();
   assert.equal(requests.some((request) => request.method === 'DELETE'), false);
-  assert.match(nodes.get('notice').textContent, /pause or stop it first/);
+  assert.match(nodes.get('notice').textContent, /Stop the selected active simulated tournament/);
   assert.equal(nodes.get('runHistory').options[0].options[0].disabled, true);
 });
 
@@ -251,7 +272,7 @@ test('recent simulator events separate real timestamps from simulated elapsed ti
   assert.equal(nodes.get('showProgressEvents').checked, true);
 });
 
-test('simulator history loads saved runs, deletes only the selected run and clears stale panels', async () => {
+test('simulator loads saved runs, deletes only the selected run and clears stale panels', async () => {
   const html = require('node:fs').readFileSync(path.join(__dirname, '..', 'simulator', 'index.html'), 'utf8');
   const nodes = new Map();
   for (const [, id] of html.matchAll(/id="([^"]+)"/g)) {
@@ -262,9 +283,10 @@ test('simulator history loads saved runs, deletes only the selected run and clea
       append(option) { this.options.push(option); }
     });
   }
-  const storage = new Map([['tournament-simulator-current-run', 'missing']]);
+  const storage = new Map([[`tournament-simulator-current-run:${simulationWorkspaceId}`, 'missing']]);
   const requests = [];
-  let runs = [{ runId: 'old-run', sourceEventName: 'Rehearsal', status: 'complete' }];
+  let runs = [{ runId: 'old-run', sourceEventName: 'Rehearsal', status: 'complete',
+    hasJudgeServiceRecords: true, canDelete: true }];
   const context = vm.createContext({
     document: { getElementById: (id) => nodes.get(id), createElement: () => ({
       addEventListener() {}, append() {}
@@ -272,34 +294,31 @@ test('simulator history loads saved runs, deletes only the selected run and clea
     localStorage: { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value),
       removeItem: (key) => storage.delete(key) },
     setInterval: () => 1, clearInterval() {}, confirm: () => true,
+    URL: require('node:url').URL, URLSearchParams: require('node:url').URLSearchParams,
+    location: { search: `?simulationWorkspaceId=${simulationWorkspaceId}`, origin: 'http://localhost', reload() {} },
     fetch: async (url, options) => {
       requests.push({ url, method: options.method });
       if (options.method === 'DELETE') runs = [];
       const data = url === '/api/simulator/runs' ? { runs }
         : url === '/api/events/list' ? { events: ['Source'] }
           : url === '/api/events/active' ? { activeEvent: 'Source' }
-            : url === '/api/simulator/judge-lifecycle' ? { records: [
-              { associationId: 'SIM-R-001', judgeName: 'Test1 Regional001', eventId: 'event-one',
-                eventDate: '2027-01-01', eventScope: 'REGIONAL', role: 'CENTER_JUDGE', phase: 'P1' },
-              { associationId: 'SIM-R-001', judgeName: 'Test1 Regional001', eventId: 'event-two',
-                eventDate: '2028-01-01', eventScope: 'REGIONAL', role: 'CENTER_JUDGE', phase: 'P1' }
-            ] } : {};
+            : {};
       return { ok: true, json: async () => data };
     }
   });
   vm.runInContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], context);
   await new Promise(setImmediate);
-  assert.equal(storage.has('tournament-simulator-current-run'), false);
+  assert.equal(storage.has(`tournament-simulator-current-run:${simulationWorkspaceId}`), false);
   assert.match(nodes.get('notice').textContent, /no longer exists/);
   assert.ok(nodes.get('runSelect').options.some((option) => option.value === 'old-run'));
-  assert.match(nodes.get('judgeLifecycleSelect').options[1].textContent, /2 events/);
+  assert.doesNotMatch(html, /Simulated judge life|judgeLifecycleSelect|refreshJudgeLifecycleButton|workspaceSetupLink|Event &amp; judge setup/);
   vm.runInContext("selectRun('old-run')", context);
   nodes.get('deleteButton').disabled = false;
   for (const id of ['rings', 'availableDivisions', 'runLog']) nodes.get(id).textContent = 'Old run data';
   await nodes.get('deleteButton').handlers.click();
   assert.deepEqual(requests.filter((request) => request.method === 'DELETE'),
     [{ url: '/api/simulator/runs/old-run', method: 'DELETE' }]);
-  assert.equal(storage.has('tournament-simulator-current-run'), false);
+  assert.equal(storage.has(`tournament-simulator-current-run:${simulationWorkspaceId}`), false);
   for (const id of ['rings', 'availableDivisions', 'runLog']) {
     assert.doesNotMatch(nodes.get(id).textContent, /Old run data/);
   }
@@ -368,8 +387,20 @@ test('pre-tournament root opens the integrated interface', async () => {
   assert.equal(rootPage.headers.location, '/tournament-management/');
 });
 
-test('simulator control page is available as an isolated standalone route', async () => {
+test('simulator requires a selected workspace and serves its page only when embedded', async () => {
   const response = await requestPath('pre', '/simulator/');
+  assert.equal(response.statusCode, 302);
+  assert.equal(response.headers.location, '/tournament-management/?view=event-setup&createSimulation=1');
+  const embedded = await requestPath('pre', '/simulator/?embedded=1');
+  assert.equal(embedded.statusCode, 409);
+  const selected = await requestPath('pre', `/simulator/?embedded=1&simulationWorkspaceId=${simulationWorkspaceId}`);
+  assert.equal(selected.statusCode, 200);
+  assert.match(selected.body, /Tournament Simulator/);
+  assert.match(selected.body, /Simulation time scale/);
+});
+
+test('embedded simulator retains run and display controls', async () => {
+  const response = await requestPath('pre', `/simulator/?embedded=1&simulationWorkspaceId=${simulationWorkspaceId}`);
   assert.equal(response.statusCode, 200);
   assert.match(response.body, /Tournament Simulator/);
   assert.match(response.body, /Simulation time scale/);
@@ -386,7 +417,9 @@ test('simulator control page is available as an isolated standalone route', asyn
   assert.match(response.body, /\/api\/simulator\/runs/);
   assert.match(response.body, /audienceViewLink/);
   assert.match(response.body, /id="headTableLink" href="\/tournament-management\/\?view=head-table"/);
-  assert.match(response.body, /simulatorRunId=\$\{encodeURIComponent\(activeRunId\)\}/);
+  assert.match(response.body, /audienceUrl\.searchParams\.set\('simulatorRunId', activeRunId\)/);
+  assert.match(response.body, /audienceUrl\.searchParams\.set\('simulationWorkspaceId', simulationWorkspaceId\)/);
+  assert.match(response.body, /headTableUrl\.searchParams\.set\('simulationWorkspaceId', simulationWorkspaceId\)/);
   assert.match(response.body, /Open Head Table/);
   assert.match(response.body, /id="systemClock"[^>]*aria-label="Current local time"/);
   assert.match(response.body, /setInterval\(updateSystemClock, 1000\)/);
@@ -403,14 +436,14 @@ test('simulation setup page is served by its standalone route', async () => {
   const response = await requestPath('pre', '/simulation-setup/');
   assert.equal(response.statusCode, 200);
   assert.match(response.body, /Simulation Setup/);
-  assert.match(response.body, /Create isolated simulation/);
+  assert.match(response.body, /Create Simulated Tournament/);
   assert.match(response.body, /Live tournament and Judge Management data are not used or changed/);
   assert.match(response.body, /browser-session\.js/);
   assert.match(response.body, /data-auth-workspace="simulation-setup"/);
 });
 
 test('simulator selector displays the saved run speed rather than the markup default', async () => {
-  const response = await requestPath('pre', '/simulator/');
+  const response = await requestPath('pre', `/simulator/?embedded=1&simulationWorkspaceId=${simulationWorkspaceId}`);
   const source = response.body.match(/    function syncRunSpeed\(speed\) \{[\s\S]*?\n    \}/);
   assert.ok(source);
   const select = {
@@ -481,9 +514,9 @@ test('integrated tournament management is available directly and through workflo
 
   const shellPage = await requestPath('pre', '/tournament-management/');
   assert.equal(shellPage.statusCode, 200);
-  assert.match(shellPage.body, /Tournament Management System/);
+  assert.match(shellPage.body, /Event Management System/);
   assert.match(shellPage.body, /Under Development/);
-  assert.match(shellPage.body, /Event Setup/);
+  assert.match(shellPage.body, /data-help-title="Events"/);
   assert.match(shellPage.body, /Selected event metadata/);
   assert.match(shellPage.body, /No event selected/);
   assert.doesNotMatch(shellPage.body, /applyEventRingLayoutBtn|raLayoutBtn|Save &amp; apply ring layout/);
@@ -494,7 +527,7 @@ test('integrated tournament management is available directly and through workflo
 
   const shellHtml = await requestPath('pre', '/tournament-management.html');
   assert.equal(shellHtml.statusCode, 200);
-  assert.match(shellHtml.body, /Tournament Management System/);
+  assert.match(shellHtml.body, /Event Management System/);
   const directFile = await requestPath('pre', '/tournament-management/index.html');
   assert.equal(directFile.statusCode, 200);
   for (const view of ['event-setup', 'import', 'groups', 'head-table']) {
@@ -505,7 +538,8 @@ test('integrated tournament management is available directly and through workflo
   assert.match(directFile.body, /\/api\/simulator\/runs\/\$\{encodeURIComponent\(ht\.simulatorRunId\)\}\/head-table/);
   assert.match(directFile.body, /SIMULATION - \$\{ht\.simulatorStatus/);
   assert.match(directFile.body, /!ht\.simulatorRunId && !htIsStale\(\)/);
-  assert.match(directFile.body, /audience-monitor\/\?simulatorRunId=\$\{encodeURIComponent\(ht\.simulatorRunId\)\}/);
+  assert.match(directFile.body, /audienceUrl\.searchParams\.set\('simulatorRunId', ht\.simulatorRunId\)/);
+  assert.match(directFile.body, /audienceUrl\.searchParams\.set\('simulationWorkspaceId', simulationWorkspaceId\)/);
   assert.match(directFile.body, /No saved division configuration for \$\{gbEsc\(ra\.eventName\)\}\. Open Divisions, build and save groups for this tournament, then refresh Ring Assignment\./);
 });
 

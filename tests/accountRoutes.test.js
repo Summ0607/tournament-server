@@ -85,6 +85,7 @@ test('HTTPS login issues a secure host-only cookie, no session token in JSON, an
   const session = await p.request('/session', { headers: first.headers });
   assert.equal(session.body.account.userId, 'admin');
   assert.equal(session.body.csrfToken, first.response.body.csrfToken);
+  assert.equal(session.headers['set-cookie'], undefined);
   const second = await p.login();
   assert.equal((await p.request('/logout', { method: 'POST', headers: first.headers, body: {} })).status, 204);
   assert.equal((await p.request('/session', { headers: first.headers })).status, 401);

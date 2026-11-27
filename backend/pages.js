@@ -6,8 +6,18 @@ function registerPageRoutes(app, rootDir, controlBoardDir, activeSurface) {
   const isMonitoringSurface = normalizedSurface === 'monitoring';
   const isAdminProgressSurface = normalizedSurface === 'adminprogress';
   const progressPagePath = path.join(rootDir, 'head-table', 'index.html');
-  app.get(['/simulator', '/simulator/'], (_req, res) => {
-    res.sendFile(path.join(rootDir, 'simulator', 'index.html'));
+  app.get(['/simulator', '/simulator/'], (req, res) => {
+    const workspaceId = String(req.query.simulationWorkspaceId || '').trim();
+    if (req.query.embedded === '1') {
+      if (!workspaceId) {
+        return res.status(409).type('text').send('Select a simulated tournament before opening Tournament Simulator.');
+      }
+      return res.sendFile(path.join(rootDir, 'simulator', 'index.html'));
+    }
+    if (!workspaceId) return res.redirect('/tournament-management/?view=event-setup&createSimulation=1');
+    const query = new URLSearchParams({ view: 'simulator' });
+    query.set('simulationWorkspaceId', workspaceId);
+    return res.redirect(`/tournament-management/?${query}`);
   });
   app.get(['/simulation-setup', '/simulation-setup/'], (_req, res) => {
     res.sendFile(path.join(rootDir, 'simulation-setup', 'index.html'));
