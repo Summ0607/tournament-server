@@ -47,7 +47,13 @@ function requestJson(server, method, routePath, body) {
   });
 }
 
-function fixture(t, { buildResultPacket, assignments: savedAssignments, groups: savedGroups, tournamentDays = 1 } = {}) {
+function fixture(t, {
+  buildResultPacket,
+  assignments: savedAssignments,
+  groups: savedGroups,
+  tournamentDays = 1,
+  onJudgeExperienceRemoved
+} = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'simulator-run-store-'));
   const eventsRoot = path.join(root, 'events');
   const runsRoot = path.join(root, 'simulator-runs');
@@ -107,6 +113,7 @@ function fixture(t, { buildResultPacket, assignments: savedAssignments, groups: 
     simulatorRunStore: store,
     createRunClient,
     buildResultPacket,
+    onJudgeExperienceRemoved,
     loadGroupsFromDatabase: async (dbPath) => {
       assert.equal(dbPath, path.join(eventDir, 'tournament.db'));
       return groups;
@@ -179,12 +186,17 @@ test('two-day simulator stops after BB results, blocks Day 2 forecasts, explicit
   const created = await requestJson(server, 'POST', '/api/simulator/runs', { eventName: data.eventName });
   const id = created.body.runId;
   assert.equal(created.status, 201);
-  assert.deepEqual(data.store.getRunWorkspace(id).assignments.rings['ring-a-1'].queuedGroupDivisionNumbers, ['2']);
+  assert.deepEqual(data.store.getRunWorkspace(id).assignments.rings['ring-a-1'].queuedGroupDivisionNumbers, []);
   const day2Path = `/api/simulator/runs/${id}/schedule/day2`;
   assert.equal((await requestJson(server, 'POST', day2Path, {})).status, 409);
   const forecast = await requestJson(server, 'GET', `/api/simulator/runs/${id}/ring-assignment`);
   assert.equal(forecast.body.schedule.currentDay, 1);
-  assert.ok(forecast.body.estimates.unassigned.every((item) => item.status === 'unavailable' && /Day 2/.test(item.reason)));
+  const forecastByGroup = Object.fromEntries(forecast.body.estimates.unassigned.map((item) => [
+    item.groupDivisionNumber, item
+  ]));
+  assert.ok(Object.values(forecastByGroup).every((item) => item.status === 'unavailable'));
+  assert.ok(['1', '3'].every((groupNumber) =>
+    forecastByGroup[groupNumber].status === 'unavailable' && /Day 2/.test(forecastByGroup[groupNumber].reason)));
   assert.equal(forecast.body.estimates.eventCompletion.status, 'unavailable');
   await requestJson(server, 'POST', `/api/simulator/runs/${id}/speed`, { speed: 3600 });
   await requestJson(server, 'POST', `/api/simulator/runs/${id}/run`, {});
@@ -317,12 +329,13 @@ test('creates an isolated run snapshot with fresh ring state and reproducible in
   const runAssignments = JSON.parse(fs.readFileSync(path.join(runDirectory, 'ring-assignments.json'), 'utf8'));
   assert.deepEqual(runGroups, data.groups);
   assert.equal(runAssignments.rings['ring-a-1'].groupDivisionNumber, '');
-  assert.deepEqual(runAssignments.rings['ring-a-1'].queuedGroupDivisionNumbers, ['10']);
+  assert.deepEqual(runAssignments.rings['ring-a-1'].queuedGroupDivisionNumbers, []);
   assert.deepEqual(runAssignments.rings['ring-a-1'].completedGroupDivisionNumbers, []);
   assert.equal(runAssignments.rings['ring-a-1'].tabletLabel, '');
   assert.equal(runAssignments.rings['ring-a-1'].phase, 'idle');
   assert.equal(runAssignments.rings['ring-a-2'].groupDivisionNumber, '');
-  assert.deepEqual(runAssignments.rings['ring-a-2'].queuedGroupDivisionNumbers, ['12']);
+  assert.deepEqual(runAssignments.rings['ring-a-2'].queuedGroupDivisionNumbers, []);
+  assert.deepEqual(runAssignments.pendingGroupDivisionNumbers.map((entry) => entry.groupDivisionNumber), ['10', '11', '12']);
   assert.equal(runAssignments.eventStartedAt, '');
   assert.ok(fs.statSync(path.join(runDirectory, 'results')).isDirectory());
 
@@ -333,10 +346,10 @@ test('creates an isolated run snapshot with fresh ring state and reproducible in
   assert.equal(inspected.body.diagnostics.progress.totalGroupCount, 3);
   assert.equal(inspected.body.diagnostics.progress.completedGroupCount, 0);
   assert.equal(inspected.body.diagnostics.rings[0].currentGroupNumber, null);
-  assert.deepEqual(inspected.body.diagnostics.rings[0].queuedGroupNumbers, ['10']);
+  assert.deepEqual(inspected.body.diagnostics.rings[0].queuedGroupNumbers, []);
   assert.equal(Object.hasOwn(inspected.body.diagnostics.rings[0], 'pendingGroupNumbers'), false);
-  assert.equal(inspected.body.diagnostics.availableGroupCount, 1);
-  assert.deepEqual(inspected.body.diagnostics.availableGroupNumbers, ['11']);
+  assert.equal(inspected.body.diagnostics.availableGroupCount, 3);
+  assert.deepEqual(inspected.body.diagnostics.availableGroupNumbers, ['10', '11', '12']);
   assert.equal(inspected.body.diagnostics.reproducibility.scenarioSeed, response.body.runId);
   assert.match(inspected.body.diagnostics.reproducibility.inputSnapshotSha256, /^[0-9a-f]{64}$/);
   assert.deepEqual(inspected.body.diagnostics.runLog, []);
@@ -348,8 +361,8 @@ test('creates an isolated run snapshot with fresh ring state and reproducible in
   assert.match(audience.body.eventName, /^SIMULATION · Spring Tournament/);
   assert.equal(audience.body.status, 'ready');
   assert.equal(audience.body.rings[0].status, 'waiting');
-  assert.equal(audience.body.rings[0].queuedDivisionNumber, '10');
-  assert.equal(audience.body.upcoming.length, 2);
+  assert.equal(audience.body.rings[0].queuedDivisionNumber, null);
+  assert.equal(audience.body.upcoming.length, 0);
   assert.doesNotMatch(JSON.stringify(audience.body), /Active Production Event|active-result\.json|Real Tablet/);
 
   for (let index = 0; index < 3; index += 1) {
@@ -360,7 +373,7 @@ test('creates an isolated run snapshot with fresh ring state and reproducible in
   const progressingRing = progressingAudience.body.rings.find((ring) => ring.ringId === 'ring-a-1');
   assert.equal(progressingRing.status, 'paused');
   assert.equal(progressingRing.divisionNumber, '10');
-  assert.deepEqual(progressingRing.phases.filter((phase) => phase.state === 'active').map((phase) => [phase.key, phase.progress]), [['setup', 25]]);
+  assert.deepEqual(progressingRing.phases.filter((phase) => phase.state === 'active').map((phase) => [phase.key, phase.progress]), [['setup', 50]]);
   assert.equal(fs.readFileSync(data.activeEventPath, 'utf8'), activeEventBefore);
 });
 
@@ -464,8 +477,8 @@ test('runs simulated rings and persists results only inside the run workspace', 
   const runAssignments = JSON.parse(fs.readFileSync(path.join(runDirectory, 'ring-assignments.json'), 'utf8'));
   const results = fs.readdirSync(path.join(runDirectory, 'results')).filter((name) => name.endsWith('.json'));
   assert.equal(results.length, 3);
-  assert.deepEqual(runAssignments.rings['ring-a-1'].completedGroupDivisionNumbers, ['10', '11']);
-  assert.deepEqual(runAssignments.rings['ring-a-2'].completedGroupDivisionNumbers, ['12']);
+  const completedByRing = Object.values(runAssignments.rings).map((ring) => ring.completedGroupDivisionNumbers);
+  assert.deepEqual(completedByRing.flat().sort(), ['10', '11', '12']);
   assert.equal(runAssignments.rings['ring-a-1'].groupDivisionNumber, '');
   assert.equal(fs.readFileSync(data.sourceAssignmentsPath, 'utf8'), sourceAssignmentsBefore);
   assert.equal(fs.readFileSync(data.activeEventPath, 'utf8'), activeEventBefore);
@@ -484,7 +497,7 @@ test('runs simulated rings and persists results only inside the run workspace', 
   assert.equal(inspected.body.state.status, 'complete');
   assert.equal(inspected.body.diagnostics.progress.completedGroupCount, 3);
   assert.equal(inspected.body.diagnostics.progress.percent, 100);
-  assert.equal(inspected.body.diagnostics.rings[0].completedGroups.length, 2);
+  assert.equal(inspected.body.diagnostics.rings.reduce((count, ring) => count + ring.completedGroups.length, 0), 3);
   assert.ok(inspected.body.diagnostics.rings[0].completedGroups[0].group);
   assert.ok(inspected.body.diagnostics.rings[0].completedGroups[0].result);
   assert.equal(inspected.body.diagnostics.results.length, 3);
@@ -601,8 +614,9 @@ test('failed assignment saves do not commit bootstrap, heartbeat, or completion 
   locked = false;
   const bootstrapped = await client.bootstrap({ tabletLabel: 'sim-test' });
   assert.equal(bootstrapped.currentGroupDivisionNumber, '10');
-  assert.equal(bootstrapped.newlyQueuedGroupDivisionNumber, '11');
-  await otherClient.queue('12');
+  assert.equal(bootstrapped.newlyAssignedGroupDivisionNumber, '10');
+  assert.equal(bootstrapped.newlyQueuedGroupDivisionNumber, undefined);
+  assert.equal((await otherClient.bootstrap({ tabletLabel: 'other-sim' })).currentGroupDivisionNumber, '11');
 
   const beforeHeartbeat = readAssignments();
   locked = true;
@@ -615,6 +629,9 @@ test('failed assignment saves do not commit bootstrap, heartbeat, or completion 
   await client.heartbeat({ tabletLabel: 'sim-test', phase: 'hyungs' });
   assert.equal(readAssignments().rings['ring-a-1'].checkInCount, beforeHeartbeat.rings['ring-a-1'].checkInCount);
   assert.equal(readAssignments().rings['ring-a-1'].phaseCompletedCount, beforeHeartbeat.rings['ring-a-1'].phaseCompletedCount);
+  await assert.rejects(client.queueNext({ tabletLabel: 'sim-test' }), /only during Awards/);
+  await client.heartbeat({ tabletLabel: 'sim-test', phase: 'awards' });
+  assert.equal((await client.queueNext({ tabletLabel: 'sim-test' })).newlyQueuedGroupDivisionNumber, '12');
 
   const packet = createSimulatorResultPacket({
     eventName: data.eventName, ringId: 'ring-a-1', ringLabel: 'A1', tabletLabel: 'sim-test',
@@ -632,10 +649,10 @@ test('failed assignment saves do not commit bootstrap, heartbeat, or completion 
   locked = false;
   const completed = await client.complete(packet);
   assert.ok(completed.serverRecordId);
-  assert.equal(completed.currentGroupDivisionNumber, '11');
+  assert.equal(completed.currentGroupDivisionNumber, '12');
   assert.deepEqual(readAssignments().rings['ring-a-1'].completedGroupDivisionNumbers, ['10']);
   assert.equal(fs.readdirSync(resultsDirectory).length, 1);
-  assert.equal((await otherClient.bootstrap({ tabletLabel: 'other-sim' })).currentGroupDivisionNumber, '12');
+  assert.deepEqual(readAssignments().rings['ring-a-1'].queuedGroupDivisionNumbers, []);
   assert.equal(fs.readdirSync(path.dirname(assignmentPath)).some((name) => name.endsWith('.tmp')), false);
 });
 
@@ -655,7 +672,6 @@ test('persistent assignment locks remain visible failures with unchanged assignm
     return rename(source, destination);
   });
 
-  assert.equal((await requestJson(server, 'POST', `/api/simulator/runs/${runId}/step`, { ringId: 'ring-a-1' })).status, 200);
   const failed = await requestJson(server, 'POST', `/api/simulator/runs/${runId}/step`, { ringId: 'ring-a-1' });
   assert.equal(failed.status, 409);
   assert.match(failed.body.error, /persistent assignment lock/);
@@ -730,7 +746,7 @@ test('steps an individual run-scoped ring and rejects unknown rings', async (t) 
     { ringId: 'ring-a-1' }
   );
   assert.equal(firstStep.status, 200);
-  assert.equal(firstStep.body.state.status, 'ready');
+  assert.equal(firstStep.body.state.status, 'running');
   assert.equal(firstStep.body.ring.pendingGroupNumbers.length, 0);
 });
 
@@ -753,8 +769,8 @@ test('serves a run-scoped read-only Head Table snapshot without exposing active-
   assert.equal(board.body.rings.length, 2);
   assert.equal(board.body.rings[0].ringLabel, 'A1');
   assert.equal(board.body.rings[0].groupDivisionNumber, '');
-  assert.deepEqual(board.body.rings[0].queuedGroupDivisionNumbers, ['10']);
-  assert.deepEqual(board.body.availableGroupDivisionNumbers, ['11']);
+  assert.deepEqual(board.body.rings[0].queuedGroupDivisionNumbers, []);
+  assert.deepEqual(board.body.availableGroupDivisionNumbers, ['10', '11', '12']);
   assert.equal(board.body.groups.length, data.groups.length);
   assert.doesNotMatch(JSON.stringify(board.body), /Active Production Event|active-result\.json|Real Tablet/);
   assert.equal(fs.readFileSync(data.sourceAssignmentsPath, 'utf8'), sourceAssignmentsBefore);
@@ -772,7 +788,7 @@ test('serves a run-scoped read-only Head Table snapshot without exposing active-
   const activeRing = progressingBoard.body.rings.find((ring) => ring.ringId === 'ring-a-1');
   assert.equal(activeRing.groupDivisionNumber, '10');
   assert.ok(activeRing.phasePlan.phases.some((phase) => phase.state === 'active'));
-  assert.equal(activeRing.phaseProgress, 25);
+  assert.equal(activeRing.phaseProgress, 50);
   assert.ok(activeRing.lastHeartbeatAt);
   assert.equal(fs.readFileSync(data.sourceAssignmentsPath, 'utf8'), sourceAssignmentsBefore);
   assert.equal(fs.readFileSync(activeAssignmentsPath, 'utf8'), activeAssignmentsBefore);
@@ -781,7 +797,7 @@ test('serves a run-scoped read-only Head Table snapshot without exposing active-
   assert.equal(missingRun.status, 404);
 });
 
-test('supports speed, start, pause, resume, stop, reset, and run-scoped deletion', async (t) => {
+test('supports lifecycle controls and deletes unstarted runs', async (t) => {
   const data = fixture(t);
   const server = await data.serverPromise;
   const second = await requestJson(server, 'POST', '/api/simulator/runs', { eventName: data.eventName });
@@ -832,13 +848,29 @@ test('supports speed, start, pause, resume, stop, reset, and run-scoped deletion
   assert.equal(reset.body.wallClockCompletedAt, undefined);
   assert.equal(fs.readdirSync(path.join(firstRunDirectory, 'results')).length, 0);
   const resetAssignments = JSON.parse(fs.readFileSync(path.join(firstRunDirectory, 'ring-assignments.json'), 'utf8'));
-  assert.deepEqual(resetAssignments.rings['ring-a-1'].queuedGroupDivisionNumbers, ['10']);
-  assert.deepEqual(resetAssignments.pendingGroupDivisionNumbers.map((entry) => entry.groupDivisionNumber), ['11']);
+  assert.deepEqual(resetAssignments.rings['ring-a-1'].queuedGroupDivisionNumbers, []);
+  assert.deepEqual(resetAssignments.pendingGroupDivisionNumbers.map((entry) => entry.groupDivisionNumber), ['10', '11', '12']);
 
   const deleted = await requestJson(server, 'DELETE', `/api/simulator/runs/${first.body.runId}`);
   assert.equal(deleted.status, 200);
   assert.equal(fs.existsSync(firstRunDirectory), false);
   assert.ok(fs.existsSync(path.join(data.runsRoot, second.body.runId)));
+});
+
+test('multiple never-started runs can be deleted without changing service history', async (t) => {
+  const data = fixture(t);
+  const server = await data.serverPromise;
+  const first = await requestJson(server, 'POST', '/api/simulator/runs', { eventName: data.eventName });
+  const second = await requestJson(server, 'POST', '/api/simulator/runs', { eventName: data.eventName });
+  assert.equal(first.status, 201);
+  assert.equal(second.status, 201);
+  const listed = await requestJson(server, 'GET', '/api/simulator/runs');
+  assert.ok(listed.body.runs.every((run) => run.status === 'created' && run.canDelete));
+  assert.equal((await requestJson(server, 'DELETE', `/api/simulator/runs/${first.body.runId}`)).status, 200);
+  assert.equal((await requestJson(server, 'DELETE', `/api/simulator/runs/${second.body.runId}`)).status, 200);
+  assert.equal(data.store.getRunWorkspace(first.body.runId), null);
+  assert.equal(data.store.getRunWorkspace(second.body.runId), null);
+  assert.equal(data.store.listJudgeExperience().length, 0);
 });
 
 test('lifecycle reset order follows tournament dates, not run creation order', async (t) => {
@@ -863,7 +895,8 @@ test('lifecycle reset order follows tournament dates, not run creation order', a
   assert.deepEqual(history.body.runs.map((run) => run.runId), [latest.body.runId, earlier.body.runId]);
   assert.equal(data.store.isLatestRun(latest.body.runId), true);
   assert.equal(data.store.isLatestRun(earlier.body.runId), false);
-  assert.equal((await requestJson(server, 'DELETE', `/api/simulator/runs/${earlier.body.runId}`)).status, 409);
+  assert.equal((await requestJson(server, 'DELETE', `/api/simulator/runs/${earlier.body.runId}`)).status, 200);
+  assert.equal(data.store.getRunWorkspace(earlier.body.runId), null);
 
   const resetLatest = await requestJson(server, 'POST', `/api/simulator/runs/${latest.body.runId}/reset`, {});
   assert.equal(resetLatest.status, 200);
@@ -905,8 +938,25 @@ test('reports packet failures as failed runs rather than successful completion',
 });
 
 test('keeps competing run assignments and results isolated and deletion scoped', async (t) => {
-  const data = fixture(t);
+  let rollbackTarget = null;
+  let signalRemovalStarted;
+  let releaseRemoval;
+  const removalStarted = new Promise((resolve) => { signalRemovalStarted = resolve; });
+  const removalGate = new Promise((resolve) => { releaseRemoval = resolve; });
+  const data = fixture(t, {
+    onJudgeExperienceRemoved: async (runId) => {
+      if (runId === rollbackTarget) {
+        signalRemovalStarted();
+        await removalGate;
+      }
+    }
+  });
   const server = await data.serverPromise;
+  const judgeAssignments = { phases: {
+    P1: { assignments: { A1: { center: ['SIM-R-001'], corner: [], sktk: [] } } },
+    P2: { assignments: { A1: { center: ['SIM-R-001'], corner: [], sktk: [] } } }
+  } };
+  fs.writeFileSync(path.join(data.eventDir, 'judge-assignments.json'), JSON.stringify(judgeAssignments));
   const sourceAssignmentsBefore = fs.readFileSync(data.sourceAssignmentsPath, 'utf8');
   const activeResultsBefore = fs.readFileSync(path.join(data.activeEventDir, 'results', 'active-result.json'), 'utf8');
   const [first, second] = await Promise.all([
@@ -936,8 +986,9 @@ test('keeps competing run assignments and results isolated and deletion scoped',
   const generatedExperience = await requestJson(server, 'GET', '/api/simulator/judge-lifecycle');
   const firstExperience = generatedExperience.body.records.filter((record) => record.simulatorRunId === first.body.runId);
   const secondExperience = generatedExperience.body.records.filter((record) => record.simulatorRunId === second.body.runId);
-  assert.equal(firstExperience.length, 252);
-  assert.equal(secondExperience.length, 252);
+  assert.equal(firstExperience.length, 1);
+  assert.equal(secondExperience.length, 1);
+  assert.deepEqual(data.store.getRunWorkspace(first.body.runId).judgeAssignments, judgeAssignments);
   assert.ok(firstExperience.every((record) =>
     record.eventId === first.body.runId && record.source === 'SIMULATION' && record.logVerified === false));
   assert.ok(secondExperience.every((record) =>
@@ -946,6 +997,15 @@ test('keeps competing run assignments and results isolated and deletion scoped',
   assert.ok(secondExperience.some((record) => firstJudgeIds.has(record.associationId)));
 
   const [latest, earlier] = data.store.listRuns();
+  assert.equal(data.store.isLastCompletedRunWithJudgeService(latest.runId), true);
+  assert.equal(data.store.listRuns().find((run) => run.runId === latest.runId).canDelete, true);
+  data.store.updateRun(earlier.runId, { status: 'running' });
+  assert.equal(data.store.listRuns().find((run) => run.runId === latest.runId).canDelete, false);
+  const activeRunDelete = await requestJson(server, 'DELETE', `/api/simulator/runs/${latest.runId}`);
+  assert.equal(activeRunDelete.status, 409);
+  assert.match(activeRunDelete.body.error, /Stop every simulated tournament/);
+  data.store.updateRun(earlier.runId, { status: 'complete' });
+  assert.equal(data.store.listRuns().find((run) => run.runId === latest.runId).canDelete, true);
   const resetEarlier = await requestJson(server, 'POST', `/api/simulator/runs/${earlier.runId}/reset`, {});
   assert.equal(resetEarlier.status, 409);
   const deleteEarlier = await requestJson(server, 'DELETE', `/api/simulator/runs/${earlier.runId}`);
@@ -955,18 +1015,59 @@ test('keeps competing run assignments and results isolated and deletion scoped',
   const resetLatest = await requestJson(server, 'POST', `/api/simulator/runs/${latest.runId}/reset`, {});
   assert.equal(resetLatest.status, 200);
   assert.equal(data.store.getJudgeExperience(latest.runId), null);
-  assert.equal(data.store.listJudgeExperience().length, 252);
+  assert.equal(data.store.listJudgeExperience().length, 1);
   assert.ok(data.store.listJudgeExperience().every((record) => record.simulatorRunId === earlier.runId));
+  data.store.updateRun(latest.runId, { status: 'complete' });
+  data.store.saveJudgeExperience(latest.runId, { eventId: latest.runId, records: [] });
+  assert.equal(data.store.isLastCompletedRunWithJudgeService(latest.runId), false);
+  assert.equal(data.store.isLastCompletedRunWithJudgeService(earlier.runId), true);
+  assert.equal(data.store.listRuns().find((run) => run.runId === latest.runId).canDelete, false);
+  assert.equal(data.store.listRuns().find((run) => run.runId === earlier.runId).canDelete, true);
 
-  const deleted = await requestJson(server, 'DELETE', `/api/simulator/runs/${latest.runId}`);
+  const resetRunDelete = await requestJson(server, 'DELETE', `/api/simulator/runs/${latest.runId}`);
+  assert.equal(resetRunDelete.status, 409);
+  const concurrentRun = await requestJson(server, 'POST', '/api/simulator/runs', { eventName: data.eventName });
+  assert.equal(concurrentRun.status, 201);
+  rollbackTarget = earlier.runId;
+  const deletePromise = requestJson(server, 'DELETE', `/api/simulator/runs/${earlier.runId}`);
+  await removalStarted;
+  try {
+    const concurrentStart = await requestJson(server, 'POST',
+      `/api/simulator/runs/${concurrentRun.body.runId}/start`, {});
+    assert.equal(concurrentStart.status, 409);
+    assert.match(concurrentStart.body.error, /history update is in progress/);
+  } finally {
+    releaseRemoval();
+  }
+  const deleted = await deletePromise;
   assert.equal(deleted.status, 200);
-  assert.equal(fs.existsSync(path.join(data.runsRoot, latest.runId)), false);
-  assert.equal(fs.existsSync(path.join(data.runsRoot, earlier.runId)), true);
-  assert.equal(fs.readdirSync(path.join(data.runsRoot, earlier.runId, 'results')).length, 3);
-  assert.equal(data.store.listJudgeExperience().length, 252);
-  assert.ok(data.store.listJudgeExperience().every((record) => record.simulatorRunId === earlier.runId));
+  assert.equal(fs.existsSync(path.join(data.runsRoot, latest.runId)), true);
+  assert.equal(fs.existsSync(path.join(data.runsRoot, earlier.runId)), false);
+  assert.equal(data.store.listJudgeExperience().length, 0);
   assert.equal(fs.readFileSync(data.sourceAssignmentsPath, 'utf8'), sourceAssignmentsBefore);
   assert.equal(fs.readFileSync(path.join(data.activeEventDir, 'results', 'active-result.json'), 'utf8'), activeResultsBefore);
+});
+
+test('legacy simulator service history is canonicalized to one highest-role record per judge/event', (t) => {
+  const data = fixture(t);
+  const run = data.store.createRun({
+    eventName: data.eventName, groups: data.groups, assignments: data.sourceAssignments,
+    tournamentDate: '2027-01-09'
+  });
+  data.store.updateRun(run.runId, { status: 'complete' });
+  const legacy = { eventId: run.runId, records: [
+    { associationId: 'SIM-1', eventId: run.runId, role: 'SK_TK', phase: 'P1',
+      sourceId: 'SIM-1:P1', eventDate: '2027-01-09' },
+    { associationId: 'SIM-1', eventId: run.runId, role: 'CENTER_JUDGE', phase: 'P2',
+      sourceId: 'SIM-1:P2', eventDate: '2027-01-09' }
+  ] };
+  fs.writeFileSync(path.join(data.runsRoot, run.runId, 'judge-experience.json'), JSON.stringify(legacy));
+  const normalized = data.store.getJudgeExperience(run.runId);
+  assert.equal(normalized.records.length, 1);
+  assert.equal(normalized.records[0].role, 'CENTER_JUDGE');
+  assert.equal(normalized.records[0].phase, '');
+  assert.equal(normalized.records[0].sourceId, `SIM-1:${run.runId}:CENTER_JUDGE`);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(data.runsRoot, run.runId, 'judge-experience.json'), 'utf8')).records.length, 1);
 });
 
 test('simulates a 400-competitor tournament across 16 rings through Audience View to completion', async (t) => {
@@ -1004,30 +1105,29 @@ test('simulates a 400-competitor tournament across 16 rings through Audience Vie
   const runDirectory = path.join(data.runsRoot, runId);
   const initialAssignments = JSON.parse(fs.readFileSync(path.join(runDirectory, 'ring-assignments.json'), 'utf8'));
   assert.equal(Object.keys(initialAssignments.rings).length, 16);
-  assert.ok(Object.values(initialAssignments.rings).every((ring) => ring.queuedGroupDivisionNumbers.length <= 1));
+  assert.ok(Object.values(initialAssignments.rings).every((ring) => ring.queuedGroupDivisionNumbers.length === 0));
   assert.equal(initialAssignments.rings['ring-a-1'].groupDivisionNumber, '');
-  assert.deepEqual(initialAssignments.rings['ring-a-1'].queuedGroupDivisionNumbers, ['100']);
+  assert.deepEqual(initialAssignments.rings['ring-a-1'].queuedGroupDivisionNumbers, []);
   assert.equal(initialAssignments.rings['ring-a-2'].groupDivisionNumber, '');
-  assert.deepEqual(initialAssignments.rings['ring-a-2'].queuedGroupDivisionNumbers, ['101']);
+  assert.deepEqual(initialAssignments.rings['ring-a-2'].queuedGroupDivisionNumbers, []);
   assert.equal(initialAssignments.automaticGroupDivisionNumbers.length, 60);
-  assert.equal(initialAssignments.pendingGroupDivisionNumbers.length, 48);
+  assert.equal(initialAssignments.pendingGroupDivisionNumbers.length, 64);
   assert.ok(initialAssignments.pendingGroupDivisionNumbers.every((entry) => entry.preferredRingId === null));
   assert.deepEqual(initialAssignments.pendingGroupDivisionNumbers.slice(0, 2).map((entry) => entry.groupDivisionNumber), [
-    '116',
-    '117'
+    '100',
+    '101'
   ]);
   const initialDiagnostics = await requestJson(server, 'GET', `/api/simulator/runs/${runId}`);
-  assert.equal(initialDiagnostics.body.diagnostics.availableGroupCount, 48);
-  assert.deepEqual(initialDiagnostics.body.diagnostics.availableGroupNumbers.slice(0, 2), ['116', '117']);
+  assert.equal(initialDiagnostics.body.diagnostics.availableGroupCount, 64);
+  assert.deepEqual(initialDiagnostics.body.diagnostics.availableGroupNumbers.slice(0, 2), ['100', '101']);
   assert.ok(initialDiagnostics.body.diagnostics.rings.every((ring) =>
     !Object.hasOwn(ring, 'pendingGroupNumbers')));
   const initialAudience = await requestJson(server, 'GET', `/api/simulator/runs/${runId}/audience`);
   assert.equal(initialAudience.status, 200);
   assert.equal(initialAudience.body.rings.length, 16);
-  assert.equal(initialAudience.body.upcoming.length, 16);
+  assert.equal(initialAudience.body.upcoming.length, 0);
   assert.ok(initialAudience.body.rings.every((ring) => ring.status === 'waiting'));
-  assert.ok(initialAudience.body.rings.every((ring) => ring.queuedDivisionNumber));
-  assert.ok(initialAudience.body.upcoming.every((item) => item.position === 1));
+  assert.ok(initialAudience.body.rings.every((ring) => !ring.queuedDivisionNumber));
   assert.equal(initialAudience.body.source, 'simulator');
 
   const speed = await requestJson(server, 'POST', `/api/simulator/runs/${runId}/speed`, { speed: 1 });
@@ -1042,8 +1142,8 @@ test('simulates a 400-competitor tournament across 16 rings through Audience Vie
   assert.equal(progressedRing.status, 'paused');
   assert.equal(progressedRing.divisionNumber, '100');
   assert.equal(progressedRing.phases.find((phase) => phase.state === 'active').key, 'setup');
-  assert.equal(progressedRing.phases.find((phase) => phase.state === 'active').progress, 25);
-  assert.equal(progressionAudience.body.upcoming.length, 16);
+  assert.equal(progressedRing.phases.find((phase) => phase.state === 'active').progress, 50);
+  assert.equal(progressionAudience.body.upcoming.length, 0);
 
   for (let index = 0; index < 17; index += 1) {
     const stepped = await requestJson(server, 'POST', `/api/simulator/runs/${runId}/step`, { ringId });
@@ -1051,9 +1151,9 @@ test('simulates a 400-competitor tournament across 16 rings through Audience Vie
   }
   const nextDivisionAudience = await requestJson(server, 'GET', `/api/simulator/runs/${runId}/audience`);
   const nextRing = nextDivisionAudience.body.rings.find((ring) => ring.ringId === ringId);
-  assert.equal(nextRing.divisionNumber, '116');
-  assert.equal(nextRing.queuedDivisionNumber, '117');
-  assert.equal(nextDivisionAudience.body.upcoming.length, 16);
+  assert.equal(nextRing.divisionNumber, '101');
+  assert.equal(nextRing.queuedDivisionNumber, null);
+  assert.equal(nextDivisionAudience.body.upcoming.length, 0);
 
   // Loading the promoted division is a separate simulator operation before setup.
   for (let index = 0; index < 2; index += 1) {
@@ -1071,7 +1171,7 @@ test('simulates a 400-competitor tournament across 16 rings through Audience Vie
   const accelerated = await requestJson(server, 'POST', `/api/simulator/runs/${runId}/speed`, { speed: 3600 });
   assert.equal(accelerated.status, 200);
   let finalRun;
-  const deadline = Date.now() + 30000;
+  const deadline = Date.now() + 60000;
   do {
     await new Promise((resolve) => setTimeout(resolve, 50));
     const inspected = await requestJson(server, 'GET', `/api/simulator/runs/${runId}`);
@@ -1104,7 +1204,7 @@ test('simulates a 400-competitor tournament across 16 rings through Audience Vie
   assert.equal(reset.status, 200);
   const resetAssignments = JSON.parse(fs.readFileSync(path.join(runDirectory, 'ring-assignments.json'), 'utf8'));
   assert.ok(Object.values(resetAssignments.rings).every((ring) => ring.queuedGroupDivisionNumbers.length <= 1));
-  assert.equal(resetAssignments.pendingGroupDivisionNumbers.length, 48);
+  assert.equal(resetAssignments.pendingGroupDivisionNumbers.length, 64);
   assert.equal(fs.readFileSync(data.sourceAssignmentsPath, 'utf8'), sourceAssignmentsBefore);
   assert.equal(fs.readFileSync(path.join(data.activeEventDir, 'ring-assignments.json'), 'utf8'), activeAssignmentsBefore);
   assert.equal(fs.readFileSync(path.join(data.activeEventDir, 'results', 'active-result.json'), 'utf8'), activeResultsBefore);

@@ -7,6 +7,7 @@ function makeHarness({ rings, groups, failQueueRing = '' }) {
   const calls = [];
   const ringStates = new Map();
   const randomValues = [];
+  const allocatedGroups = new Set(rings.flatMap((ring) => ring.groupDivisionNumbers.map(String)));
   const simulator = createDayOfSimulator({
     runId: 'sim-test-1',
     eventName: 'spring-event',
@@ -33,7 +34,18 @@ function makeHarness({ rings, groups, failQueueRing = '' }) {
           calls.push(['bootstrap', ringId, tabletLabel]);
           state.groupIndex = 0;
           state.currentGroupNumber = rings.find((ring) => ring.ringId === ringId).groupDivisionNumbers[0] || '';
+          if (state.currentGroupNumber) allocatedGroups.add(String(state.currentGroupNumber));
           return response(state);
+        },
+        async queueNext() {
+          calls.push(['queueNext', ringId, state.currentGroupNumber]);
+          if (ringId === failQueueRing) throw new Error(`queue failed for ${ringId}`);
+          const next = Object.keys(groups).map(String).sort((a, b) => Number(a) - Number(b))
+            .find((number) => !allocatedGroups.has(number));
+          if (!next) return {};
+          allocatedGroups.add(next);
+          state.queuedGroupNumber = next;
+          return { newlyQueuedGroupDivisionNumber: next };
         },
         async heartbeat(body) {
           calls.push(['heartbeat', ringId, body]);
@@ -44,8 +56,8 @@ function makeHarness({ rings, groups, failQueueRing = '' }) {
           calls.push(['complete', ringId, packet]);
           state.completed.push(packet.groupDivisionNumber);
           state.groupIndex += 1;
-          state.currentGroupNumber =
-            rings.find((ring) => ring.ringId === ringId).groupDivisionNumbers[state.groupIndex] || '';
+          state.currentGroupNumber = state.queuedGroupNumber || '';
+          state.queuedGroupNumber = '';
           return response(state);
         }
       };
@@ -75,7 +87,7 @@ function response(state) {
 
 test('simulates prebuilt ring assignments through phase heartbeats and division completion', async () => {
   const rings = [
-    { ringId: 'ring-a-1', ringLabel: 'A1', groupDivisionNumbers: [1, 2] },
+    { ringId: 'ring-a-1', ringLabel: 'A1', groupDivisionNumbers: [1] },
     { ringId: 'ring-b-1', ringLabel: 'B1', groupDivisionNumbers: [3] }
   ];
   const groups = {
@@ -87,24 +99,29 @@ test('simulates prebuilt ring assignments through phase heartbeats and division 
 
   const state = await simulator.runToCompletion();
 
-  assert.deepEqual(state.rings.map((ring) => ring.completedGroupNumbers), [['1', '2'], ['3']]);
+  assert.deepEqual(state.rings.map((ring) => ring.completedGroupNumbers), [['1'], ['3', '2']]);
   assert.ok(state.rings.every((ring) => ring.state === 'complete'));
-  assert.equal(calls.filter(([name]) => name === 'queue').length, 3);
+  assert.equal(calls.filter(([name]) => name === 'queue').length, 0);
+  assert.equal(calls.filter(([name]) => name === 'queueNext').length, 3);
   assert.equal(calls.filter(([name]) => name === 'bootstrap').length, 2);
   assert.equal(calls.filter(([name]) => name === 'complete').length, 3);
   assert.equal(calls.filter(([name, , body]) => name === 'heartbeat' && body.phase === 'weapons').length, 4);
   assert.equal(calls.filter(([name, , body]) => name === 'heartbeat' && body.phase === 'setup').length, 12);
-  assert.deepEqual(ringStates.get('ring-a-1').completed, [1, 2]);
+  assert.deepEqual(ringStates.get('ring-a-1').completed, [1]);
+  assert.deepEqual(ringStates.get('ring-b-1').completed, [3, 2]);
   const simulatedPackets = calls.filter(([name]) => name === 'complete').map(([, , packet]) => packet);
   assert.ok(simulatedPackets.every((packet) => packet.simulation.runId === 'sim-test-1'));
   assert.ok(simulatedPackets.every((packet) => packet.simulation.seed === 'repeatable-seed'));
   assert.equal(state.status, 'complete');
+  const awardsHeartbeat = calls.findIndex(([name, , body]) => name === 'heartbeat' && body.phase === 'awards');
+  const firstQueueNext = calls.findIndex(([name]) => name === 'queueNext');
+  assert.ok(awardsHeartbeat >= 0 && firstQueueNext > awardsHeartbeat);
   assert.equal(state.startedAt, '2026-01-01T00:00:00.000Z');
   assert.equal(state.stepDurationMs, 30_000);
   assert.equal(state.operationCount, state.events.length);
   assert.deepEqual(state.rings[0].queuedGroupNumbers, []);
   assert.deepEqual(state.rings[0].pendingGroupNumbers, []);
-  assert.deepEqual(state.rings[0].completedGroupNumbers, ['1', '2']);
+  assert.deepEqual(state.rings[0].completedGroupNumbers, ['1']);
   assert.ok(state.events.every((event, index) =>
     event.sequence === index + 1 && Number.isFinite(Date.parse(event.simulatedAt))));
   assert.ok(state.events.filter((event) => event.type === 'division_completed')
@@ -123,7 +140,7 @@ test('simulates prebuilt ring assignments through phase heartbeats and division 
 
 test('exposes report upload, division loading and final idle without production phase heartbeats', async () => {
   const { simulator, calls } = makeHarness({
-    rings: [{ ringId: 'ring-a-1', ringLabel: 'A1', groupDivisionNumbers: [1, 2] }],
+    rings: [{ ringId: 'ring-a-1', ringLabel: 'A1', groupDivisionNumbers: [1] }],
     groups: {
       1: { groupDivisionNumber: 1, competitors: [{ id: 'a' }] },
       2: { groupDivisionNumber: 2, competitors: [{ id: 'b' }] }
@@ -162,9 +179,9 @@ test('advances one simulated operation at a time', async () => {
 
   assert.equal(simulator.getState().rings[0].state, 'ready');
   await simulator.step('ring-a-1');
-  assert.equal(simulator.getState().rings[0].state, 'ready');
-  assert.equal(calls[0][0], 'queue');
-  assert.deepEqual(simulator.getState().rings[0].queuedGroupNumbers, ['7']);
+  assert.equal(simulator.getState().rings[0].state, 'running');
+  assert.equal(calls[0][0], 'bootstrap');
+  assert.deepEqual(simulator.getState().rings[0].queuedGroupNumbers, []);
   assert.deepEqual(simulator.getState().rings[0].pendingGroupNumbers, []);
   await simulator.step('ring-a-1');
   assert.equal(simulator.getState().rings[0].state, 'running');
@@ -244,6 +261,7 @@ test('rejects result packets that do not match the active run assignment', async
         simulationScope: { kind: 'simulator-run', runId, eventName, ringId },
         async queue() {},
         async bootstrap() { return { currentGroupDivisionNumber: 7 }; },
+        async queueNext() {},
         async heartbeat() {},
         async complete() { throw new Error('must not submit mismatched packet'); }
       };

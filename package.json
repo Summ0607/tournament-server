@@ -2,7 +2,6 @@
   "scripts": {
     "simulator:setup": "node backend/simulatorSetupGenerator.js",
     "simulator:setup:export": "node backend/simulatorSetupCsvExport.js",
-    "judge:simulation": "node backend/judgeSimulation.js",
     "test:judge-assignments": "node --test tests/judgeAssignments.test.js tests/judgeAssignmentsUi.test.js tests/ring-judges.test.js",
     "judge:simulation-data": "node backend/judgeSimulationData.js",
     "test:judge-simulation": "node --test tests/judgeSimulation.test.js tests/simulationWorkspace.test.js tests/simulationSetupUi.test.js tests/judgeExperienceApi.test.js tests/judgeManagementDatabase.test.js tests/judgeManagementRoutes.test.js tests/judgeManagementUi.test.js",

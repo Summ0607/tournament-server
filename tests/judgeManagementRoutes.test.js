@@ -6,6 +6,123 @@ const path = require('node:path');
 const express = require('express');
 const { initializeJudgeDatabase } = require('../db/judgeManagement');
 const { createJudgeManagementRouter, evaluateEligibility } = require('../backend/judgeManagementRoutes');
+const { apiRoles } = require('../backend/browserPermissions');
+
+test('Judge Management selects the requested shared database without mixing records', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'judge-environments-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const liveFile = path.join(dir, 'live.db');
+  const simulationFile = path.join(dir, 'simulation.db');
+  await initializeJudgeDatabase(liveFile);
+  await initializeJudgeDatabase(simulationFile);
+  const app = express(); app.use(express.json());
+  app.use('/api', createJudgeManagementRouter({
+    file: liveFile,
+    fileForRequest: (req) => req.get('x-judge-environment') === 'simulation' ? simulationFile : liveFile,
+    allowSimulationForRequest: (req) => req.get('x-judge-environment') === 'simulation',
+    allowManualJudgeEntryForRequest: (req) => req.get('x-judge-environment') === 'simulation',
+    databaseLabelForRequest: (req) => req.get('x-judge-environment') === 'simulation' ? 'Simulation' : 'Live'
+  }));
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}/api`;
+  const request = async (endpoint, environment = 'live', method = 'GET', body) => {
+    const response = await fetch(base + endpoint, {
+      method,
+      headers: { 'X-Judge-Environment': environment, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {})
+    });
+    return { status: response.status, data: await response.json() };
+  };
+  const live = await request('/judge-management');
+  const simulation = await request('/judge-management', 'simulation');
+  assert.deepEqual((await request('/judge-management/status')).data, { exists: true, count: 0 });
+  assert.deepEqual((await request('/judge-management/status', 'simulation')).data, { exists: true, count: 0 });
+  assert.equal(live.data.databaseLabel, 'Live');
+  assert.equal(live.data.manualJudgeEntryAllowed, false);
+  assert.equal(simulation.data.databaseLabel, 'Simulation');
+  assert.equal(simulation.data.manualJudgeEntryAllowed, true);
+  const liveCreate = await request('/judge-management', 'live', 'POST', {
+    revision: live.data.revision,
+    judge: {
+      associationId: 'LIVE-MANUAL', firstName: 'Manual', lastName: 'Judge',
+      school: 'School', rank: 'D1', certification: 'SK_TK',
+      expiration: '2030-01-01', status: 'Active', notes: ''
+    }
+  });
+  assert.equal(liveCreate.status, 403);
+  assert.match(liveCreate.data.error, /CSV import/);
+  const created = await request('/judge-management', 'simulation', 'POST', {
+    revision: simulation.data.revision,
+    judge: {
+      associationId: 'SIM-ONLY', firstName: 'Simulation', lastName: 'Judge',
+      school: 'Fabricated', rank: 'D1', certification: 'SK_TK',
+      expiration: '2030-01-01', status: 'Active', notes: ''
+    }
+  });
+  assert.equal(created.status, 200);
+  assert.equal(created.data.simulationMode, true);
+  assert.deepEqual((await request('/judge-management/status', 'simulation')).data, { exists: true, count: 1 });
+  assert.deepEqual((await request('/judge-management/status')).data, { exists: true, count: 0 });
+  assert.deepEqual((await request('/judge-management')).data.judges, []);
+  assert.equal((await request('/judge-management', 'simulation')).data.judges[0].associationId, 'SIM-ONLY');
+
+  const simulationState = (await request('/judge-management', 'simulation')).data;
+  const eventRecords = ['sim-run-a', 'sim-run-b'].map((eventId) => ({
+    eventId, eventName: eventId === 'sim-run-a' ? 'Simulation Run A' : 'Simulation Run B',
+    eventDate: simulationState.asOf, location: 'Fabricated venue', role: 'SK_TK',
+    eventScope: 'REGIONAL', phase: 'P1', source: 'SIMULATION', sourceId: `legacy:${eventId}`
+  }));
+  const submitted = await request('/judge-management/experience', 'simulation', 'POST', {
+    revision: simulationState.revision, associationId: 'SIM-ONLY', records: eventRecords
+  });
+  assert.equal(submitted.status, 200);
+  const normalized = submitted.data.experience.filter((record) => record.source === 'SIMULATION');
+  const simulationJudge = submitted.data.judges.find((judge) => judge.associationId === 'SIM-ONLY');
+  assert.equal(normalized.length, 2);
+  assert.ok(normalized.every((record) => record.phase === ''));
+  assert.ok(normalized.every((record) => record.sourceId === `${simulationJudge.associationId}:${record.eventId}:SK_TK`));
+  const retry = await request('/judge-management/experience', 'simulation', 'POST', {
+    revision: submitted.data.revision,
+    associationId: 'SIM-ONLY',
+    records: [{ ...eventRecords[0], phase: 'P2' }]
+  });
+  assert.equal(retry.status, 200);
+  assert.equal(retry.data.duplicates, 1, 'a second phase does not create another simulated event credit');
+
+  const liveApproval = await request('/judge-management/experience/verify-simulation', 'live', 'POST', {
+    revision: live.data.revision, confirmedApproval: true, eventId: 'sim-run-a'
+  });
+  assert.equal(liveApproval.status, 403, 'bulk simulation approval cannot touch the Live Judge DB');
+  const approved = await request('/judge-management/experience/verify-simulation', 'simulation', 'POST', {
+    revision: retry.data.revision, confirmedApproval: true, eventId: 'sim-run-a'
+  });
+  assert.equal(approved.status, 200);
+  assert.equal(approved.data.approved, 1);
+  assert.equal(approved.data.experience.find((record) => record.eventId === 'sim-run-a').logVerified, 1);
+  assert.equal(approved.data.experience.find((record) => record.eventId === 'sim-run-b').logVerified, 0);
+  assert.deepEqual(apiRoles('POST', '/api/judge-management/experience/verify-simulation'), ['administrator']);
+  assert.ok(apiRoles('GET', '/api/judge-management/status').includes('event-coordinator'));
+});
+
+test('Judge DB status reports absence separately from verification failures', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'judge-status-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'judges.db');
+  const app = express(); app.use('/api', createJudgeManagementRouter({ file }));
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/judge-management/status`);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { exists: false });
+
+  fs.writeFileSync(file, 'not a Judge Management database');
+  const invalidDatabaseResponse = await fetch(`http://127.0.0.1:${server.address().port}/api/judge-management/status`);
+  assert.equal(invalidDatabaseResponse.status, 500);
+  assert.match((await invalidDatabaseResponse.json()).error, /Unable to verify Judge Management database status/);
+});
 
 test('judge records, ID-based imports, CSV aliases and revision conflicts are safe', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'judge-routes-'));
@@ -70,6 +187,14 @@ test('judge records, ID-based imports, CSV aliases and revision conflicts are sa
   assert.equal(aliasJudge.school, 'Alias School');
   assert.equal(aliasJudge.certification, 'CORNER');
   assert.equal(aliasJudge.expiration, '2030-12-31');
+  const liveRows = Array.from({ length: 251 }, (_, index) =>
+    `LIVE-${index + 1},Live${index + 1},Judge`).join('\n');
+  result = await request('/judge-management-import', 'POST', {
+    revision: result.data.revision,
+    csv: `associationId,firstName,lastName\n${liveRows}`
+  });
+  assert.equal(result.status, 200, JSON.stringify(result.data));
+  assert.equal(result.data.added, 251);
 });
 
 test('DOB remains private; eligibility, tests, experience and coordinator awards follow the certification rules', async (t) => {

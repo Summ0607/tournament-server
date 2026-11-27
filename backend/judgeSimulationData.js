@@ -61,6 +61,39 @@ function experienceRole(judge) {
   }
 }
 
+function canonicalExperienceRole(role) {
+  const normalized = String(role || '').trim().toUpperCase();
+  return ['SCOREKEEPER', 'TIMEKEEPER'].includes(normalized) ? 'SK_TK' : normalized;
+}
+
+function experienceRoleRank(role) {
+  return ({ JUDGE: 0, SK_TK: 1, SCOREKEEPER: 1, TIMEKEEPER: 1, CORNER_JUDGE: 2, CENTER_JUDGE: 3 })[
+    canonicalExperienceRole(role)
+  ] ?? -1;
+}
+
+function canEarnExperienceRole(judge, role) {
+  const earnedRank = experienceRoleRank(role);
+  const maximumRank = experienceRoleRank(experienceRole(judge));
+  return earnedRank > 0 && maximumRank > 0 && earnedRank <= maximumRank;
+}
+
+function canonicalizeSimulationExperienceRecords(records, associationId) {
+  const highestByEvent = new Map();
+  for (const record of records) {
+    const role = canonicalExperienceRole(record.role);
+    const current = highestByEvent.get(record.eventId);
+    if (!current || experienceRoleRank(role) > experienceRoleRank(current.role)) {
+      highestByEvent.set(record.eventId, { ...record, role });
+    }
+  }
+  return [...highestByEvent.values()].map((record) => ({
+    ...record,
+    phase: '',
+    sourceId: `${associationId}:${record.eventId}:${record.role}`
+  }));
+}
+
 function localSimulationUrl(base) {
   const url = new URL(base);
   if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.username || url.password || url.pathname !== '/') {
@@ -146,8 +179,8 @@ async function setupExperience(base, { percentage = DEFAULT_EXPERIENCE_PERCENTAG
     }
     const role = experienceRole(profile.judge);
     const records = [{ eventId, eventName, eventDate,
-      location: 'Fabricated regional venue', role, eventScope: 'REGIONAL', phase: 'P1',
-      source: 'SIMULATION', sourceId: `${associationId}:${eventId}:${role}:P1` }];
+      location: 'Fabricated regional venue', role, eventScope: 'REGIONAL', phase: '',
+      source: 'SIMULATION', sourceId: `${associationId}:${eventId}:${role}` }];
     const result = await request('/api/judge-management/experience', { method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ associationId, revision: profile.revision, records }) });
@@ -168,6 +201,7 @@ function validateExperiencePayload(payload, simulation, judges) {
 
   const judgesById = new Map(judges.map((judge) => [judge.associationId.trim().toUpperCase(), judge]));
   const associations = new Set(), sourceIds = new Set();
+  const normalizedPayload = [];
   let eventIdentity = '';
   for (const [index, request] of payload.entries()) {
     const associationId = typeof request?.associationId === 'string' ? request.associationId.trim() : '';
@@ -179,12 +213,12 @@ function validateExperiencePayload(payload, simulation, judges) {
     if (!Array.isArray(request.records) || !request.records.length || request.records.length > 200) {
       throw new Error(`Payload entry ${index + 1} must contain 1 to 200 experience records.`);
     }
-    const expectedRole = experienceRole(judge);
-    if (!expectedRole) throw new Error(`Judge ${associationId} has no experience-compatible certification.`);
+    const maximumRole = experienceRole(judge);
+    if (!maximumRole) throw new Error(`Judge ${associationId} has no experience-compatible certification.`);
     for (const [recordIndex, record] of request.records.entries()) {
       const label = `Experience for ${associationId}, record ${recordIndex + 1}`;
       if (!record || record.source !== 'SIMULATION' || record.logVerified !== false ||
-          record.role !== expectedRole || !['REGIONAL', 'NATIONAL', 'WORLD', 'IN_HOUSE'].includes(record.eventScope) ||
+          !canEarnExperienceRole(judge, record.role) || !['REGIONAL', 'NATIONAL', 'WORLD', 'IN_HOUSE'].includes(record.eventScope) ||
           !['', 'P1', 'P2'].includes(record.phase ?? '')) {
         throw new Error(`${label} has an invalid source, verification state, role, scope, or phase.`);
       }
@@ -202,11 +236,20 @@ function validateExperiencePayload(payload, simulation, judges) {
       if (eventIdentity && eventIdentity !== nextIdentity) throw new Error('Payload contains inconsistent prior-event identities.');
       eventIdentity = nextIdentity;
     }
+    const records = canonicalizeSimulationExperienceRecords(request.records, associationId);
+    if (records.some((record) => record.sourceId.length > 200)) {
+      throw new Error(`Experience for ${associationId} has a canonical sourceId longer than 200 characters.`);
+    }
+    normalizedPayload.push({ ...request, associationId, records });
   }
-  return { requestCount: payload.length, eventIdentity: JSON.parse(eventIdentity) };
+  return {
+    requestCount: normalizedPayload.length,
+    eventIdentity: JSON.parse(eventIdentity),
+    payload: normalizedPayload
+  };
 }
 
-async function applyExperiencePayload(base, payload) {
+async function applyExperiencePayload(base, payload, { verifyImportedExperience = false } = {}) {
   const request = simulationRequester(localSimulationUrl(base));
   const simulation = await request('/api/simulation');
   if (simulation.format !== 'judge-lifecycle-simulation-v1') throw new Error('Not an isolated judge simulation.');
@@ -214,13 +257,13 @@ async function applyExperiencePayload(base, payload) {
   const roster = await request('/api/judge-management');
   if (roster.simulationMode !== true) throw new Error('Judge Management simulation mode is not enabled.');
   const validated = validateExperiencePayload(payload, simulation, roster.judges);
-  let added = 0, duplicates = 0, completed = 0;
+  let added = 0, duplicates = 0, completed = 0, verified = 0;
   const receipts = [];
-  for (const entry of payload) {
+  for (const entry of validated.payload) {
     try {
       const profile = await request(`/api/judge-management/profile?associationId=${encodeURIComponent(entry.associationId)}`);
       if (profile.judge.associationId.toUpperCase() !== entry.associationId.toUpperCase() ||
-          entry.records.some((record) => experienceRole(profile.judge) !== record.role) ||
+          entry.records.some((record) => !canEarnExperienceRole(profile.judge, record.role)) ||
           !Number.isSafeInteger(profile.revision)) {
         throw new Error('Judge profile or revision changed. Reload and retry.');
       }
@@ -231,6 +274,35 @@ async function applyExperiencePayload(base, payload) {
       });
       if (!Number.isSafeInteger(result.added) || !Number.isSafeInteger(result.duplicates)) {
         throw new Error('Experience API returned an invalid receipt.');
+      }
+      if (verifyImportedExperience) {
+        const sourceIds = new Set(entry.records.map((record) => record.sourceId));
+        const importedRecords = result.experience.filter((record) =>
+          record.source === 'SIMULATION' && sourceIds.has(record.sourceId));
+        if (importedRecords.length !== sourceIds.size) {
+          throw new Error('Unable to verify every seeded experience record after import.');
+        }
+        const pendingIds = importedRecords.filter((record) => !record.logVerified).map((record) => record.id);
+        let verification = result;
+        if (pendingIds.length) {
+          verification = await request('/api/judge-management/experience-verify', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              associationId: entry.associationId,
+              ids: pendingIds,
+              verified: true,
+              revision: result.revision
+            })
+          });
+        }
+        const verifiedSourceIds = new Set(verification.experience
+          .filter((record) => record.source === 'SIMULATION' && record.logVerified && sourceIds.has(record.sourceId))
+          .map((record) => record.sourceId));
+        if (verifiedSourceIds.size !== sourceIds.size) {
+          throw new Error('Seeded experience verification did not persist for every imported record.');
+        }
+        verified += verifiedSourceIds.size;
       }
       added += result.added;
       duplicates += result.duplicates;
@@ -246,6 +318,7 @@ async function applyExperiencePayload(base, payload) {
     eventDate: validated.eventIdentity[2],
     added,
     duplicates,
+    verified,
     receipts
   };
 }
@@ -286,5 +359,6 @@ async function main(args) {
   }
 }
 if (require.main === module) main(process.argv.slice(2)).catch((error) => { console.error(error.message); process.exitCode = 1; });
-module.exports = { regionalDataset, experienceRole, selectExperienceJudges, setupExperience,
+module.exports = { regionalDataset, experienceRole, experienceRoleRank, canEarnExperienceRole,
+  canonicalizeSimulationExperienceRecords, selectExperienceJudges, setupExperience,
   validateExperiencePayload, applyExperiencePayload, applyExperienceFile, main };

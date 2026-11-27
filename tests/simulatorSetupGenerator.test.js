@@ -15,13 +15,13 @@ const heightRange = (age, gender) => age < 5 ? [39, 45] : age < 7 ? [42, 49] : a
 const priorRole = (certification) => certification === 'SK_TK' ? 'SK_TK'
   : certification === 'CORNER' ? 'CORNER_JUDGE' : 'CENTER_JUDGE';
 
-test('builds a reproducible 20-ring setup with the fixed judge pool and experience baseline', () => {
+test('builds a reproducible 16-ring setup with the default judge pool and experience baseline', () => {
   const setup = generateSimulationSetup({ eventDate, seed });
   const { profile, competitors, volunteers, judges, priorExperience } = setup;
   assert.deepEqual(profile, {
     competitorCount: 600,
     ringRows: 4,
-    ringColumns: 5,
+    ringColumns: 4,
     blackBeltPercent: 35,
     blackBeltAge15PlusPercent: 60,
     gupAge16PlusPercent: 40,
@@ -35,14 +35,15 @@ test('builds a reproducible 20-ring setup with the fixed judge pool and experien
     priorExperiencePercent: 30,
     eventDate,
     seed,
-    ringCount: 20,
+    ringCount: 16,
     blackBeltCount: 210,
     gupCount: 390,
-    judgeRequirementCount: 140,
-    judgeTargetCount: 168,
-    judgingVolunteerCount: 122,
-    otherVolunteerCount: 33,
-    volunteerCount: 155,
+    judgeRequirementCount: 112,
+    judgeTargetCount: 135,
+    judgeCoverageShortfall: 0,
+    judgingVolunteerCount: 89,
+    otherVolunteerCount: 31,
+    volunteerCount: 120,
     judgeCount: 180,
     blackBeltJudgeCount: 42,
     gupSktkJudgeCount: 4,
@@ -51,7 +52,7 @@ test('builds a reproducible 20-ring setup with the fixed judge pool and experien
     teardownVolunteerCount: 3,
     setupTeardownOverlapCount: 0,
     setupTeardownUniqueCount: 9,
-    securityVolunteerCount: 10,
+    securityVolunteerCount: 8,
     operationsVolunteerCount: 10,
     awardsVolunteerCount: 2,
     medicalVolunteerCount: 2,
@@ -59,7 +60,7 @@ test('builds a reproducible 20-ring setup with the fixed judge pool and experien
     priorEventId: profile.priorEventId
   });
   assert.equal(competitors.length, 600);
-  assert.equal(volunteers.length, 155);
+  assert.equal(volunteers.length, 120);
   assert.equal(judges.length, 180);
   assert.equal(priorExperience.length, 54);
 
@@ -112,8 +113,8 @@ test('builds a reproducible 20-ring setup with the fixed judge pool and experien
 
   const judgingVolunteers = volunteers.filter((volunteer) => volunteer.primaryType === 'judging');
   const otherVolunteers = volunteers.filter((volunteer) => volunteer.primaryType !== 'judging');
-  assert.equal(judgingVolunteers.length, 122);
-  assert.equal(otherVolunteers.length, 33);
+  assert.equal(judgingVolunteers.length, 89);
+  assert.equal(otherVolunteers.length, 31);
   assert.equal(judgingVolunteers.length + profile.competitorJudgeCount, profile.judgeTargetCount);
   const judgesById = new Map(judges.map((judge) => [judge.associationId, judge]));
   for (const volunteer of judgingVolunteers) {
@@ -126,7 +127,7 @@ test('builds a reproducible 20-ring setup with the fixed judge pool and experien
   const competitorJudges = judges.filter((judge) => competitorIds.has(judge.associationId));
   assert.equal(competitorJudges.length, 46);
   assert.equal(competitorJudges.filter((judge) => !volunteerIds.has(judge.associationId)).length, 46);
-  assert.equal(volunteers.filter((volunteer) => volunteer.primaryType === 'security').length, 10);
+  assert.equal(volunteers.filter((volunteer) => volunteer.primaryType === 'security').length, 8);
   assert.equal(volunteers.filter((volunteer) => volunteer.primaryType === 'operations').length, 10);
   assert.equal(volunteers.filter((volunteer) => volunteer.primaryType === 'awards').length, 2);
   assert.equal(volunteers.filter((volunteer) => volunteer.primaryType === 'medical').length, 2);
@@ -176,19 +177,36 @@ test('builds a reproducible 20-ring setup with the fixed judge pool and experien
   assert.deepEqual(generateSimulationSetup({ eventDate, seed }), setup);
 });
 
+test('scales the judge certification mix and reports coverage shortfalls for smaller pools', () => {
+  const setup = generateSimulationSetup({ eventDate, seed, competitorCount: 600, judgePoolCount: 60 });
+  assert.equal(setup.profile.judgePoolCount, 60);
+  assert.equal(setup.profile.sktkJudgeCount, 10);
+  assert.equal(setup.profile.cornerJudgeCount, 32);
+  assert.equal(setup.profile.regionalJudgeCount, 12);
+  assert.equal(setup.profile.internationalJudgeCount, 6);
+  assert.equal(setup.judges.length, 60);
+  assert.equal(setup.priorExperience.length, 18);
+  assert.equal(setup.profile.judgeCoverageShortfall, 75);
+  assert.equal(setup.profile.judgingVolunteerCount + setup.profile.competitorJudgeCount, 60);
+  assert.throws(() => generateSimulationSetup({ eventDate, seed, judgePoolCount: 251 }), /judgePoolCount.*1 to 250/i);
+});
+
 test('rejects invalid setup parameters instead of producing partial data', () => {
   assert.throws(() => generateSimulationSetup({ eventDate: '2027-02-30', seed }), /tournament date/i);
   assert.throws(() => generateSimulationSetup({ eventDate: '2019-12-31', seed }), /reference date/i);
   assert.throws(() => generateSimulationSetup({ eventDate, seed: '' }), /seed/i);
   assert.throws(() => generateSimulationSetup({ eventDate, seed, competitorCount: 0 }), /competitorCount/i);
-  assert.throws(() => generateSimulationSetup({ eventDate, seed, competitorCount: 647 }), /supports at most 20/i);
-  assert.equal(generateSimulationSetup({ eventDate, seed, competitorCount: 646 }).profile.ringCount, 20);
+  assert.throws(() => generateSimulationSetup({ eventDate, seed, competitorCount: 1076 }), /competitorCount.*1 to 1075/i);
+  assert.equal(generateSimulationSetup({ eventDate, seed, competitorCount: 1075 }).profile.ringCount, 25);
 });
 
 test('reuses the same 180 judges and baseline experience across simulated events', () => {
   const first = generateSimulationSetup({ eventDate, seed });
   const second = generateSimulationSetup({ eventDate: '2028-02-13', seed: 'another-event-seed' });
-  assert.deepEqual(first.judges, second.judges);
+  const withoutExpiration = (judges) => judges.map(({ expiration, ...judge }) => judge);
+  assert.deepEqual(withoutExpiration(first.judges), withoutExpiration(second.judges));
+  assert.ok(first.judges.every((judge) => judge.expiration === '2032-02-13'));
+  assert.ok(second.judges.every((judge) => judge.expiration === '2033-02-13'));
   assert.deepEqual(first.priorExperience, second.priorExperience);
   assert.notDeepEqual(
     first.volunteers.filter((volunteer) => volunteer.primaryType === 'judging')
@@ -209,7 +227,7 @@ test('CLI writes the complete preparation package once and refuses to overwrite 
     execFileSync(process.execPath, args, { stdio: 'pipe' });
     const setup = JSON.parse(fs.readFileSync(path.join(output, 'setup.json'), 'utf8'));
     assert.equal(setup.competitors.length, 600);
-    assert.equal(setup.volunteers.length, 155);
+    assert.equal(setup.volunteers.length, 120);
     assert.equal(setup.judges.length, 180);
     assert.equal(setup.priorExperience.length, 54);
     assert.deepEqual(fs.readdirSync(output).sort(), [
@@ -225,14 +243,21 @@ test('CLI writes the complete preparation package once and refuses to overwrite 
   }
 });
 
-test('scales judge coverage and security/operations with event size', () => {
-  for (const [competitorCount, expectedRings] of [[130, 8], [646, 20]]) {
-    const setup = generateSimulationSetup({ eventDate, seed, competitorCount });
+test('maps registration sizes to the supported balanced ring configurations', () => {
+  for (const [competitorCount, expectedRows, expectedColumns] of [
+    [120, 2, 2], [240, 2, 3], [400, 3, 4], [650, 4, 4], [860, 4, 5], [1075, 5, 5]
+  ]) {
+    const setup = generateSimulationSetup({ eventDate, seed, competitorCount, judgePoolCount: 250 });
     const { profile, volunteers } = setup;
+    const expectedRings = expectedRows * expectedColumns;
     assert.equal(profile.ringCount, expectedRings);
+    assert.equal(profile.ringRows, expectedRows);
+    assert.equal(profile.ringColumns, expectedColumns);
     assert.equal(profile.judgeRequirementCount, expectedRings * 7);
     assert.equal(profile.judgeTargetCount, Math.ceil(expectedRings * 7 * 1.2));
-    assert.equal(profile.judgingVolunteerCount + profile.competitorJudgeCount, profile.judgeTargetCount);
+    assert.equal(profile.judgingVolunteerCount + profile.competitorJudgeCount + profile.judgeCoverageShortfall,
+      profile.judgeTargetCount);
+    assert.equal(profile.judgeCoverageShortfall, 0);
     assert.equal(profile.securityVolunteerCount, Math.min(10, Math.max(2, Math.ceil(expectedRings / 2))));
     assert.equal(profile.operationsVolunteerCount,
       Math.min(10, Math.max(4, Math.ceil(expectedRings / 2) + 2)));

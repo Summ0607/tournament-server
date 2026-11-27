@@ -6,6 +6,9 @@ const path = require('node:path');
 const http = require('node:http');
 const { createSimulationApp, initializeSimulation, readSimulation } = require('../backend/judgeSimulation');
 const { generateSimulationSetup } = require('../backend/simulatorSetupGenerator');
+const { buildPreparationFiles } = require('../backend/simulatorSetupCsvExport');
+const { buildSimulatorJudgeExperience } = require('../backend/simulatorJudgeExperience');
+const { validateExperiencePayload } = require('../backend/judgeSimulationData');
 
 async function setup(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'judge-simulation-'));
@@ -16,7 +19,8 @@ async function setup(t) {
 }
 
 async function start(t, directory) {
-  const server = createSimulationApp(directory).listen(0, '127.0.0.1');
+  const app = createSimulationApp(directory);
+  const server = app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -26,8 +30,92 @@ async function start(t, directory) {
       ...(body ? { body: JSON.stringify(body) } : {}) });
     return { status: response.status, data: await response.json() };
   };
-  return { request, base };
+  return { request, base, app };
 }
+
+test('completed tournament service becomes unverified judge experience and is removed with its latest run', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'judge-simulation-experience-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const directory = path.join(root, 'simulation');
+  const eventDate = '2040-01-15';
+  await initializeSimulation(directory, eventDate, { empty: true });
+  const { request, app } = await start(t, directory);
+  const setup = generateSimulationSetup({ eventDate, seed: 'experience-sync', competitorCount: 1 });
+  const { files } = buildPreparationFiles(setup);
+  const roster = await request('/api/judge-management');
+  const imported = await request('/api/judge-management-import', 'POST', {
+    revision: roster.data.revision, csv: files['judges.csv']
+  });
+  assert.equal(imported.status, 200);
+  const center = setup.judges.find((judge) => judge.certification === 'REGIONAL');
+  const corner = setup.judges.find((judge) => judge.certification === 'CORNER');
+  const sktk = setup.judges.find((judge) => judge.certification === 'SK_TK');
+  const assignments = { phases: {
+    P1: { assignments: { A1: { center: [], corner: [center.associationId], sktk: [corner.associationId, sktk.associationId] } } },
+    P2: { assignments: { A1: { center: [center.associationId], corner: [corner.associationId], sktk: [sktk.associationId] } } }
+  } };
+  const run = app.locals.simulatorRunStore.createRun({
+    eventName: 'Sync Test',
+    groups: [{ groupDivisionNumber: 1, competitors: [] }],
+    assignments: {
+      config: { letterCount: 1, numberCount: 1 },
+      rings: { 'ring-a-1': { ringLabel: 'A1', groupDivisionNumber: 1 } }
+    },
+    judgeAssignments: assignments,
+    tournamentDate: eventDate
+  });
+  app.locals.simulatorRunStore.updateRun(run.runId, { status: 'complete' });
+  assert.deepEqual(app.locals.simulatorRunStore.getRunWorkspace(run.runId).judgeAssignments, assignments);
+  const experience = buildSimulatorJudgeExperience(run, assignments);
+  assert.equal(experience.records.length, 3, 'each assigned judge receives one event-level record');
+  const serviceByJudge = new Map(experience.records.map((record) =>
+    [record.associationId, [record.role, record.phase]]));
+  assert.deepEqual(serviceByJudge.get(center.associationId), ['CENTER_JUDGE', '']);
+  assert.deepEqual(serviceByJudge.get(corner.associationId), ['CORNER_JUDGE', '']);
+  assert.deepEqual(serviceByJudge.get(sktk.associationId), ['SK_TK', '']);
+  assert.equal(buildSimulatorJudgeExperience(run).records.length, 0,
+    'a run without saved judge assignments must not fabricate service');
+  app.locals.simulatorRunStore.saveJudgeExperience(run.runId, experience);
+
+  const completed = await request(`/api/simulator/runs/${run.runId}`);
+  assert.equal(completed.status, 200, JSON.stringify(completed.data));
+  const afterCompletion = await request('/api/judge-management');
+  const addedExperience = afterCompletion.data.experience.filter((record) => record.eventId === run.runId);
+  assert.equal(addedExperience.length, experience.records.length);
+  assert.ok(addedExperience.every((record) => record.source === 'SIMULATION' && record.logVerified === 0));
+
+  const removed = await request(`/api/simulator/runs/${run.runId}`, 'DELETE');
+  assert.equal(removed.status, 200);
+  const afterDelete = await request('/api/judge-management');
+  assert.equal(afterDelete.data.experience.some((record) => record.eventId === run.runId), false);
+});
+
+test('simulation payload keeps the highest assigned role and permits lower roles for certified judges', () => {
+  const record = (role, phase, sourceId) => ({
+    eventId: 'run-1', eventName: 'Simulation Championship', eventDate: '2040-01-10',
+    location: 'Fabricated venue', role, eventScope: 'REGIONAL', phase,
+    source: 'SIMULATION', sourceId, logVerified: false
+  });
+  const validated = validateExperiencePayload([{
+    associationId: 'SIM-REGIONAL',
+    records: [
+      record('CORNER_JUDGE', 'P1', 'old:P1'),
+      record('CENTER_JUDGE', 'P2', 'old:P2')
+    ]
+  }], { date: '2040-01-15' }, [
+    { associationId: 'SIM-REGIONAL', certification: 'REGIONAL' }
+  ]);
+  assert.equal(validated.payload[0].records.length, 1);
+  assert.deepEqual(validated.payload[0].records[0], {
+    ...record('CENTER_JUDGE', '', 'SIM-REGIONAL:run-1:CENTER_JUDGE'),
+    phase: '', sourceId: 'SIM-REGIONAL:run-1:CENTER_JUDGE'
+  });
+  assert.throws(() => validateExperiencePayload([{
+    associationId: 'SIM-CORNER', records: [record('CENTER_JUDGE', 'P1', 'old')]
+  }], { date: '2040-01-15' }, [
+    { associationId: 'SIM-CORNER', certification: 'CORNER' }
+  ]), /invalid source, verification state, role, scope, or phase/);
+});
 
 test('isolated fixtures cover candidate, certification, testing, experience and expiration states without reseeding', async (t) => {
   const directory = await setup(t);
@@ -139,6 +227,7 @@ test('simulation exposes only isolated management/preparation UI and APIs, rejec
   }
   const html = await (await fetch(base)).text();
   assert.match(html, /FABRICATED DATA ONLY/);
+  assert.match(html, /Judge Lifecycle Simulation/);
   const template = await (await fetch(base + '/management-template')).text();
   assert.match(template, /id="judgeManagementView"/);
   for (const asset of ['/judge-simulation.js', '/judge-management.js', '/volunteers.js', '/ring-judges.js', '/judge-assignments.js', '/judge-service-review.js']) {
@@ -154,12 +243,16 @@ test('isolated preparation persists explicit participants, shared identities and
   const directory = await setup(t);
   const { request } = await start(t, directory);
   const initial = (await request('/api/judge-management')).data;
-  for (const [index, ringCount] of [8, 12, 16, 20].entries()) {
+  for (const [index, [ringCount, rows, columns]] of [
+    [4, 2, 2], [6, 2, 3], [12, 3, 4], [16, 4, 4], [20, 4, 5], [25, 5, 5]
+  ].entries()) {
     const result = await request('/api/simulation/events', 'POST', {
       name: `Regional ${index + 1}`, date: '2040-01-15', scope: 'regional', tournamentDays: index === 1 ? 2 : 1, ringCount
     });
     assert.equal(result.status, 200, JSON.stringify(result.data));
     assert.equal(result.data.event.ringConfigX * result.data.event.ringConfigY, ringCount);
+    assert.equal(result.data.event.ringConfigX, columns);
+    assert.equal(result.data.event.ringConfigY, rows);
   }
   const url = '/api/simulation/participation?eventName=Regional%201';
   let state = (await request(url)).data;
@@ -203,14 +296,14 @@ test('isolated preparation persists explicit participants, shared identities and
   assert.equal(response.status, 200, JSON.stringify(response.data));
   const planUrl = '/api/judge-assignments?eventName=Regional%201';
   let plan = (await request(planUrl)).data;
-  assert.equal(plan.rings.length, 8);
+  assert.equal(plan.rings.length, 4);
   assert.equal(plan.judges.length, 9);
   assert.equal(plan.judges.find((row) => row.associationId === 'SIM-004').potential, true);
   assert.deepEqual(plan.phases.P1.available, []);
   assert.deepEqual(plan.phases.P2.available, []);
   const draft = { discipline: 'gup', rings: plan.rings.slice(0, 1), available: plan.judges.map((row) => row.id), arbitrators: [], assignments: {} };
   response = await request('/api/judge-assignments/auto?eventName=Regional%201', 'POST', {
-    revision: plan.revision, sourceRevision: plan.sourceRevision, phase: draft
+    revision: plan.revision, sourceRevision: plan.sourceRevision, phaseName: 'P2', phase: draft
   });
   assert.equal(response.status, 200);
   assert.equal(response.data.operatingRings, 1);
@@ -224,7 +317,7 @@ test('isolated preparation persists explicit participants, shared identities and
   assert.deepEqual(plan.phases.P2, draft);
   assert.deepEqual((await request('/api/judge-management')).data, initial, 'preparation must never create service or awards');
   const restarted = await start(t, directory);
-  assert.equal((await restarted.request('/api/simulation/events')).data.events.length, 4);
+  assert.equal((await restarted.request('/api/simulation/events')).data.events.length, 6);
   assert.deepEqual((await restarted.request(url)).data, state);
   assert.deepEqual((await restarted.request(planUrl)).data.phases, plan.phases);
   const { buildReview } = require('../tournament-management/judge-service-review');
@@ -292,7 +385,7 @@ test('isolated preparation persists explicit participants, shared identities and
 test('simulation participation rejects invalid, stale and concurrent writes atomically, supports explicit missing-DOB age', async (t) => {
   const directory = await setup(t);
   const { request } = await start(t, directory);
-  const event = { name: 'Isolated', date: '2040-01-15', scope: 'regional', tournamentDays: 1, ringCount: 8 };
+  const event = { name: 'Isolated', date: '2040-01-15', scope: 'regional', tournamentDays: 1, ringCount: 4 };
   for (const overrides of [{ name: '..' }, { name: 'CON' }, { name: 'escape\\event' }, { date: '2040-02-30' },
     { scope: '' }, { ringCount: 10 }, { tournamentDays: 3 }]) {
     assert.equal((await request('/api/simulation/events', 'POST', { ...event, ...overrides })).status, 400);

@@ -3,14 +3,26 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { ageOnDate, validDate } = require('./tournamentAge');
 
-const judgePoolCounts = { SK_TK: 30, CORNER: 95, REGIONAL: 35, INTERNATIONAL: 20 };
-const MAX_SIMULATION_RINGS = 20;
+const defaultJudgePoolCounts = { SK_TK: 30, CORNER: 95, REGIONAL: 35, INTERNATIONAL: 20 };
+const DEFAULT_SIMULATION_JUDGE_COUNT = Object.values(defaultJudgePoolCounts).reduce((sum, count) => sum + count, 0);
+const MAX_SIMULATION_JUDGE_COUNT = 250;
+const MAX_SIMULATION_COMPETITORS = 1075;
+const GUP_DIVISIONS_PER_RING = 4;
+const AVERAGE_GUPS_PER_DIVISION = 7;
+const SIMULATION_RING_CONFIGURATIONS = [
+  { rows: 2, columns: 2, ringCount: 4 },
+  { rows: 2, columns: 3, ringCount: 6 },
+  { rows: 3, columns: 4, ringCount: 12 },
+  { rows: 4, columns: 4, ringCount: 16 },
+  { rows: 4, columns: 5, ringCount: 20 },
+  { rows: 5, columns: 5, ringCount: 25 }
+];
 const SIMULATION_JUDGE_POOL_SEED = 'simulation-judge-pool-v1';
 const SIMULATION_JUDGE_POOL_REFERENCE_DATE = '2020-01-01';
 const defaultProfile = {
   competitorCount: 600,
   ringRows: 4,
-  ringColumns: 5,
+  ringColumns: 4,
   blackBeltPercent: 35,
   blackBeltAge15PlusPercent: 60,
   gupAge16PlusPercent: 40,
@@ -71,6 +83,30 @@ function createRandom(seed) {
       return shuffled;
     }
   };
+}
+
+function judgePoolCountsForSize(judgePoolCount) {
+  if (!Number.isSafeInteger(judgePoolCount) || judgePoolCount < 1 || judgePoolCount > MAX_SIMULATION_JUDGE_COUNT) {
+    throw new Error(`judgePoolCount must be an integer from 1 to ${MAX_SIMULATION_JUDGE_COUNT}.`);
+  }
+  const defaultCount = DEFAULT_SIMULATION_JUDGE_COUNT;
+  const allocations = Object.entries(defaultJudgePoolCounts).map(([certification, count], index) => {
+    const weightedCount = count * judgePoolCount;
+    return {
+      certification,
+      assignedCount: Math.floor(weightedCount / defaultCount),
+      remainder: weightedCount % defaultCount,
+      index
+    };
+  });
+  let remaining = judgePoolCount - allocations.reduce((sum, item) => sum + item.assignedCount, 0);
+  for (const allocation of allocations.slice().sort((left, right) =>
+    right.remainder - left.remainder || left.index - right.index)) {
+    if (remaining === 0) break;
+    allocation.assignedCount += 1;
+    remaining -= 1;
+  }
+  return Object.fromEntries(allocations.map(({ certification, assignedCount }) => [certification, assignedCount]));
 }
 
 function eventGuid(seed, eventDate) {
@@ -247,21 +283,29 @@ function judgeDatabaseRecord(person, certification) {
   };
 }
 
+function addFiveYears(value) {
+  const result = new Date(`${value}T00:00:00.000Z`);
+  result.setUTCFullYear(result.getUTCFullYear() + 5);
+  return result.toISOString().slice(0, 10);
+}
+
 function generateJudgePool({
   eventDate, seed, random = createRandom(seed), usedIds = new Set(),
-  phoneQueue = makePhoneQueue(random), blackBeltCompetitors = [], gupCompetitors = []
+  phoneQueue = makePhoneQueue(random), blackBeltCompetitors = [], gupCompetitors = [],
+  judgePoolCount = DEFAULT_SIMULATION_JUDGE_COUNT
 }) {
+  const poolCounts = judgePoolCountsForSize(judgePoolCount);
   const membersByCertification = { SK_TK: [], CORNER: [], REGIONAL: [], INTERNATIONAL: [] };
   const d3Competitors = blackBeltCompetitors.filter((person) => person.rank === 'D3');
-  if (d3Competitors.length > judgePoolCounts.REGIONAL) {
-    const excess = random.shuffle(d3Competitors).slice(0, d3Competitors.length - judgePoolCounts.REGIONAL);
+  if (d3Competitors.length > poolCounts.REGIONAL) {
+    const excess = random.shuffle(d3Competitors).slice(0, d3Competitors.length - poolCounts.REGIONAL);
     for (const person of excess) {
       usedIds.delete(person.associationId);
       person.rank = 'D2';
       person.associationId = danAssociationId('D2', random, usedIds);
     }
   }
-  const remainingRegionalSlots = judgePoolCounts.REGIONAL -
+  const remainingRegionalSlots = poolCounts.REGIONAL -
     blackBeltCompetitors.filter((person) => person.rank === 'D3').length;
   const regionalD2 = new Set(random.shuffle(blackBeltCompetitors.filter((person) => person.rank === 'D2'))
     .slice(0, remainingRegionalSlots));
@@ -282,7 +326,7 @@ function generateJudgePool({
     INTERNATIONAL: ['D4', 'D5', 'D6', 'D7']
   };
   const members = [];
-  for (const [certification, count] of Object.entries(judgePoolCounts)) {
+  for (const [certification, count] of Object.entries(poolCounts)) {
     const assigned = membersByCertification[certification];
     if (assigned.length > count) throw new Error(`Competitor judges exceed the ${certification} pool capacity.`);
     members.push(...assigned);
@@ -306,7 +350,8 @@ function generateJudgePool({
 function generateSimulationSetup({
   eventDate,
   seed,
-  competitorCount = defaultProfile.competitorCount
+  competitorCount = defaultProfile.competitorCount,
+  judgePoolCount = DEFAULT_SIMULATION_JUDGE_COUNT
 }) {
   validDate(eventDate);
   if (eventDate < SIMULATION_JUDGE_POOL_REFERENCE_DATE) {
@@ -315,21 +360,22 @@ function generateSimulationSetup({
   if (typeof seed !== 'string' || !seed.trim() || seed.length > 100) {
     throw new Error('A nonempty simulation seed of at most 100 characters is required.');
   }
-  if (!Number.isSafeInteger(competitorCount) || competitorCount < 1 || competitorCount > 5000) {
-    throw new Error('competitorCount must be an integer from 1 to 5000.');
+  if (!Number.isSafeInteger(competitorCount) || competitorCount < 1 || competitorCount > MAX_SIMULATION_COMPETITORS) {
+    throw new Error(`competitorCount must be an integer from 1 to ${MAX_SIMULATION_COMPETITORS}.`);
   }
+  const poolCounts = judgePoolCountsForSize(judgePoolCount);
   const random = createRandom(seed);
-  const ringCount = Math.max(4, Math.ceil((competitorCount * 0.65 / 21) / 4) * 4);
-  if (ringCount > MAX_SIMULATION_RINGS) {
-    throw new Error(`Competitor count requires ${ringCount} rings; the fixed simulation judge pool supports at most ${MAX_SIMULATION_RINGS}.`);
-  }
-  const ringRows = 4;
-  const ringColumns = ringCount / ringRows;
   const blackBeltCount = Math.round(competitorCount * defaultProfile.blackBeltPercent / 100);
   const gupCount = competitorCount - blackBeltCount;
+  const minimumRingCount = Math.ceil(gupCount / (GUP_DIVISIONS_PER_RING * AVERAGE_GUPS_PER_DIVISION));
+  const ringConfiguration = SIMULATION_RING_CONFIGURATIONS.find(({ ringCount }) =>
+    ringCount >= minimumRingCount);
+  if (!ringConfiguration) throw new Error('No supported ring configuration can accommodate this competitor count.');
+  const { rows: ringRows, columns: ringColumns, ringCount } = ringConfiguration;
   const judgePool = generateJudgePool({
     eventDate: SIMULATION_JUDGE_POOL_REFERENCE_DATE,
-    seed: SIMULATION_JUDGE_POOL_SEED
+    seed: SIMULATION_JUDGE_POOL_SEED,
+    judgePoolCount
   });
   const currentAge = (person) => ageOnDate(person.dob, eventDate);
   const eligibleBlackBeltJudges = judgePool.members.filter(({ person, certification }) =>
@@ -338,12 +384,14 @@ function generateSimulationSetup({
   const eligibleGupJudges = judgePool.members.filter(({ person, certification }) =>
     certification === 'SK_TK' && ['G1', 'CDB'].includes(person.rank) && currentAge(person) >= 16
   );
-  const blackBeltJudgeCount = Math.round(blackBeltCount * defaultProfile.blackBeltJudgePercent / 100);
-  const gupSktkJudgeCount = Math.round(gupCount * defaultProfile.gupSktkJudgePercent / 100);
-  if (blackBeltJudgeCount > eligibleBlackBeltJudges.length ||
-      gupSktkJudgeCount > eligibleGupJudges.length) {
-    throw new Error("The fixed judge pool cannot satisfy this event's age-eligible competitor-judge targets.");
-  }
+  const blackBeltJudgeCount = Math.min(
+    Math.round(blackBeltCount * defaultProfile.blackBeltJudgePercent / 100),
+    eligibleBlackBeltJudges.length
+  );
+  const gupSktkJudgeCount = Math.min(
+    Math.round(gupCount * defaultProfile.gupSktkJudgePercent / 100),
+    eligibleGupJudges.length
+  );
   const selectedBlackBeltJudges = random.shuffle(eligibleBlackBeltJudges).slice(0, blackBeltJudgeCount);
   const selectedGupJudges = random.shuffle(eligibleGupJudges).slice(0, gupSktkJudgeCount);
   const blackBeltYoungCount = blackBeltCount -
@@ -387,13 +435,18 @@ function generateSimulationSetup({
   const competitorJudgeCount = competitorJudgeIds.size;
   const judgeRequirementCount = ringCount * 7;
   const judgeTargetCount = Math.ceil(judgeRequirementCount * 1.2);
-  const judgingVolunteerCount = judgeTargetCount - competitorJudgeCount;
+  const judgingVolunteerCount = Math.min(
+    judgeTargetCount - competitorJudgeCount,
+    judgePool.members.length - competitorJudgeCount
+  );
+  const judgeCoverageShortfall = judgeTargetCount - competitorJudgeCount - judgingVolunteerCount;
   const eventJudgeMembers = random.shuffle(judgePool.members.filter(({ person }) =>
     !competitorJudgeIds.has(person.associationId))).slice(0, judgingVolunteerCount).map(({ person, certification }) => ({
     person: { ...person, age: currentAge(person), ageAsOf: eventDate },
     certification
   }));
-  const judges = judgePool.judges;
+  const expiration = addFiveYears(eventDate);
+  const judges = judgePool.judges.map((judge) => ({ ...judge, expiration }));
   const priorExperience = judgePool.priorExperience;
   const setupVolunteerCount = random.integer(3, 6);
   const teardownVolunteerCount = random.integer(3, 6);
@@ -448,6 +501,11 @@ function generateSimulationSetup({
   const priorExperienceCount = priorExperience.length;
   const profile = {
     ...defaultProfile,
+    judgePoolCount,
+    sktkJudgeCount: poolCounts.SK_TK,
+    cornerJudgeCount: poolCounts.CORNER,
+    regionalJudgeCount: poolCounts.REGIONAL,
+    internationalJudgeCount: poolCounts.INTERNATIONAL,
     eventDate,
     seed,
     competitorCount,
@@ -458,6 +516,7 @@ function generateSimulationSetup({
     gupCount,
     judgeRequirementCount,
     judgeTargetCount,
+    judgeCoverageShortfall,
     judgingVolunteerCount,
     otherVolunteerCount,
     volunteerCount: volunteers.length,
@@ -476,8 +535,8 @@ function generateSimulationSetup({
     priorExperienceCount,
     priorEventId: priorExperience[0]?.eventId || eventGuid(seed, eventDate)
   };
-  if (judges.length !== defaultProfile.judgePoolCount ||
-      judgingVolunteerCount + competitorJudgeCount !== judgeTargetCount ||
+  if (judges.length !== judgePoolCount ||
+      judgingVolunteerCount + competitorJudgeCount + judgeCoverageShortfall !== judgeTargetCount ||
       volunteers.length !== judgingVolunteerCount + otherVolunteerCount ||
       volunteers.filter((person) => person.primaryType === 'setup' || person.secondaryType === 'setup').length !== setupVolunteerCount ||
       volunteers.filter((person) => person.primaryType === 'teardown' || person.secondaryType === 'teardown').length !== teardownVolunteerCount ||
@@ -535,5 +594,7 @@ if (require.main === module) {
 
 module.exports = {
   generateSimulationSetup, generateJudgePool, defaultProfile, certificationFor, main,
-  SIMULATION_JUDGE_POOL_SEED, SIMULATION_JUDGE_POOL_REFERENCE_DATE
+  SIMULATION_JUDGE_POOL_SEED, SIMULATION_JUDGE_POOL_REFERENCE_DATE,
+  DEFAULT_SIMULATION_JUDGE_COUNT, MAX_SIMULATION_JUDGE_COUNT,
+  MAX_SIMULATION_COMPETITORS, SIMULATION_RING_CONFIGURATIONS
 };

@@ -34,7 +34,7 @@ test('standalone judge database initializes safely and enforces member IDs and s
   await Promise.all([initializeJudgeDatabase(file), initializeJudgeDatabase(file)]);
   const db = await open(file);
   try {
-    assert.equal((await get(db, 'PRAGMA user_version')).user_version, 7);
+    assert.equal((await get(db, 'PRAGMA user_version')).user_version, 8);
     const experienceColumns = await all(db, 'PRAGMA table_info(judge_experience)');
     assert.ok(experienceColumns.some((column) => column.name === 'rejected_at'));
     assert.ok(experienceColumns.some((column) => column.name === 'rejection_reason'));
@@ -133,11 +133,11 @@ test('version 4 experience migrates with stable identities, original verificatio
     assert.equal(row.source, 'MANUAL');
     assert.equal(row.source_id, null);
     assert.equal(row.phase, '');
-    assert.equal((await get(upgraded, 'PRAGMA user_version')).user_version, 7);
+    assert.equal((await get(upgraded, 'PRAGMA user_version')).user_version, 8);
   } finally { await close(upgraded); }
 });
 
-test('version 5 databases preserve existing experience and accept the shared SK/TK role', async (t) => {
+test('version 5 databases normalize legacy simulated SK/TK records and accept the shared role', async (t) => {
   const file = temporary(t);
   await initializeJudgeDatabase(file);
   const db = await open(file);
@@ -162,8 +162,9 @@ test('version 5 databases preserve existing experience and accept the shared SK/
   const upgraded = await open(file);
   try {
     const oldRecord = await get(upgraded, 'SELECT * FROM judge_experience WHERE id=8');
-    assert.equal(oldRecord.role, 'TIMEKEEPER');
-    assert.equal(oldRecord.source_id, 'source-1');
+    assert.equal(oldRecord.role, 'SK_TK');
+    assert.equal(oldRecord.phase, '');
+    assert.equal(oldRecord.source_id, 'LEGACY:event-1:SK_TK');
     assert.equal(oldRecord.rejected_at, null);
     assert.equal(oldRecord.rejection_reason, null);
     await run(upgraded, `INSERT INTO judge_experience
@@ -172,6 +173,44 @@ test('version 5 databases preserve existing experience and accept the shared SK/
     await assert.rejects(run(upgraded, `INSERT INTO judge_experience
       (judge_id,event_name,event_date,role,event_scope,event_id,phase)
       VALUES (1,'Invalid Role','2025-02-01','INVALID','REGIONAL','event-3','P1')`), /CHECK/);
-    assert.equal((await get(upgraded, 'PRAGMA user_version')).user_version, 7);
+    assert.equal((await get(upgraded, 'PRAGMA user_version')).user_version, 8);
+  } finally { await close(upgraded); }
+});
+
+test('version 7 simulation service deduplicates by judge/event and keeps the highest credited role', async (t) => {
+  const file = temporary(t);
+  await initializeJudgeDatabase(file);
+  const db = await open(file);
+  try {
+    await run(db, `INSERT INTO judges(id,association_id,first_name,last_name,certification)
+      VALUES (1,'SIM-1','First','Judge','INTERNATIONAL'), (2,'SIM-2','Second','Judge','SK_TK')`);
+    await run(db, 'DROP INDEX idx_simulation_experience_judge_event');
+    await run(db, `INSERT INTO judge_experience
+      (id,judge_id,event_name,event_date,location,role,event_scope,log_verified,event_id,phase,source,source_id,created_at)
+      VALUES
+      (1,1,'Simulation Championship','2026-01-01','Venue','SK_TK','REGIONAL',0,'event-1','P1','SIMULATION','old-1','2026-01-02'),
+      (2,1,'Simulation Championship','2026-01-01','Venue','CENTER_JUDGE','REGIONAL',1,'event-1','P2','SIMULATION','old-2','2026-01-02'),
+      (3,1,'Simulation Championship','2026-01-01','Venue','CORNER_JUDGE','REGIONAL',0,'event-1','P1','SIMULATION','old-3','2026-01-02'),
+      (4,2,'Simulation Championship','2026-01-01','Venue','TIMEKEEPER','REGIONAL',0,'event-1','P1','SIMULATION','old-4','2026-01-02'),
+      (5,2,'Simulation Championship','2026-01-01','Venue','SCOREKEEPER','REGIONAL',0,'event-1','P2','SIMULATION','old-5','2026-01-02'),
+      (6,1,'Manual Championship','2026-01-01','Venue','JUDGE','REGIONAL',0,'event-1','','MANUAL',NULL,'2026-01-02')`);
+    await run(db, 'PRAGMA user_version=7');
+  } finally { await close(db); }
+
+  await initializeJudgeDatabase(file);
+  const upgraded = await open(file);
+  try {
+    const simulationRows = await all(upgraded, `SELECT judge_id,role,phase,source_id,log_verified
+      FROM judge_experience WHERE source='SIMULATION' AND event_id='event-1' ORDER BY judge_id`);
+    assert.deepEqual(simulationRows, [
+      { judge_id: 1, role: 'CENTER_JUDGE', phase: '', source_id: 'SIM-1:event-1:CENTER_JUDGE', log_verified: 1 },
+      { judge_id: 2, role: 'SK_TK', phase: '', source_id: 'SIM-2:event-1:SK_TK', log_verified: 0 }
+    ]);
+    assert.equal((await get(upgraded, `SELECT count(*) AS count FROM judge_experience
+      WHERE source='MANUAL' AND event_id='event-1'`)).count, 1);
+    await assert.rejects(run(upgraded, `INSERT INTO judge_experience
+      (judge_id,event_name,event_date,role,event_scope,event_id,phase,source,source_id)
+      VALUES (1,'Simulation Championship','2026-01-01','CORNER_JUDGE','REGIONAL','event-1','P1','SIMULATION','new-duplicate')`), /UNIQUE/);
+    assert.equal((await get(upgraded, 'PRAGMA user_version')).user_version, 8);
   } finally { await close(upgraded); }
 });

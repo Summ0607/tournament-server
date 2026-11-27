@@ -15,6 +15,8 @@
       String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
     ) ? 'SK/TK' : String(value || '').replaceAll('_', ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
     let data = null, busy = false, token = 0, editing = false, editId = null, baseline = '', aliasesBaseline = '', origin = 'judge-management';
+    const judgePanels = ['jmJudges', 'jmTesting', 'jmEligibility', 'jmExperience', 'jmCsvSettings', 'jmAdd', 'jmImport'];
+    let hiddenPanelsBeforeSimulationSetup = null;
     let servicePackets = [];
     let testRecords = [], experienceRecords = [];
     const simulationResetSelection = new Map();
@@ -49,8 +51,10 @@
     const identity = (judge) => [judge.firstName, judge.lastName, judge.associationId];
     function render() {
       if (!data) return;
-      node('jmDataSource').textContent = `Import target: ${data.databaseLabel || (data.simulationMode ? 'Isolated simulation database' : 'Live Judge Management database')}`;
+      node('jmDataSource').textContent = `Import target: ${data.simulationMode ? 'Simulation' : 'Tournament'} judge pool.`;
+      node('jmAddJudge').hidden = data.manualJudgeEntryAllowed === false;
       node('jmResetDatabase').disabled = busy;
+      node('jmResetDatabase').hidden = Boolean(data.simulationMode);
       const text = node('jmSearch').value.trim().toLowerCase();
       const status = node('jmFilterStatus').value, school = node('jmFilterSchool').value;
       const certification = node('jmFilterCertification').value, days = node('jmFilterExpiration').value;
@@ -88,6 +92,29 @@
             : verification === 'rejected' ? Boolean(record.rejectedAt) : !record.logVerified && !record.rejectedAt));
       });
       node('jmExperienceCount').textContent = `${experience.length} of ${(data.experience || []).length} service records`;
+      const selectedSimulationEvent = node('jmExperienceSimulationEvent').value;
+      const pendingSimulationEvents = new Map();
+      for (const record of data.experience || []) {
+        if (record.source !== 'SIMULATION' || record.logVerified || record.rejectedAt) continue;
+        const event = pendingSimulationEvents.get(record.eventId) || {
+          eventId: record.eventId, eventName: record.eventName, eventDate: record.eventDate, count: 0
+        };
+        event.count++;
+        pendingSimulationEvents.set(record.eventId, event);
+      }
+      const simulationEvents = [...pendingSimulationEvents.values()]
+        .sort((a, b) => b.eventDate.localeCompare(a.eventDate) || a.eventName.localeCompare(b.eventName));
+      node('jmExperienceSimulationEventLabel').hidden = !data.simulationMode;
+      node('jmExperienceSimulationEvent').innerHTML = '<option value="">Select a simulated event</option>' +
+        simulationEvents.map((event) => `<option value="${esc(event.eventId)}">${esc(event.eventName)} (${esc(event.eventDate)}; ${event.count} pending)</option>`).join('');
+      node('jmExperienceSimulationEvent').value = pendingSimulationEvents.has(selectedSimulationEvent)
+        ? selectedSimulationEvent : '';
+      const approvalCount = pendingSimulationEvents.get(node('jmExperienceSimulationEvent').value)?.count || 0;
+      node('jmExperienceApproveSimulation').hidden = !data.simulationMode;
+      node('jmExperienceApproveSimulation').disabled = busy || !data.simulationMode || !approvalCount;
+      node('jmExperienceApproveSimulation').textContent = approvalCount
+        ? `Approve ${approvalCount} pending record${approvalCount === 1 ? '' : 's'}`
+        : 'Approve simulated service';
       node('jmExperienceResetHeading').hidden = !data.simulationMode;
       node('jmExperienceResetSimulation').hidden = !data.simulationMode;
       node('jmExperienceResetSimulation').disabled = busy || !data.simulationMode || !simulationResetSelection.size;
@@ -182,11 +209,79 @@
       const current = ++token;
       notice('Loading judge directory...');
       try {
+        const environmentStatus = await request('/api/judge-management-environment');
+        if (current !== token) return;
+        updateEnvironmentControls(environmentStatus);
+        if (selectedEnvironment() === 'simulation' && !environmentStatus.simulationConfigured) {
+          data = null;
+          hiddenPanelsBeforeSimulationSetup = new Set(judgePanels.filter((section) => !node(section).hidden));
+          for (const section of judgePanels) node(section).hidden = true;
+          notice('Set up the shared Simulation Judge DB to manage simulated judges.', 'warn');
+          return false;
+        }
         const result = await request('/api/judge-management');
         if (current !== token) return;
-        setData(result); notice(''); return true;
+        setData(result);
+        if (hiddenPanelsBeforeSimulationSetup) {
+          for (const section of judgePanels) {
+            node(section).hidden = !hiddenPanelsBeforeSimulationSetup.has(section);
+          }
+          hiddenPanelsBeforeSimulationSetup = null;
+        }
+        notice(''); return true;
       } catch (error) { if (current === token) notice(error.message, 'error'); return false; }
     }
+    node('jmEnvironment').addEventListener('change', () => {
+      if (!canLeave()) {
+        node('jmEnvironment').value = selectedEnvironment();
+        return;
+      }
+      setEnvironmentInUrl(node('jmEnvironment').value);
+      return load();
+    });
+    node('jmSimulationSetup').addEventListener('click', async () => {
+      if (!isAdministrator() || busy) return;
+      const date = node('jmSimulationDate').value;
+      if (!date) { notice('Select the Simulation Judge DB date.', 'error'); return; }
+      const judgeCount = Number(node('jmSimulationJudgeCount').value);
+      if (!Number.isSafeInteger(judgeCount) || judgeCount < 1 || judgeCount > 250) {
+        notice('Choose a Simulation Judge DB size from 1 to 250.', 'error'); return;
+      }
+      busy = true;
+      node('jmSimulationSetup').disabled = true;
+      try {
+        const result = await request('/api/judge-management-environment/simulation', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ date, judgeCount })
+        });
+        notice(`Simulation Judge DB set up with ${result.judgeCount} judges and ${result.priorExperienceCount} baseline experience records.`, 'success');
+        await load();
+      } catch (error) {
+        notice(error.message, 'error');
+      } finally {
+        busy = false;
+        node('jmSimulationSetup').disabled = false;
+      }
+    });
+    node('jmSimulationDelete').addEventListener('click', async () => {
+      if (!isAdministrator() || busy || !confirm('Delete the entire shared Simulation Judge DB? All simulated judges and experience will be discarded. Simulation workspaces must be closed.')) return;
+      const confirmation = prompt('Type DELETE SIMULATION JUDGE DATABASE to continue.');
+      if (confirmation !== 'DELETE SIMULATION JUDGE DATABASE') return;
+      busy = true;
+      node('jmSimulationDelete').disabled = true;
+      try {
+        await request('/api/judge-management-environment/simulation', {
+          method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirmation })
+        });
+        notice('The shared Simulation Judge DB was deleted.', 'success');
+        await load();
+      } catch (error) {
+        notice(error.message, 'error');
+      } finally {
+        busy = false;
+        node('jmSimulationDelete').disabled = false;
+      }
+    });
     function renderServicePackets() {
       node('jmServicePacketsBody').innerHTML = servicePackets.map((record) => {
         const packet = record.packet;
@@ -273,6 +368,34 @@
       serviceOpen = false; node('jmServiceForm').hidden = true;
       if (data) { for (const field of fields) node(`jmAlias-${field}`).value = data.aliases[field].join(', '); }
       return true;
+    }
+    const isAdministrator = () => Boolean(root.BrowserSession?.hasRole?.('administrator'));
+    function selectedEnvironment() {
+      const current = new URL(root.location?.href || 'http://localhost/tournament-management/');
+      return current.searchParams.get('judgeEnvironment') ||
+        (current.searchParams.has('simulationWorkspaceId') ? 'simulation' : 'live');
+    }
+    function setEnvironmentInUrl(environment) {
+      if (!root.location || !root.history) return;
+      const current = new URL(root.location.href);
+      current.searchParams.set('judgeEnvironment', environment);
+      root.history.replaceState(null, '', `${current.pathname}${current.search}${current.hash}`);
+    }
+    function updateEnvironmentControls(status) {
+      const administrator = isAdministrator();
+      const environment = selectedEnvironment();
+      node('jmEnvironmentControls').hidden = !administrator;
+      node('jmEnvironment').value = environment;
+      node('jmSimulationDateLabel').hidden = !administrator || environment !== 'simulation' || status.simulationConfigured;
+      node('jmSimulationJudgeCountLabel').hidden = !administrator || environment !== 'simulation' || status.simulationConfigured;
+      node('jmSimulationSetup').hidden = !administrator || environment !== 'simulation' || status.simulationConfigured;
+      node('jmSimulationDelete').hidden = !administrator || environment !== 'simulation' || !status.simulationConfigured;
+      node('jmSimulationDelete').disabled = busy;
+      node('jmEnvironmentStatus').textContent = environment === 'simulation'
+        ? status.simulationConfigured ? 'Simulation judge pool is set up.' : 'Simulation judge pool is not set up.'
+        : 'Using the Tournament judge pool.';
+      if (!node('jmSimulationDate').value) node('jmSimulationDate').value = new Date().toISOString().slice(0, 10);
+      if (!node('jmSimulationJudgeCount').value) node('jmSimulationJudgeCount').value = '180';
     }
     async function write(url, method, body, message, form = false) {
       if (!data || busy) return;
@@ -410,6 +533,20 @@
       return write('/api/judge-management/experience/simulation-reset', 'DELETE',
         { confirmedReset: true, eventId, experienceIds: [...simulationResetSelection.keys()] },
         (result) => `Reset ${result.removed} simulated service ${result.removed === 1 ? 'entry' : 'entries'}. You can now repeat the test.`);
+    });
+    node('jmExperienceSimulationEvent').addEventListener('change', render);
+    node('jmExperienceApproveSimulation').addEventListener('click', () => {
+      if (!data?.simulationMode || busy) return;
+      const eventId = node('jmExperienceSimulationEvent').value;
+      const event = (data.experience || []).find((record) => record.eventId === eventId && record.source === 'SIMULATION');
+      const pendingCount = (data.experience || []).filter((record) =>
+        record.eventId === eventId && record.source === 'SIMULATION' && !record.logVerified && !record.rejectedAt).length;
+      if (!eventId || !event || !pendingCount) return;
+      if (!canLeave()) return;
+      if (!confirm(`Approve ${pendingCount} pending simulated service ${pendingCount === 1 ? 'record' : 'records'} for ${event.eventName}? Reject any exceptions individually first.`)) return;
+      return write('/api/judge-management/experience/verify-simulation', 'POST',
+        { confirmedApproval: true, eventId },
+        (result) => `Approved ${result.approved} simulated service ${result.approved === 1 ? 'record' : 'records'}.`);
     });
     node('jmExperienceBody').addEventListener('click', (event) => {
       if (busy) return;

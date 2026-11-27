@@ -109,10 +109,6 @@
     .panel-heading button { min-height: 28px; padding: 3px 10px; font-size: 12px; font-weight: 600; border-radius: 5px; }
     .run-history { max-height: 280px; overflow-y: auto; margin-top: 12px; }
     .run-history label { display: flex; align-items: center; padding: 8px 0; }
-    #judgeLifecycleHistory { overflow-x: auto; }
-    #judgeLifecycleHistory table { width: 100%; border-collapse: collapse; font-size: 12px; }
-    #judgeLifecycleHistory th, #judgeLifecycleHistory td { padding: 8px; border-bottom: 1px solid var(--line); text-align: left; }
-    #judgeLifecycleHistory td { overflow-wrap: anywhere; }
     input[type="checkbox"] { width: auto; min-height: auto; }
     #runLog li { margin-bottom: 8px; overflow-wrap: anywhere; }
     dialog { max-width: 560px; border: 1px solid var(--line); border-radius: 12px; padding: 24px; }
@@ -134,7 +130,7 @@
   <header>
     <div>
       <h1>Tournament Simulator</h1>
-      <div class="subtle" style="color:#d1dbea">Isolated rehearsal — divisions roll onto rings as capacity opens, without changing the saved event</div>
+      <div class="subtle" style="color:#d1dbea">Isolated rehearsal — divisions roll onto rings as capacity opens, without changing the simulated tournament</div>
     </div>
     <div>
       <time id="systemClock" class="subtle" aria-label="Current local time"></time>
@@ -156,30 +152,19 @@
         <select id="runSelect"><option value="">Select a saved simulation</option></select>
       </label>
       <button id="refreshRunsButton" type="button">Refresh history</button>
-      <p class="subtle">Runs are ordered by tournament date. Only the latest simulated tournament can be reset or deleted, so earlier tournaments remain in the judge lifecycle history. Stop a running simulation before resetting or deleting it. Saved event selects the source tournament for a new run.</p>
+      <p class="subtle">Runs are ordered by tournament date. Only the latest run can be reset. Unstarted runs can be deleted; the last completed run with judging service records can be deleted only after every run is stopped. Earlier service history is retained.</p>
       <div class="actions">
-        <button id="selectAllRunsButton" type="button">Select latest</button>
+        <button id="selectAllRunsButton" type="button">Select all deletable</button>
         <button id="clearRunSelectionButton" type="button">Clear selection</button>
-        <button id="deleteSelectedRunsButton" type="button" class="danger" disabled>Delete latest tournament</button>
+        <button id="deleteSelectedRunsButton" type="button" class="danger" disabled>Delete selected runs</button>
       </div>
       <div id="runHistory" class="run-history">Loading history...</div>
       </div>
     </section>
-    <section class="panel" aria-labelledby="judgeLifecycleTitle">
-      <div class="panel-heading">
-        <h2 id="judgeLifecycleTitle">Simulated judge life</h2>
-        <button id="refreshJudgeLifecycleButton" type="button">Refresh judge history</button>
-      </div>
-      <p class="subtle">Fabricated, unverified judge service is created only when a simulation completes. Each event uses its run GUID and remains separate from production judge records.</p>
-      <label>Fabricated judge
-        <select id="judgeLifecycleSelect"><option value="">Complete a simulated tournament first</option></select>
-      </label>
-      <div id="judgeLifecycleHistory" class="run-history">No simulated judge experience loaded.</div>
-    </section>
     <section class="panel" aria-labelledby="setup-title">
       <h2 id="setup-title">Create a run</h2>
       <div class="controls">
-        <label>Saved event
+        <label>Simulated tournament
           <select id="eventSelect"><option value="">Loading events…</option></select>
         </label>
         <label>Scenario seed
@@ -248,13 +233,20 @@
   </main>
   <script>
     const $ = (id) => document.getElementById(id);
-    const runStorageKey = 'tournament-simulator-current-run';
+    const workspaceParams = new URLSearchParams(location.search);
+    const simulationWorkspaceId = workspaceParams.get('simulationWorkspaceId') || '';
+    const workspaceMode = Boolean(simulationWorkspaceId);
+    if (workspaceMode) {
+      $('speedSelect').value = '5';
+    }
+    const runStorageKey = workspaceMode
+      ? `tournament-simulator-current-run:${simulationWorkspaceId}`
+      : 'tournament-simulator-current-run';
     let activeRunId = localStorage.getItem(runStorageKey) || '';
     let refreshTimer;
     let speedChangePending = false;
     let selectionVersion = 0;
     let savedRuns = [];
-    let judgeLifecycleRecords = [];
     const selectedRunIds = new Set();
     let deletingRuns = false;
     let displayedRun = null;
@@ -277,24 +269,37 @@
       });
     }
 
+    function isDeletableRun(run) {
+      return run?.canDelete === true && ['created', 'complete'].includes(run.status);
+    }
+
     function renderHistorySelection() {
       const history = $('runHistory');
+      const activeRunsPresent = savedRuns.some((run) => ['running', 'paused', 'day-break'].includes(run.status));
+      const lastServiceRunId = savedRuns.find((run) =>
+        run.status === 'complete' && run.hasJudgeServiceRecords)?.runId;
       history.replaceChildren();
       if (!savedRuns.length) history.textContent = 'No saved simulations.';
       for (const run of savedRuns) {
-        const isLatest = run.runId === savedRuns[0].runId;
+        const canDelete = isDeletableRun(run);
         const label = document.createElement('label');
         const checkbox = document.createElement('input');
         checkbox.type = 'checkbox';
         checkbox.checked = selectedRunIds.has(run.runId);
-        checkbox.disabled = deletingRuns || run.status === 'running' || !isLatest;
+        checkbox.disabled = deletingRuns || !canDelete;
         checkbox.addEventListener('change', () => {
           if (checkbox.checked) selectedRunIds.add(run.runId);
           else selectedRunIds.delete(run.runId);
           updateHistoryButtons();
         });
         const text = document.createElement('span');
-        text.textContent = `${runHistoryLabel(run)}${isLatest ? ' - latest; reset/delete allowed' : ' - earlier; retained for judge history'}`;
+        const retention = canDelete && run.status === 'created' ? ' - not started; delete allowed'
+          : canDelete ? ' - last completed service run; delete allowed'
+          : activeRunsPresent && run.runId === lastServiceRunId ? ' - stop all runs before rollback'
+          : run.hasJudgeServiceRecords ? ' - earlier service history; retained'
+            : run.status === 'complete' ? ' - complete without judging service records'
+              : ' - no completed judging service records';
+        text.textContent = `${runHistoryLabel(run)}${retention}`;
         label.append(checkbox, text);
         history.append(label);
       }
@@ -302,13 +307,13 @@
     }
 
     function updateHistoryButtons() {
-      const latest = savedRuns[0];
-      if (latest && (selectedRunIds.size !== 1 || !selectedRunIds.has(latest.runId))) {
+      const selectedRuns = savedRuns.filter((run) => selectedRunIds.has(run.runId));
+      if (selectedRunIds.size && (selectedRuns.length !== selectedRunIds.size ||
+          selectedRuns.some((run) => !isDeletableRun(run)))) {
         selectedRunIds.clear();
       }
-      $('deleteSelectedRunsButton').disabled = deletingRuns || !latest ||
-        latest.status === 'running' || !selectedRunIds.has(latest.runId);
-      $('selectAllRunsButton').disabled = deletingRuns || !latest || latest.status === 'running';
+      $('deleteSelectedRunsButton').disabled = deletingRuns || !selectedRunIds.size;
+      $('selectAllRunsButton').disabled = deletingRuns || !savedRuns.some(isDeletableRun);
       $('clearRunSelectionButton').disabled = deletingRuns || !selectedRunIds.size;
       $('refreshRunsButton').disabled = deletingRuns;
     }
@@ -316,71 +321,6 @@
     function runHistoryLabel(run) {
       const date = run.tournamentDate ? `${run.tournamentDate} - ` : '';
       return `${date}${run.sourceEventName} - ${run.status} - ${run.runId.slice(0, 8)}${run.createdAt ? ` - ${new Date(run.createdAt).toLocaleString()}` : ''}`;
-    }
-
-    function renderJudgeLifecycle() {
-      const select = $('judgeLifecycleSelect');
-      const selectedId = select.value;
-      const judges = new Map();
-      for (const record of judgeLifecycleRecords) {
-        if (!judges.has(record.associationId)) {
-          judges.set(record.associationId, {
-            name: record.judgeName,
-            recordCount: 0,
-            eventIds: new Set()
-          });
-        }
-        const judge = judges.get(record.associationId);
-        judge.recordCount += 1;
-        judge.eventIds.add(record.eventId);
-      }
-      select.replaceChildren();
-      const placeholder = document.createElement('option');
-      placeholder.value = '';
-      placeholder.textContent = judges.size ? 'Select a fabricated judge' : 'Complete a simulated tournament first';
-      select.append(placeholder);
-      for (const [associationId, judge] of [...judges].sort(([a], [b]) => a.localeCompare(b))) {
-        const option = document.createElement('option');
-        option.value = associationId;
-        option.textContent = `${judge.name} (${associationId}) - ${judge.eventIds.size} events`;
-        select.append(option);
-      }
-      if (judges.has(selectedId)) select.value = selectedId;
-      const history = $('judgeLifecycleHistory');
-      history.replaceChildren();
-      const records = judgeLifecycleRecords.filter((record) => record.associationId === select.value);
-      if (!records.length) {
-        history.textContent = 'Select a fabricated judge to view service across simulated tournaments.';
-        return;
-      }
-      const table = document.createElement('table');
-      const headers = ['Event date', 'Event GUID', 'Type', 'Role', 'Phase', 'Verification'];
-      const head = document.createElement('tr');
-      for (const title of headers) {
-        const cell = document.createElement('th');
-        cell.textContent = title;
-        head.append(cell);
-      }
-      table.append(head);
-      for (const record of records) {
-        const row = document.createElement('tr');
-        for (const value of [
-          record.eventDate, record.eventId, record.eventScope, record.role, record.phase, 'Not verified'
-        ]) {
-          const cell = document.createElement('td');
-          cell.textContent = value;
-          row.append(cell);
-        }
-        table.append(row);
-      }
-      history.append(table);
-    }
-
-    async function loadJudgeLifecycle() {
-      const data = await api('/api/simulator/judge-lifecycle');
-      if (!Array.isArray(data.records)) throw new Error('Invalid simulated judge history returned by server.');
-      judgeLifecycleRecords = data.records;
-      renderJudgeLifecycle();
     }
 
     function clearRunDisplay() {
@@ -410,8 +350,9 @@
       if (!Array.isArray(data.runs)) throw new Error('Invalid simulator history returned by server.');
       savedRuns = data.runs;
       for (const id of selectedRunIds) {
-        if (savedRuns[0]?.runId !== id ||
-            !savedRuns.some((run) => run.runId === id && run.status !== 'running')) selectedRunIds.delete(id);
+        if (!savedRuns.some((run) => run.runId === id && isDeletableRun(run))) {
+          selectedRunIds.delete(id);
+        }
       }
       renderHistorySelection();
       const select = $('runSelect');
@@ -455,12 +396,19 @@
     setInterval(updateSystemClock, 1000);
 
     function updateAudienceViewLink() {
-      $('audienceViewLink').href = activeRunId
-        ? `/audience-monitor/?simulatorRunId=${encodeURIComponent(activeRunId)}`
-        : '/audience-monitor/';
-      $('headTableLink').href = activeRunId
-        ? `/tournament-management/?view=head-table&simulatorRunId=${encodeURIComponent(activeRunId)}`
-        : '/tournament-management/?view=head-table';
+      const audienceUrl = new URL('/audience-monitor/', location.origin);
+      const headTableUrl = new URL('/tournament-management/', location.origin);
+      if (activeRunId) {
+        audienceUrl.searchParams.set('simulatorRunId', activeRunId);
+        headTableUrl.searchParams.set('simulatorRunId', activeRunId);
+      }
+      if (workspaceMode) {
+        audienceUrl.searchParams.set('simulationWorkspaceId', simulationWorkspaceId);
+        headTableUrl.searchParams.set('simulationWorkspaceId', simulationWorkspaceId);
+      }
+      headTableUrl.searchParams.set('view', 'head-table');
+      $('audienceViewLink').href = audienceUrl.href;
+      $('headTableLink').href = headTableUrl.href;
     }
 
     function showNotice(message, isError = true) {
@@ -600,7 +548,7 @@
       $('stopButton').disabled = !['running', 'paused', 'created'].includes(run.status);
       const latestRun = savedRuns[0]?.runId === run.runId;
       $('resetButton').disabled = !hasRun || run.status === 'running' || !latestRun;
-      $('deleteButton').disabled = !hasRun || run.status === 'running' || !latestRun;
+      $('deleteButton').disabled = !hasRun || !isDeletableRun(savedRun);
       renderRunLog(run);
       if (['complete', 'failed', 'stopped', 'day-break'].includes(run.status)) clearInterval(refreshTimer);
     }
@@ -637,8 +585,9 @@
 
     $('selectAllRunsButton').addEventListener('click', () => {
       selectedRunIds.clear();
-      const latest = savedRuns[0];
-      if (latest && latest.status !== 'running') selectedRunIds.add(latest.runId);
+      for (const run of savedRuns) {
+        if (isDeletableRun(run)) selectedRunIds.add(run.runId);
+      }
       renderHistorySelection();
     });
     $('clearRunSelectionButton').addEventListener('click', () => {
@@ -646,19 +595,30 @@
       renderHistorySelection();
     });
     $('deleteSelectedRunsButton').addEventListener('click', async () => {
-      const latest = savedRuns[0];
-      if (deletingRuns) return;
-      if (latest?.status === 'running') {
-        showNotice('Run is running; pause or stop it first.', true);
+      const selectedRuns = savedRuns.filter((run) => selectedRunIds.has(run.runId));
+      if (selectedRuns.some((run) => ['running', 'paused', 'day-break'].includes(run.status))) {
+        showNotice('Stop the selected active simulated tournament first.', true);
         renderHistorySelection();
         return;
       }
-      if (selectedRunIds.size !== 1 || !latest || !selectedRunIds.has(latest.runId)) {
-        showNotice('Only the latest simulated tournament can be deleted.', true);
+      if (savedRuns.some((run) => ['running', 'paused', 'day-break'].includes(run.status)) &&
+          selectedRuns.some((run) => run.status !== 'created')) {
+        showNotice('Stop every simulated tournament before deleting the last completed service run.', true);
+        renderHistorySelection();
+        return;
+      }
+      if (deletingRuns) return;
+      if (!selectedRunIds.size || selectedRuns.length !== selectedRunIds.size ||
+          selectedRuns.some((run) => !isDeletableRun(run))) {
+        showNotice('Select unstarted runs or the last completed run that supplied judging service records.', true);
         return;
       }
       const ids = [...selectedRunIds];
-      if (!confirm(`Delete the latest simulated tournament, ${latest.sourceEventName} (${latest.tournamentDate || 'date unavailable'}), and its isolated data? Earlier simulated tournaments are retained for the judge lifecycle. This cannot be undone; the real tournament is unchanged.`)) return;
+      const serviceRunSelected = selectedRuns.some((run) => run.hasJudgeServiceRecords);
+      const serviceWarning = serviceRunSelected
+        ? 'Earlier service history will be retained.'
+        : 'These runs have not started and have no judging service records.';
+      if (!confirm(`Delete ${ids.length} selected simulator run${ids.length === 1 ? '' : 's'} and their isolated data? ${serviceWarning} This cannot be undone; the real tournament is unchanged.`)) return;
       deletingRuns = true;
       renderHistorySelection();
       const failures = [];
@@ -668,6 +628,9 @@
           try {
             const current = await api(`/api/simulator/runs/${encodeURIComponent(id)}`);
             if (current.status === 'running') throw new Error('Run is running; pause or stop it first.');
+            if (!['created', 'complete'].includes(current.status)) {
+              throw new Error('Only unstarted runs or the last completed service run can be deleted.');
+            }
             await api(`/api/simulator/runs/${encodeURIComponent(id)}`, 'DELETE');
             selectedRunIds.delete(id);
             deleted += 1;
@@ -716,7 +679,7 @@
       for (const eventName of list.events || []) {
         const option = document.createElement('option');
         option.value = eventName;
-        option.textContent = `${eventName}${eventName === active.activeEvent ? ' (active event — source remains unchanged)' : ''}`;
+        option.textContent = `${eventName}${eventName === active.activeEvent ? ' (active simulated tournament)' : ''}`;
         select.append(option);
       }
       if (!select.options.length) {
@@ -810,7 +773,11 @@
 
     $('deleteButton').addEventListener('click', async () => {
       if (!activeRunId || $('deleteButton').disabled) return;
-      if (!confirm('Delete this simulator run and its isolated data?')) return;
+      const run = savedRuns.find((entry) => entry.runId === activeRunId);
+      const message = run?.status === 'created'
+        ? 'Delete this unstarted simulator run? It has no judging service records.'
+        : 'Delete the last completed simulated tournament that supplied judging service records? Earlier service history is retained.';
+      if (!confirm(message)) return;
       try {
         await api(`/api/simulator/runs/${activeRunId}`, 'DELETE');
         selectRun('');
@@ -830,14 +797,7 @@
         if (activeRunId) beginPolling();
       } catch (error) { showNotice(error.message); }
     });
-    $('judgeLifecycleSelect').addEventListener('change', renderJudgeLifecycle);
-    $('refreshJudgeLifecycleButton').addEventListener('click', async () => {
-      try { await loadJudgeLifecycle(); }
-      catch (error) { $('judgeLifecycleHistory').textContent = error.message; }
-    });
-
     updateAudienceViewLink();
-    loadJudgeLifecycle().catch((error) => { $('judgeLifecycleHistory').textContent = error.message; });
     Promise.all([loadEvents(), loadRuns()]).then(() => { if (activeRunId) beginPolling(); })
       .catch((error) => showNotice(error.message));
   </script>

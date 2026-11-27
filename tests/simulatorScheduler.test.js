@@ -46,6 +46,8 @@ function fixture(t, { completeAfter = Infinity, failRing, failPersistence, befor
       assignments: { rings: Object.fromEntries(rings.map((ring) => [ring.ringId, {}])) }
     }),
     isLatestRun() { return true; },
+    isLastCompletedRunWithJudgeService() { return true; },
+    canDeleteRun() { return true; },
     getJudgeExperience: () => ({ records: [] }),
     saveJudgeExperience() {},
     resetRun() {},

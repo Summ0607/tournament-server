@@ -7,7 +7,7 @@
   <script src="/assets/embedded-administration.js"></script>
   <script src="/assets/browser-session.js"></script>
   <style>
-    :root { color-scheme: light; font-family: "Segoe UI", Arial, sans-serif; color: #17212b; background: #f3f6f9; }
+    :root { color-scheme: light; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #1d2734; background: #f3f6f9; }
     * { box-sizing: border-box; }
     body { margin: 0; padding: 24px; }
     main { max-width: 1000px; margin: 0 auto; }
@@ -17,12 +17,18 @@
     .intro { margin-bottom: 18px; border-left: 5px solid #2463a5; }
     .intro p { margin: 0; color: #3e4d5b; }
     .panel + .panel { margin-top: 18px; }
-    .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-    label { display: grid; gap: 6px; font-weight: 600; }
+    .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
+    label { display: grid; gap: 4px; font-weight: 600; }
     input, select, button { font: inherit; }
     input, select { width: 100%; min-height: 42px; padding: 8px 10px; border: 1px solid #8a9baa; border-radius: 6px; background: #fff; }
-    .preview { margin: 18px 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-    .metric { padding: 12px; border-radius: 8px; background: #edf4fb; }
+    .form-section { display: grid; gap: 10px; padding: 12px; border: 1px solid #d5dee7; border-radius: 8px; background: #fff; }
+    .form-section h3 { margin: 0; font-size: 15px; }
+    #setupForm { display: grid; gap: 12px; }
+    .ring-proposal { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: baseline; padding: 9px 11px; border: 1px solid #d7e5f4; border-radius: 7px; background: #f1f7fd; }
+    .ring-proposal strong { color: #234f7b; }
+    .ring-proposal small { grid-column: 2; color: #526270; }
+    .preview { margin: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+    .metric { padding: 9px; border-radius: 7px; background: #edf4fb; }
     .metric span { display: block; color: #415261; font-size: .9rem; }
     .metric strong { display: block; margin-top: 5px; font-size: 1.25rem; }
     .metric small { display: block; margin-top: 4px; color: #526270; line-height: 1.35; }
@@ -34,13 +40,49 @@
     #notice[data-state="success"] { color: #17613c; }
     .workspace-list { display: grid; gap: 12px; padding: 0; list-style: none; }
     .workspace-item { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px; border: 1px solid #d5dee7; border-radius: 8px; }
+    .workspace-item[data-selected="true"] { border-color: #2463a5; box-shadow: 0 0 0 2px rgba(36, 99, 165, .16); }
     .workspace-item p { margin: 4px 0; color: #415261; }
     .workspace-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .workspace-actions button,
+    .workspace-settings summary { min-height: 30px; padding: 4px 10px; border: 1px solid #8a9baa; border-radius: 4px; color: #243140; background: #f5f7fa; font: inherit; font-size: 13px; font-weight: 400; box-shadow: none; }
+    .workspace-settings { margin-top: 0; }
+    .workspace-settings summary { display: inline-block; cursor: pointer; }
+    .workspace-settings form { margin-top: 10px; }
+    .workspace-settings .settings-note { grid-column: 1 / -1; margin: 0; }
     .muted { color: #526270; }
+    .form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 0; }
+    .form-actions button { min-height: 30px; padding: 4px 10px; border: 1px solid #8a9baa; border-radius: 4px; background: #f5f7fa; color: #243140; font: inherit; font-size: 13px; font-weight: 400; box-shadow: none; }
+    .form-actions button:disabled { opacity: .55; cursor: not-allowed; }
+    html.embedded-administration body { padding: 0; background: #fff; }
+    html.embedded-administration #browserSessionBar { display: none; }
+    html.embedded-administration main { max-width: none; margin: 0; }
+    html.embedded-administration .intro { display: none; }
+    html.embedded-administration .panel { padding: 0; border: 0; border-radius: 0; }
+    html.embedded-administration .panel + .panel { margin-top: 24px; }
+    html.embedded-administration .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+    html.embedded-administration .form-section { padding: 10px; gap: 8px; }
+    html.embedded-administration .form-section h3 { font-size: 14px; }
+    html.embedded-administration h2 { font-size: 15px; font-weight: 600; }
+    html.embedded-administration label { min-width: 0; color: #526174; font-size: 12px; font-weight: 400; letter-spacing: normal; text-transform: none; }
+    html.embedded-administration input,
+    html.embedded-administration select { min-height: 38px; padding: 0 10px; border-color: #c7cfda; border-radius: 8px; color: #20334e; font-size: 13px; font-weight: 400; }
+    html.embedded-administration .preview { gap: 7px; }
+    html.embedded-administration .metric { padding: 8px; }
+    html.embedded-administration .metric span { font-size: 11px; }
+    html.embedded-administration .metric strong { margin-top: 3px; font-size: 1.1rem; }
+    html.embedded-administration .metric small { font-size: 10px; }
+    html.embedded-administration .ring-proposal { padding: 8px 10px; font-size: 12px; }
+    html.embedded-administration .workspace-item { background: #fff; }
+    html.embedded-administration .muted { color: #53637a; }
     @media (max-width: 720px) {
       body { padding: 12px; }
       .form-grid, .preview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .workspace-item { align-items: flex-start; flex-direction: column; }
+    }
+    @media (max-width: 520px) {
+      .form-grid, .preview { grid-template-columns: minmax(0, 1fr); }
+      .ring-proposal { grid-template-columns: minmax(0, 1fr); }
+      .ring-proposal small { grid-column: 1; }
     }
   </style>
 </head>
@@ -48,77 +90,152 @@
   <main>
     <section class="intro">
       <h1>Simulation Setup</h1>
-      <p>Create a durable, isolated event with generated competitors, volunteers, the fixed 180-judge pool, and starting experience. Live tournament and Judge Management data are not used or changed. The simulation opens in a separate local window.</p>
+      <p>Create a durable, isolated event with generated competitors and volunteers from the shared Simulation Judge DB. Use the standard Divisions, Ring Judges, and Judge Assignments screens to prepare it, then run it in Tournament Simulator. Live tournament and Judge Management data are not used or changed.</p>
     </section>
 
-    <section class="panel" aria-labelledby="createHeading">
-      <h2 id="createHeading">Create a simulation</h2>
+    <section class="panel" id="createPanel" aria-labelledby="createHeading">
+      <h2 id="createHeading" title="A shared Simulation Judge DB is required (1-250 judges; default 180; experience seeded for 30%). Competitors and volunteers are generated from it, separate from live tournament data.">Create Simulated Tournament</h2>
       <form id="setupForm">
-        <div class="form-grid">
-          <label>Event name
-            <input id="eventName" name="name" required maxlength="80" value="Regional Simulation">
-          </label>
-          <label>Event date
-            <input id="eventDate" name="eventDate" type="date" min="2020-01-01" required>
-          </label>
-          <label>Event type
-            <select id="scope" name="scope">
-              <option value="regional">Regional</option>
-              <option value="national">National</option>
-              <option value="world">World</option>
-              <option value="in-house">In-House</option>
-            </select>
-          </label>
-          <label>Tournament days
-            <select id="tournamentDays" name="tournamentDays">
-              <option value="1">One day</option>
-              <option value="2">Two days</option>
-            </select>
-          </label>
-          <label>Competitors
-            <input id="competitorCount" name="competitorCount" type="number" min="1" max="646" step="1" value="600" required>
-          </label>
-        </div>
+        <section class="form-section" aria-labelledby="tournamentDetailsHeading">
+          <h3 id="tournamentDetailsHeading">Tournament details</h3>
+          <div class="form-grid">
+            <label>Name
+              <input id="eventName" name="name" required maxlength="80">
+            </label>
+            <label>Location
+              <input id="eventLocation" name="location" maxlength="120">
+            </label>
+            <label>Date
+              <input id="eventDate" name="eventDate" type="date" min="2020-01-01" required>
+            </label>
+            <label>Event type
+              <select id="scope" name="scope" required>
+                <option value="" selected disabled>Choose event type</option>
+                <option value="regional">Regional</option>
+                <option value="national">National</option>
+                <option value="world">World</option>
+                <option value="in-house">In-House</option>
+              </select>
+            </label>
+            <label>Format
+              <select id="tournamentDays" name="tournamentDays">
+                <option value="1">One day</option>
+                <option value="2">Two days</option>
+              </select>
+            </label>
+          </div>
+        </section>
+        <section class="form-section" aria-labelledby="tournamentSetupHeading">
+          <h3 id="tournamentSetupHeading">Tournament setup</h3>
+          <div class="form-grid">
+            <label>Registration size preset
+              <select id="competitorPreset" name="competitorPreset" title="Choose one of the standard registration sizes or enter a custom count.">
+                <option value="">Choose preset or enter custom count</option>
+                <option value="120">120 competitors</option>
+                <option value="240">240 competitors</option>
+                <option value="400">400 competitors</option>
+                <option value="650">650 competitors</option>
+                <option value="860">860 competitors</option>
+                <option value="1075">1,075 competitors</option>
+              </select>
+            </label>
+            <label>Competitors
+              <input id="competitorCount" name="competitorCount" type="number" min="1" max="1075" step="1" required title="Choose a whole number from 1 to 1,075. Competitors and volunteers are generated for this event.">
+            </label>
+          </div>
+          <div class="ring-proposal" aria-live="polite">
+            <strong>Proposed ring configuration</strong>
+            <span id="proposedRingConfig">Enter competitor count to calculate.</span>
+            <small>Competitor count determines the proposed layout; ring configuration is not editable.</small>
+          </div>
+        </section>
         <div class="preview" aria-live="polite">
-          <div class="metric"><span>Calculated rings</span><strong id="ringPreview">20</strong></div>
-          <div class="metric"><span>Judge coverage target</span><strong id="judgeTargetPreview">168</strong><small id="judgeCoverageBreakdown">122 event volunteers + 46 competitors</small></div>
-          <div class="metric"><span>Added support volunteers</span><strong id="supportPreview">30-33</strong><small>Setup/teardown, security, operations, awards, medical</small></div>
-          <div class="metric"><span>Event volunteers</span><strong id="volunteerPreview">152-155</strong></div>
+          <div class="metric" title="Layouts are selected from 2 x 2, 2 x 3, 3 x 4, 4 x 4, 4 x 5, and 5 x 5 rings. Estimates assume four GUP divisions of seven competitors per ring."><span>Calculated rings</span><strong id="ringPreview">16</strong><small id="ringLayoutPreview">4 x 4 layout</small></div>
+          <div class="metric" title="The target is 110% of the calculated ring configuration. Eligible event volunteers and competitors are checked against the shared Simulation Judge DB. Shortfalls do not prevent creation."><span>Judge coverage target</span><strong id="judgeTargetPreview">135</strong><small id="judgeCoverageBreakdown">89 event volunteers + 46 competitors</small></div>
+          <div class="metric" title="Generated support roles include setup and teardown, security, operations, awards, and medical."><span>Added support volunteers</span><strong id="supportPreview">28-31</strong><small>Estimated range</small></div>
+          <div class="metric" title="Total generated event volunteers, including judging and support volunteers."><span>Event volunteers</span><strong id="volunteerPreview">117-120</strong></div>
         </div>
-        <p class="muted">Each simulation still has the fixed 180-judge directory and 54 starting experience records. Eligible competitor judges count toward coverage and are not duplicated as judging volunteers.</p>
-        <button id="createButton" type="submit">Create isolated simulation</button>
-        <p id="notice" role="status" aria-live="polite"></p>
+        <div class="form-actions">
+          <button id="createButton" type="submit" disabled>Create Tournament</button>
+          <button id="backButton" type="button" hidden>Cancel / Back</button>
+        </div>
       </form>
     </section>
 
-    <section class="panel" aria-labelledby="existingHeading">
-      <h2 id="existingHeading">Saved simulations</h2>
-      <p class="muted">Saved workspaces remain available after a server restart. Open one to start its isolated local simulator.</p>
+    <section class="panel" id="existingPanel" aria-labelledby="existingHeading">
+      <h2 id="existingHeading" title="Saved workspaces persist after a server restart. Open one to continue preparing or running it.">Saved simulations</h2>
       <ul id="workspaceList" class="workspace-list"></ul>
       <p id="emptyState" class="muted" hidden>No simulations have been created yet.</p>
     </section>
+    <p id="notice" role="status" aria-live="polite"></p>
   </main>
   <script>
     (() => {
       const byId = (id) => document.getElementById(id);
+      const params = new URLSearchParams(location.search || '');
+      const embeddedAdministration = typeof window !== 'undefined' && window.parent !== window &&
+        params.get('embedded') === '1';
+      const managerOnly = params.get('mode') === 'manager';
+      const createOnly = params.get('mode') === 'create';
+      byId('createPanel').hidden = managerOnly;
+      byId('existingPanel').hidden = createOnly;
       const form = byId('setupForm');
       const notice = byId('notice');
       const list = byId('workspaceList');
+      const competitorCountInput = byId('competitorCount');
+      const competitorPreset = byId('competitorPreset');
+      const eventNameInput = byId('eventName');
+      const eventDateInput = byId('eventDate');
+      const scopeInput = byId('scope');
+      const createButton = byId('createButton');
+      const backButton = byId('backButton');
+      const registrationSizes = new Set(['120', '240', '400', '650', '860', '1075']);
       const emptyState = byId('emptyState');
-      const today = new Date();
-      byId('eventDate').value = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+      let selectedWorkspaceId = params.get('selectedWorkspaceId') || '';
+      if (managerOnly) {
+        byId('existingHeading').hidden = true;
+        emptyState.textContent = selectedWorkspaceId
+          ? 'The selected simulation is unavailable. Choose another tournament.'
+          : 'Select a simulated tournament from the Tournament picker.';
+      }
+      let createInProgress = false;
+      backButton.hidden = !embeddedAdministration || managerOnly;
+      if (embeddedAdministration && !managerOnly) {
+        backButton.addEventListener('click', () => {
+          window.parent.postMessage({ type: 'simulation-setup-cancel' }, location.origin);
+        });
+      }
 
-      function ringCount(count) {
-        return Math.max(4, Math.ceil((count * 0.65 / 21) / 4) * 4);
+      const ringConfigurations = [
+        { rows: 2, columns: 2, ringCount: 4 },
+        { rows: 2, columns: 3, ringCount: 6 },
+        { rows: 3, columns: 4, ringCount: 12 },
+        { rows: 4, columns: 4, ringCount: 16 },
+        { rows: 4, columns: 5, ringCount: 20 },
+        { rows: 5, columns: 5, ringCount: 25 }
+      ];
+
+      function ringConfiguration(count) {
+        const blackBeltCount = Math.round(count * 0.35);
+        const gupCount = count - blackBeltCount;
+        const requiredRings = Math.ceil(gupCount / 28);
+        return ringConfigurations.find((configuration) => configuration.ringCount >= requiredRings);
       }
 
       function updatePreview() {
         const count = Number(byId('competitorCount').value);
-        const rings = Number.isSafeInteger(count) && count > 0 ? ringCount(count) : 0;
+        const configuration = Number.isSafeInteger(count) && count > 0 && count <= 1075
+          ? ringConfiguration(count) : null;
+        const rings = configuration?.ringCount || 0;
+        byId('proposedRingConfig').textContent = configuration
+          ? `${configuration.columns} columns × ${configuration.rows} rows = ${rings} rings`
+          : 'Enter competitor count to calculate.';
         byId('ringPreview').textContent = rings ? String(rings) : '—';
+        byId('ringLayoutPreview').textContent = configuration
+          ? `${configuration.rows} x ${configuration.columns} layout` : '—';
         if (!rings) {
           byId('judgeTargetPreview').textContent = '—';
-          byId('judgeCoverageBreakdown').textContent = 'Enter a competitor count';
+          byId('judgeCoverageBreakdown').textContent = 'Enter 1-1075 competitors';
           byId('supportPreview').textContent = '—';
           byId('volunteerPreview').textContent = '—';
           return;
@@ -165,110 +282,319 @@
         container.append(link);
       }
 
-      function renderActions(item, actions, url = '') {
+      function judgeSetupUrl(id) {
+        const judgeUrl = new URL('/tournament-management/', location.origin);
+        judgeUrl.searchParams.set('view', 'judge-management');
+        judgeUrl.searchParams.set('simulationWorkspaceId', id);
+        return judgeUrl.href;
+      }
+
+      function judgeAssignmentsUrl(id) {
+        const assignmentsUrl = new URL('/tournament-management/', location.origin);
+        assignmentsUrl.searchParams.set('view', 'judge-assignments');
+        assignmentsUrl.searchParams.set('simulationWorkspaceId', id);
+        return assignmentsUrl.href;
+      }
+
+      function eventRosterUrl(id, eventName, view) {
+        const rosterUrl = new URL('/tournament-management/', location.origin);
+        rosterUrl.searchParams.set('view', view);
+        rosterUrl.searchParams.set('simulationWorkspaceId', id);
+        rosterUrl.searchParams.set('simulationEventName', eventName);
+        return rosterUrl.href;
+      }
+
+      function renderActions(item, actions, row) {
         actions.replaceChildren();
-        if (url) addOpenLink(actions, url, 'Open simulation');
-        else {
-          const button = document.createElement('button');
-          button.className = 'secondary';
-          button.type = 'button';
-          button.textContent = item.running ? 'Open simulation' : 'Start simulation';
-          button.addEventListener('click', () => openWorkspace(item, actions));
-          actions.append(button);
+        if (!managerOnly) {
+          addOpenLink(actions, judgeSetupUrl(item.id), 'Open judge setup');
+          addOpenLink(actions, eventRosterUrl(item.id, item.name, 'groups'), 'Open Tournament (Divisions)');
+          addOpenLink(actions, eventRosterUrl(item.id, item.name, 'ring-judges'), 'Open Ring Judges');
+          addOpenLink(actions, judgeAssignmentsUrl(item.id), 'Open judge assignments');
+          addOpenLink(actions, eventRosterUrl(item.id, item.name, 'competitors'), 'Open competitors');
+          addOpenLink(actions, eventRosterUrl(item.id, item.name, 'volunteers'), 'Open volunteers');
+          addOpenLink(actions, eventRosterUrl(item.id, item.name, 'results'), 'Open results');
+          const simulatorUrl = new URL('/tournament-management/', location.origin);
+          simulatorUrl.searchParams.set('view', 'simulator');
+          simulatorUrl.searchParams.set('simulationWorkspaceId', item.id);
+          addOpenLink(actions, simulatorUrl.href, 'Open tournament simulator');
         }
-        if (url || item.running) {
+        if (item.running) {
           const stop = document.createElement('button');
           stop.className = 'secondary';
           stop.type = 'button';
-          stop.textContent = 'Stop simulation';
-          stop.addEventListener('click', () => stopWorkspace(item, actions, stop));
+          stop.textContent = 'Close workspace';
+          stop.title = 'Releases the in-process workspace runtime. Stop or complete any active tournament run first.';
+          stop.addEventListener('click', () => closeWorkspace(item, actions, stop));
           actions.append(stop);
         }
+        const remove = document.createElement('button');
+        remove.className = 'secondary';
+        remove.type = 'button';
+        remove.textContent = 'Delete';
+        remove.disabled = Boolean(item.running || item.canDelete === false);
+        if (item.running) remove.title = 'Close the workspace before deleting it.';
+        else if (item.canDelete === false) remove.title = 'Stop every simulated tournament before deleting the entire simulation workspace.';
+        remove.addEventListener('click', () => deleteWorkspace(item, actions, remove, row));
+        actions.append(remove);
       }
 
-      async function openWorkspace(item, actions) {
-        const button = actions.querySelector('button');
+      async function closeWorkspace(item, actions, button) {
+        if (!confirm(`Close ${item.name}? This releases its in-process workspace runtime. Stop or complete any active tournament run first. Saved setup and run history remain.`)) return;
         button.disabled = true;
-        button.textContent = 'Starting…';
-        try {
-          const result = await api(`/${encodeURIComponent(item.id)}/open`, { method: 'POST' });
-          renderActions({ ...item, running: true }, actions, result.url);
-        } catch (error) {
-          renderActions(item, actions);
-          showNotice(error.message, 'error');
-        }
-      }
-
-      async function stopWorkspace(item, actions, button) {
-        button.disabled = true;
-        button.textContent = 'Stopping…';
+        button.textContent = 'Closing…';
         try {
           await api(`/${encodeURIComponent(item.id)}/stop`, { method: 'POST' });
-          renderActions({ ...item, running: false }, actions);
-          showNotice(`${item.name} is stopped. Its data remains saved.`, 'success');
+          await loadWorkspaces();
+          showNotice(`${item.name} is closed. Its setup and tournament history remain saved.`, 'success');
         } catch (error) {
           button.disabled = false;
-          button.textContent = 'Stop simulation';
+          button.textContent = 'Close workspace';
           showNotice(error.message, 'error');
         }
       }
 
-      function renderWorkspace(item, url = '') {
+      async function deleteWorkspace(item, actions, button, row) {
+        if (!confirm(`Delete "${item.name}" and its event roster and simulation data? The shared Simulation Judge DB will be retained. This cannot be undone.`)) return;
+        button.disabled = true;
+        button.textContent = 'Deleting…';
+        try {
+          await api(`/${encodeURIComponent(item.id)}`, { method: 'DELETE' });
+          if (selectedWorkspaceId === item.id) selectedWorkspaceId = '';
+          row.remove();
+          syncWorkspaceSelection();
+          emptyState.hidden = list.children.length > 0;
+          showNotice(`${item.name} and its isolated simulation data were deleted.`, 'success');
+          if (embeddedAdministration) {
+            window.parent.postMessage({ type: 'simulation-workspace-deleted', workspaceId: item.id }, location.origin);
+          }
+        } catch (error) {
+          button.disabled = false;
+          button.textContent = 'Delete';
+          showNotice(error.message, 'error');
+        }
+      }
+
+      function renderWorkspace(item) {
         const li = document.createElement('li');
         li.className = 'workspace-item';
         const details = document.createElement('div');
         const title = document.createElement('strong');
         title.textContent = item.name;
         const summary = document.createElement('p');
-        const staffing = Number.isSafeInteger(item.judgingVolunteerCount) &&
-          Number.isSafeInteger(item.supportVolunteerCount)
-          ? ` (${item.judgingVolunteerCount} judging + ${item.supportVolunteerCount} support)` : '';
-        summary.textContent = `${item.eventDate} · ${item.competitorCount} competitors · ${item.ringCount} rings · ${item.judgeCount} judges · ${item.volunteerCount} volunteers${staffing}`;
-        details.append(title, summary);
+        if (!managerOnly) {
+          const staffing = Number.isSafeInteger(item.judgingVolunteerCount) &&
+            Number.isSafeInteger(item.supportVolunteerCount)
+            ? ` (${item.judgingVolunteerCount} judging + ${item.supportVolunteerCount} support)` : '';
+          const divisions = Number.isSafeInteger(item.divisionCount) ? ` · ${item.divisionCount} divisions` : '';
+          const layout = Number.isSafeInteger(item.ringRows) && Number.isSafeInteger(item.ringColumns)
+            ? ` (${item.ringRows} x ${item.ringColumns})` : '';
+          const judgeGap = Number.isSafeInteger(item.judgeCoverageShortfall) && item.judgeCoverageShortfall > 0
+            ? ` · ${item.judgeCoverageShortfall} below judge target` : '';
+          summary.textContent = `${item.eventDate} · ${item.competitorCount} competitors · ${item.ringCount} rings${layout}${divisions} · ${item.judgeCount} judges${judgeGap} · ${item.volunteerCount} volunteers${staffing}`;
+        }
+        const settings = document.createElement('details');
+        settings.className = 'workspace-settings';
+        const settingsSummary = document.createElement('summary');
+        settingsSummary.textContent = managerOnly ? 'Edit' : 'Edit event settings';
+        const settingsForm = document.createElement('form');
+        settingsForm.className = 'form-grid';
+        const nameInput = document.createElement('input');
+        nameInput.type = 'text';
+        nameInput.value = item.name;
+        nameInput.maxLength = 80;
+        nameInput.required = true;
+        const nameLabel = document.createElement('label');
+        nameLabel.textContent = 'Event name';
+        nameLabel.append(nameInput);
+        const scopeInput = document.createElement('select');
+        for (const [value, label] of [['regional', 'Regional'], ['national', 'National'],
+          ['world', 'World'], ['in-house', 'In-House']]) {
+          const option = document.createElement('option');
+          option.value = value;
+          option.textContent = label;
+          scopeInput.append(option);
+        }
+        scopeInput.value = item.scope || 'regional';
+        const scopeLabel = document.createElement('label');
+        scopeLabel.textContent = 'Event type';
+        scopeLabel.append(scopeInput);
+        const daysInput = document.createElement('select');
+        for (const [value, label] of [['1', 'One day'], ['2', 'Two days']]) {
+          const option = document.createElement('option');
+          option.value = value;
+          option.textContent = label;
+          daysInput.append(option);
+        }
+        daysInput.value = String(item.tournamentDays || 1);
+        const daysLabel = document.createElement('label');
+        daysLabel.textContent = 'Tournament days';
+        daysLabel.append(daysInput);
+        const settingsNote = document.createElement('p');
+        settingsNote.className = 'muted settings-note';
+        settingsNote.textContent = 'These changes apply to future runs; existing run snapshots are preserved. To change the event date, competitor count, or derived ring allocation, create a new workspace.';
+        const saveSettings = document.createElement('button');
+        saveSettings.type = 'submit';
+        saveSettings.textContent = 'Save settings';
+        settingsForm.append(nameLabel, scopeLabel, daysLabel, settingsNote, saveSettings);
+        settingsForm.addEventListener('submit', async (event) => {
+          event.preventDefault();
+          if (!settingsForm.reportValidity()) return;
+          if (!confirm(`Save the name, event type, and tournament days for "${item.name}"? Existing tournament run snapshots will not change.`)) return;
+          saveSettings.disabled = true;
+          try {
+            await api(`/${encodeURIComponent(item.id)}/settings`, {
+              method: 'PUT',
+              body: JSON.stringify({
+                name: nameInput.value,
+                scope: scopeInput.value,
+                tournamentDays: Number(daysInput.value)
+              })
+            });
+            await loadWorkspaces();
+            if (embeddedAdministration) {
+              window.parent.postMessage({ type: 'simulation-workspace-updated', workspaceId: item.id }, location.origin);
+            }
+            showNotice(`Saved event settings for ${nameInput.value}. Existing run history is unchanged.`, 'success');
+          } catch (error) {
+            showNotice(error.message, 'error');
+          } finally {
+            saveSettings.disabled = false;
+          }
+        });
+        settings.append(settingsSummary, settingsForm);
+        if (managerOnly) {
+          details.append(title, settings);
+        } else {
+          const manageButton = document.createElement('button');
+          manageButton.className = 'secondary workspace-select';
+          manageButton.type = 'button';
+          manageButton.textContent = 'Manage';
+          manageButton.setAttribute('aria-label', `Manage ${item.name}`);
+          manageButton.addEventListener('click', () => {
+            selectedWorkspaceId = selectedWorkspaceId === item.id ? '' : item.id;
+            syncWorkspaceSelection();
+          });
+          settings.hidden = true;
+          details.append(title, summary, settings, manageButton);
+          li.workspaceManageButton = manageButton;
+        }
         const actions = document.createElement('div');
         actions.className = 'workspace-actions';
-        renderActions(item, actions, url);
+        renderActions(item, actions, li);
+        actions.hidden = !managerOnly;
+        li.dataset.workspaceId = item.id;
+        li.workspaceSettings = settings;
+        li.workspaceActions = actions;
         li.append(details, actions);
         list.prepend(li);
+        syncWorkspaceSelection();
+      }
+
+      function syncWorkspaceSelection() {
+        for (const row of list.children) {
+          const selected = row.dataset.workspaceId === selectedWorkspaceId;
+          row.dataset.selected = String(selected);
+          row.workspaceSettings.hidden = !managerOnly && !selected;
+          row.workspaceActions.hidden = !managerOnly && !selected;
+          if (row.workspaceManageButton) {
+            row.workspaceManageButton.textContent = selected ? 'Hide actions' : 'Manage';
+            row.workspaceManageButton.setAttribute('aria-pressed', String(selected));
+          }
+        }
       }
 
       async function loadWorkspaces() {
         try {
           const result = await api('');
+          if (!managerOnly && !result.workspaces.some((item) => item.id === selectedWorkspaceId)) {
+            selectedWorkspaceId = '';
+          }
+          const workspaces = managerOnly
+            ? result.workspaces.filter((item) => item.id === selectedWorkspaceId)
+            : result.workspaces;
           list.replaceChildren();
-          for (const item of result.workspaces) renderWorkspace(item);
-          emptyState.hidden = result.workspaces.length > 0;
+          for (const item of workspaces) renderWorkspace(item);
+          emptyState.hidden = workspaces.length > 0;
         } catch (error) {
           showNotice(error.message, 'error');
         }
       }
 
-      byId('competitorCount').addEventListener('input', updatePreview);
+      function updateCreateButtonState() {
+        const competitorCount = Number(competitorCountInput.value);
+        const validDate = Boolean(eventDateInput.value) &&
+          (!eventDateInput.min || eventDateInput.value >= eventDateInput.min);
+        const validScope = ['regional', 'national', 'world', 'in-house'].includes(scopeInput.value);
+        const validCompetitorCount = Number.isSafeInteger(competitorCount) &&
+          competitorCount >= 1 && competitorCount <= 1075;
+        createButton.disabled = createInProgress ||
+          !String(eventNameInput.value || '').trim() || !validDate || !validScope || !validCompetitorCount;
+      }
+
+      eventNameInput.addEventListener('input', updateCreateButtonState);
+      eventDateInput.addEventListener('input', updateCreateButtonState);
+      scopeInput.addEventListener('change', updateCreateButtonState);
+      competitorCountInput.addEventListener('input', () => {
+        competitorPreset.value = registrationSizes.has(competitorCountInput.value)
+          ? competitorCountInput.value : '';
+        updatePreview();
+        updateCreateButtonState();
+      });
+      competitorPreset.addEventListener('change', () => {
+        if (competitorPreset.value) competitorCountInput.value = competitorPreset.value;
+        updatePreview();
+        updateCreateButtonState();
+      });
       form.addEventListener('submit', async (event) => {
         event.preventDefault();
         if (!form.reportValidity()) return;
-        const button = byId('createButton');
-        button.disabled = true;
-        showNotice('Generating the isolated judge database and event roster. This may take a moment.');
+        createInProgress = true;
+        updateCreateButtonState();
+        showNotice('Generating competitors and volunteers from the shared Simulation Judge DB. This may take a moment.');
         try {
           const result = await api('', { method: 'POST', body: JSON.stringify({
             name: byId('eventName').value,
+            location: byId('eventLocation').value,
             eventDate: byId('eventDate').value,
             competitorCount: Number(byId('competitorCount').value),
             scope: byId('scope').value,
             tournamentDays: Number(byId('tournamentDays').value)
           }) });
-          renderWorkspace(result.workspace, result.url);
+          renderWorkspace(result.workspace);
           emptyState.hidden = true;
-          showNotice(`Created ${result.workspace.name}: ${result.workspace.competitorCount} competitors, ${result.workspace.judgeTargetCount} judge candidates, ${result.workspace.volunteerCount} volunteers, and ${result.workspace.ringCount} rings.`, 'success');
+          const judgeGap = result.workspace.judgeCoverageShortfall > 0
+            ? `, short by ${result.workspace.judgeCoverageShortfall} judges` : '';
+          showNotice(`Created ${result.workspace.name}: ${result.workspace.competitorCount} competitors, ${result.workspace.judgeTargetCount} judge candidates${judgeGap}, ${result.workspace.volunteerCount} volunteers, and ${result.workspace.ringCount} rings (${result.workspace.ringRows} x ${result.workspace.ringColumns}).`, 'success');
+          if (embeddedAdministration) {
+            window.parent.postMessage({ type: 'simulation-workspace-created', workspaceId: result.workspace.id }, location.origin);
+          }
         } catch (error) {
           showNotice(error.message, 'error');
         } finally {
-          button.disabled = false;
+          createInProgress = false;
+          updateCreateButtonState();
         }
       });
 
+      if (embeddedAdministration) {
+        const reportEmbeddedHeight = () => {
+          const height = document.documentElement?.scrollHeight;
+          if (Number.isFinite(height)) {
+            window.parent.postMessage({ type: 'simulation-setup-resize', height }, location.origin);
+          }
+        };
+        if (typeof ResizeObserver === 'function' && document.body) {
+          new ResizeObserver(reportEmbeddedHeight).observe(document.body);
+        }
+        if (typeof window.addEventListener === 'function') {
+          window.addEventListener('load', reportEmbeddedHeight, { once: true });
+        }
+        reportEmbeddedHeight();
+      }
+
       updatePreview();
+      updateCreateButtonState();
       loadWorkspaces();
     })();
   </script>

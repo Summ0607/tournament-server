@@ -106,7 +106,11 @@
       <label>Date <input id="seDate" type="date" required></label>
       <label>Scope <select id="seScope"><option value="regional">Regional</option><option value="national">National</option><option value="world">World</option><option value="in-house">In-House</option></select></label>
       <label>Days <select id="seDays"><option>1</option><option>2</option></select></label>
-      <label>Rings <select id="seRings"><option>8</option><option>16</option><option>20</option></select></label>
+      <label>Rings <select id="seRings">
+        <option value="4">4 (2 x 2)</option><option value="6">6 (2 x 3)</option>
+        <option value="12">12 (3 x 4)</option><option value="16">16 (4 x 4)</option>
+        <option value="20">20 (4 x 5)</option><option value="25">25 (5 x 5)</option>
+      </select></label>
       <button type="submit">Create isolated event</button>
     </fieldset></form></details>
     <p id="seNotice" role="status"></p>

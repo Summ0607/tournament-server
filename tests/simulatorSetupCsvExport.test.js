@@ -34,17 +34,19 @@ test('exports three import-format CSVs and grouped prior-experience API requests
     parseCsv(files['judges.csv'])
   ]);
   assert.equal(competitors.length, 600);
-  assert.equal(volunteers.length, 155);
+  assert.equal(volunteers.length, 120);
   assert.equal(judges.length, 180);
   assert.equal(competitors[0].associationNumber, setup.competitors[0].associationId);
   assert.equal(volunteers[0]['Primary Volunteer Type'], 'Judging');
   assert.equal(judges[0].dateOfBirth, setup.judges[0].dateOfBirth);
+  assert.equal(judges[0].expiration, setup.judges[0].expiration);
+  assert.ok(judges.every((judge) => judge.expiration >= eventDate));
   const representedJudgeIds = new Set([
     ...setup.competitors.map((person) => person.associationId),
     ...setup.volunteers.filter((person) => person.primaryType === 'judging')
       .map((person) => person.associationNumber)
   ]);
-  assert.equal(setup.judges.filter((judge) => !representedJudgeIds.has(judge.associationId)).length, 12);
+  assert.equal(setup.judges.filter((judge) => !representedJudgeIds.has(judge.associationId)).length, 45);
   const preparation = buildPreparationFiles(setup);
   const requests = JSON.parse(preparation.files['experience-api.json']);
   assert.equal(requests.length, 54);
@@ -58,6 +60,9 @@ test('exports three import-format CSVs and grouped prior-experience API requests
   const invalidCoverage = structuredClone(setup);
   invalidCoverage.profile.judgeTargetCount -= 1;
   assert.throws(() => buildCsvFiles(invalidCoverage), /profile counts/i);
+  const missingExpiration = structuredClone(setup);
+  missingExpiration.judges[0].expiration = '';
+  assert.throws(() => buildCsvFiles(missingExpiration), /certification expiration/i);
   const overlapSetup = generateSimulationSetup({ eventDate, seed: 'overlap-2' });
   assert.ok(overlapSetup.profile.setupTeardownOverlapCount > 0);
   assert.doesNotThrow(() => buildCsvFiles(overlapSetup));

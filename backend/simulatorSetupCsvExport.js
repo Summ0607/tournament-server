@@ -27,11 +27,13 @@ function requireText(value, label) {
 function validateSetup(setup) {
   if (!setup || typeof setup !== 'object' || Array.isArray(setup) || !setup.profile) fail('profile is required.');
   const { profile, competitors, volunteers, judges, priorExperience } = setup;
+  const judgeCoverageShortfall = profile.judgeCoverageShortfall === undefined ? 0 : profile.judgeCoverageShortfall;
   for (const [name, rows] of Object.entries({ competitors, volunteers, judges, priorExperience })) {
     if (!Array.isArray(rows)) fail(`${name} must be an array.`);
   }
   validDate(profile.eventDate);
   if (!Number.isSafeInteger(profile.competitorCount) || profile.competitorCount !== competitors.length ||
+      !Number.isSafeInteger(judgeCoverageShortfall) || judgeCoverageShortfall < 0 ||
       profile.judgeRequirementCount !== profile.ringCount * 7 ||
       profile.judgeTargetCount !== Math.ceil(profile.judgeRequirementCount * 1.2) ||
       profile.judgingVolunteerCount + profile.otherVolunteerCount !== volunteers.length ||
@@ -90,9 +92,12 @@ function validateSetup(setup) {
     if (!certification.recognized) fail(`judge ${index + 1} has an unrecognized certification.`);
     const rankIssue = certificationRankIssue(certification.code, rank.code);
     if (rankIssue) fail(`judge ${index + 1}: ${rankIssue}`);
+    const expiration = requireText(judge.expiration, `judge ${index + 1} certification expiration`);
+    validDate(expiration);
+    if (expiration < profile.eventDate) fail(`judge ${index + 1} certification expires before the event date.`);
     const dob = requireText(judge.dateOfBirth, `judge ${index + 1} date of birth`);
     if (ageOnDate(dob, profile.eventDate) < 0) fail(`judge ${index + 1} has an invalid date of birth.`);
-    judgesById.set(key, { ...judge, associationId, rank: rank.code, certification: certification.code });
+    judgesById.set(key, { ...judge, associationId, rank: rank.code, certification: certification.code, expiration });
   }
   for (const volunteer of volunteers.filter((person) => person.primaryType === 'judging')) {
     const judge = judgesById.get(volunteer.associationNumber.toUpperCase());
@@ -103,7 +108,7 @@ function validateSetup(setup) {
   const competitorJudgeCount = [...competitorIds].filter((associationId) => judgesById.has(associationId)).length;
   const judgingVolunteers = volunteers.filter((person) => person.primaryType === 'judging');
   if (competitorJudgeCount !== profile.competitorJudgeCount ||
-      competitorJudgeCount + judgingVolunteers.length !== profile.judgeTargetCount ||
+      competitorJudgeCount + judgingVolunteers.length + judgeCoverageShortfall !== profile.judgeTargetCount ||
       judgingVolunteers.length !== profile.judgingVolunteerCount) {
     fail('judge coverage does not match the competitor and volunteer records.');
   }
@@ -198,7 +203,7 @@ function buildCsvFilesFromValidated(validated) {
     school: judge.school,
     rank: judge.rank,
     certification: judge.certification,
-    expiration: '',
+    expiration: judge.expiration,
     status: judge.status,
     notes: judge.notes,
     dateOfBirth: judge.dateOfBirth

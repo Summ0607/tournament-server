@@ -168,7 +168,7 @@ function createDayOfSimulator({
         scope.eventName !== normalizedEventName || scope.ringId !== ringId) {
       throw new Error(`Ring client for ${ringId} is not scoped to simulator run ${normalizedRunId}`);
     }
-    for (const method of ['queue', 'bootstrap', 'heartbeat', 'complete']) {
+    for (const method of ['queue', 'bootstrap', 'queueNext', 'heartbeat', 'complete']) {
       if (typeof client[method] !== 'function') {
         throw new Error(`Ring client for ${ringId} must implement ${method}()`);
       }
@@ -180,7 +180,6 @@ function createDayOfSimulator({
       tabletLabel: `Simulator-${normalizedRunId}-${ringLabel}`,
       client,
       assignedGroupNumbers,
-      queuedGroupCount: 0,
       completedGroupNumbers: [],
       currentGroupNumber: '',
       currentPhaseIndex: 0,
@@ -205,22 +204,30 @@ function createDayOfSimulator({
   }
 
   async function registerDynamicAssignments(actor, response) {
-    const newNumbers = [
-      response && response.newlyAssignedGroupDivisionNumber,
-      response && response.newlyQueuedGroupDivisionNumber
-    ].map(groupNumber).filter(Boolean);
-    for (const number of newNumbers) {
+    const newlyAssigned = groupNumber(response && response.newlyAssignedGroupDivisionNumber);
+    if (newlyAssigned) {
+      if (actor.assignedGroupNumbers.includes(newlyAssigned)) {
+        throw new Error(`Ring ${actor.ringId} was assigned simulator group ${newlyAssigned} more than once`);
+      }
+      if (!groupByNumber.has(newlyAssigned)) {
+        throw new Error(`Rolling assignment selected missing group ${newlyAssigned}`);
+      }
+      actor.assignedGroupNumbers.push(newlyAssigned);
+      actor.pendingGroupNumbers = actor.pendingGroupNumbers.filter((number) => number !== newlyAssigned);
+      recordEvent('group_assigned', actor, { groupDivisionNumber: newlyAssigned }, 1000);
+    }
+
+    const newlyQueued = groupNumber(response && response.newlyQueuedGroupDivisionNumber);
+    if (newlyQueued) {
+      const number = newlyQueued;
       if (actor.assignedGroupNumbers.includes(number)) {
         throw new Error(`Ring ${actor.ringId} was assigned simulator group ${number} more than once`);
       }
       if (!groupByNumber.has(number)) {
         throw new Error(`Rolling assignment selected missing group ${number}`);
       }
-      await actor.client.queue(number, simulationContext(actor));
       actor.assignedGroupNumbers.push(number);
-      actor.pendingGroupNumbers.push(number);
-      actor.pendingGroupNumbers = actor.pendingGroupNumbers.filter((pending, index, list) =>
-        list.indexOf(pending) === index);
+      actor.pendingGroupNumbers = actor.pendingGroupNumbers.filter((pending) => pending !== number);
       recordEvent('group_queued', actor, { groupDivisionNumber: number }, 30_000);
     }
   }
@@ -262,14 +269,6 @@ function createDayOfSimulator({
 
     try {
       if (actor.state === 'ready') {
-        if (actor.queuedGroupCount < actor.assignedGroupNumbers.length) {
-          const groupDivisionNumber = actor.assignedGroupNumbers[actor.queuedGroupCount];
-          await actor.client.queue(groupDivisionNumber, simulationContext(actor));
-          actor.queuedGroupCount += 1;
-          actor.pendingGroupNumbers = actor.pendingGroupNumbers.filter((number) => number !== groupDivisionNumber);
-          recordEvent('group_queued', actor, { groupDivisionNumber }, 30_000);
-          return snapshotActor(actor);
-        }
         const response = await actor.client.bootstrap({
           tabletLabel: actor.tabletLabel,
           simulation: simulationContext(actor)
@@ -277,10 +276,35 @@ function createDayOfSimulator({
         await registerDynamicAssignments(actor, response);
         setCurrentGroup(actor, response);
         if (!actor.currentGroupNumber && actor.assignedGroupNumbers.length) {
+          const groupDivisionNumber = actor.assignedGroupNumbers[0];
+          const queued = await actor.client.queue(groupDivisionNumber, simulationContext(actor));
+          actor.pendingGroupNumbers = actor.pendingGroupNumbers.filter((number) => number !== groupDivisionNumber);
+          recordEvent('group_queued', actor, { groupDivisionNumber }, 30_000);
+          setCurrentGroup(actor, queued);
+        }
+        if (!actor.currentGroupNumber && actor.assignedGroupNumbers.length) {
           throw new Error(`Ring ${actor.ringId} did not activate its assigned groups during bootstrap`);
         }
         actor.state = actor.currentGroupNumber ? 'running' : 'complete';
         recordEvent('tablet_bootstrapped', actor, { state: actor.state }, 60_000);
+        return snapshotActor(actor);
+      }
+
+      if (actor.currentPhaseIndex >= actor.phases.length && actor.operationPhase === '') {
+        actor.operationPhase = 'awards';
+        await actor.client.heartbeat({
+          tabletLabel: actor.tabletLabel,
+          phase: 'awards',
+          phaseCompletedCount: 0,
+          phaseTotalCount: 0,
+          simulation: simulationContext(actor)
+        });
+        const response = await actor.client.queueNext({
+          tabletLabel: actor.tabletLabel,
+          simulation: simulationContext(actor)
+        });
+        await registerDynamicAssignments(actor, response);
+        recordEvent('award_phase_started', actor, {}, 1000);
         return snapshotActor(actor);
       }
 
@@ -323,6 +347,12 @@ function createDayOfSimulator({
         } else {
           actor.phaseProgressPercent = progress;
         }
+        return snapshotActor(actor);
+      }
+
+      if (actor.operationPhase === 'awards') {
+        actor.operationPhase = 'uploading-report';
+        recordEvent('report_upload_started', actor, {}, 30_000);
         return snapshotActor(actor);
       }
 

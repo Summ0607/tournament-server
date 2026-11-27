@@ -10,6 +10,9 @@ const { resolveMemberPerson } = require('./eventPeople');
 const { ageOnDate, validDate, lockAgeDate, assertNoBirthDates } = require('./tournamentAge');
 const { validateVolunteer } = require('./volunteerRoutes');
 const { validateSetup } = require('./simulatorSetupCsvExport');
+const { SIMULATION_RING_CONFIGURATIONS } = require('./simulatorSetupGenerator');
+const { createCompetitorStore } = require('./competitorStore');
+const { loadGroupsFromDatabase } = require('./savedGroupDatabase');
 
 const fail = (message, statusCode = 400) => { throw Object.assign(new Error(message), { statusCode }); };
 const all = (db, sql, args = []) => new Promise((resolve, reject) => db.all(sql, args, (error, rows) => error ? reject(error) : resolve(rows)));
@@ -21,12 +24,12 @@ async function database(file, mode, action) {
   try { db.configure('busyTimeout', 5000); return await action(db); }
   finally { await new Promise((resolve, reject) => db.close((error) => error ? reject(error) : resolve())); }
 }
-function createSimulationEventRouter({ directory }) {
+function createSimulationEventRouter({ directory, judgeFile = path.join(directory, 'judges.db') }) {
   const router = express.Router();
   const eventsRoot = path.join(directory, 'events');
   fs.mkdirSync(eventsRoot, { recursive: true });
-  const judgeFile = path.join(directory, 'judges.db');
-  const { readEventConfig, writeEventConfig, configurationStatus } = createEventConfigStore(eventsRoot);
+  const { readEventConfig, writeEventConfig, configurationStatus } =
+    createEventConfigStore(eventsRoot, { judgeDatabaseEnvironment: 'simulation' });
   const nameOf = (value) => {
     if (typeof value !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9 _-]{0,79}$/.test(value) || value !== value.trim() ||
       /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i.test(value)) fail('Use an event name of 1-80 letters, numbers, spaces, underscores or hyphens.');
@@ -70,6 +73,23 @@ function createSimulationEventRouter({ directory }) {
       .filter((entry) => entry.isDirectory() && fs.existsSync(path.join(eventsRoot, entry.name, 'tournament.db')))
       .map((entry) => readEventConfig(entry.name)).sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name))
   })));
+  router.get('/events/config', handle((req) => {
+    const { name, config } = event(req.query.eventName);
+    return {
+      ok: true,
+      eventConfig: config,
+      ...configurationStatus(name),
+      dbExists: fs.existsSync(path.join(eventsRoot, name, 'tournament.db'))
+    };
+  }));
+  router.get('/competitors', handle(async (req) => {
+    const { file } = event(req.query.eventName);
+    return createCompetitorStore(file).loadCompetitors();
+  }));
+  router.get('/groups', handle(async (req) => {
+    const { file } = event(req.query.eventName);
+    return { groups: await loadGroupsFromDatabase(file) };
+  }));
   router.get('/schools', handle(async () => ({
     schools: await database(judgeFile, sqlite3.OPEN_READONLY, (db) =>
       all(db, "SELECT DISTINCT school AS name, 0 AS archived FROM judges WHERE school != '' ORDER BY school"))
@@ -78,7 +98,13 @@ function createSimulationEventRouter({ directory }) {
     const name = nameOf(req.body?.name);
     if (typeof req.body.date !== 'string') fail('A valid tournament date is required.');
     try { validDate(req.body.date); } catch (error) { fail(error.message); }
-    if (![1, 2].includes(req.body.tournamentDays) || ![4, 8, 12, 16, 20].includes(req.body.ringCount)) fail('Select one/two days and 4, 8, 12, 16 or 20 rings.');
+    const location = req.body.location == null ? '' : req.body.location;
+    if (typeof location !== 'string' || location.trim().length > 120) fail('Location must be 120 characters or fewer.');
+    const ringConfiguration = SIMULATION_RING_CONFIGURATIONS.find(({ ringCount }) => ringCount === req.body.ringCount);
+    if (![1, 2].includes(req.body.tournamentDays) || !ringConfiguration) {
+      const supportedRings = SIMULATION_RING_CONFIGURATIONS.map(({ ringCount }) => ringCount).join(', ');
+      fail(`Select one/two days and ${supportedRings} rings.`);
+    }
     if (!['regional', 'national', 'world', 'in-house'].includes(req.body.scope)) fail('Select an event scope.');
     const dir = path.join(eventsRoot, name);
     try { fs.mkdirSync(dir); }
@@ -86,8 +112,8 @@ function createSimulationEventRouter({ directory }) {
     try {
       await initializeDatabase(path.join(dir, 'tournament.db'));
       return { event: writeEventConfig(name, { name, date: req.body.date, scope: req.body.scope,
-        location: 'Fabricated simulation venue', tournamentDays: req.body.tournamentDays,
-        ringConfigX: 4, ringConfigY: req.body.ringCount / 4 }) };
+        location: location.trim(), tournamentDays: req.body.tournamentDays,
+        ringConfigX: ringConfiguration.columns, ringConfigY: ringConfiguration.rows }) };
     } catch (error) {
       fs.rmSync(dir, { recursive: true, force: true });
       throw error;

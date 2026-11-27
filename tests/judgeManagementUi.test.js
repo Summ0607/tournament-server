@@ -4,6 +4,93 @@ const { create } = require('../tournament-management/judge-management');
 const { defaults } = require('../backend/judgeManagementRoutes');
 const { certificationLevels, judgeRankOptions } = require('../db/judgeCertification');
 
+test('Simulation judge-pool setup restores the list and deletion stays in Simulation mode', async (t) => {
+  const previousGlobals = {
+    BrowserSession: global.BrowserSession, location: global.location, history: global.history
+  };
+  global.BrowserSession = { hasRole: (role) => role === 'administrator' };
+  global.location = { href: 'https://tournament.test/tournament-management?view=judge-management&judgeEnvironment=simulation' };
+  global.history = {
+    replaceState(_state, _title, url) {
+      global.location.href = new URL(url, global.location.href).href;
+    }
+  };
+  t.after(() => {
+    for (const [name, value] of Object.entries(previousGlobals)) {
+      if (value === undefined) delete global[name];
+      else global[name] = value;
+    }
+  });
+
+  const nodes = new Map(), calls = [];
+  const node = (id) => {
+    if (!nodes.has(id)) nodes.set(id, {
+      value: '', innerHTML: '', textContent: '', handlers: {}, disabled: false,
+      addEventListener(name, fn) { this.handlers[name] = fn; },
+      setAttribute() {}, querySelectorAll() { return []; }
+    });
+    return nodes.get(id);
+  };
+  const state = {
+    asOf: '2026-11-25', revision: 0, aliases: defaults, ranks: judgeRankOptions(),
+    certificationLevels: certificationLevels(), judges: [], tests: [], experience: [], eligibility: [],
+    simulationMode: true, manualJudgeEntryAllowed: true, databaseLabel: 'Simulation'
+  };
+  let configured = false;
+  for (const panel of ['jmJudges', 'jmTesting', 'jmEligibility', 'jmExperience', 'jmCsvSettings', 'jmAdd', 'jmImport']) {
+    node(panel).hidden = panel !== 'jmJudges';
+  }
+  const workspace = create({
+    document: { getElementById: node }, confirm: () => true,
+    prompt: () => 'DELETE SIMULATION JUDGE DATABASE', showPanel() {},
+    request: async (url, options) => {
+      calls.push({ url, options });
+      if (url === '/api/judge-management-environment') return { simulationConfigured: configured };
+      if (url === '/api/judge-management-environment/simulation') {
+        configured = options.method !== 'DELETE';
+        return { judgeCount: 180, priorExperienceCount: 54 };
+      }
+      return state;
+    }
+  });
+  node('jmSimulationDate').value = '2026-11-25';
+  await workspace.load();
+  assert.equal(node('jmEnvironmentStatus').textContent, 'Simulation judge pool is not set up.');
+  assert.equal(node('jmSimulationJudgeCount').value, '180');
+  node('jmSimulationJudgeCount').value = '240';
+  await node('jmSimulationSetup').handlers.click();
+
+  const setup = calls.find((call) => call.url === '/api/judge-management-environment/simulation');
+  assert.equal(setup.options.method, 'POST');
+  assert.equal(setup.options.headers['Content-Type'], 'application/json');
+  assert.deepEqual(JSON.parse(setup.options.body), { date: '2026-11-25', judgeCount: 240 });
+  assert.equal(node('jmJudges').hidden, false, 'setup restores the selected Judge Management panel');
+
+  await node('jmSimulationDelete').handlers.click();
+  const deletion = calls.find((call) => call.options?.method === 'DELETE');
+  assert.ok(deletion);
+  assert.equal(deletion.options.headers['Content-Type'], 'application/json');
+  assert.deepEqual(JSON.parse(deletion.options.body), { confirmation: 'DELETE SIMULATION JUDGE DATABASE' });
+  assert.equal(node('jmEnvironment').value, 'simulation');
+  assert.match(global.location.href, /judgeEnvironment=simulation/);
+  assert.equal(node('jmSimulationSetup').hidden, false, 'deletion leaves the Simulation setup controls available');
+
+  node('jmEnvironment').value = 'live';
+  await node('jmEnvironment').handlers.change();
+  assert.equal(node('jmEnvironment').value, 'live');
+  assert.match(global.location.href, /judgeEnvironment=live/);
+  assert.equal(node('jmEnvironmentStatus').textContent, 'Using the Tournament judge pool.');
+  assert.equal(node('jmJudges').hidden, false, 'switching back to Live restores the selected panel');
+});
+
+test('Judge pool selector uses event-type labels and aligns its control row', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'tournament-management', 'index.html'), 'utf8');
+  assert.match(html, /<label>Event type<select id="jmEnvironment"><option value="live">Tournament<\/option><option value="simulation">Simulation<\/option><\/select><\/label>/);
+  assert.match(html, /id="jmEnvironmentControls" class="jm-toolbar jm-environment-toolbar"/);
+  assert.match(html, /#judgeManagementView \.jm-environment-toolbar \{ align-items: flex-start; \}/);
+});
+
 test('completed-service attestation uses the shared inline checkbox layout', () => {
   const fs = require('node:fs'), path = require('node:path');
   const html = fs.readFileSync(path.join(__dirname, '..', 'tournament-management', 'index.html'), 'utf8');
@@ -37,6 +124,7 @@ test('CSV import shows high-contrast success and places Back to Judges in the im
     school: 'School', rank: 'D1', certification: 'CORNER', status: 'Active' };
   const state = { revision: 1, aliases: defaults, ranks: judgeRankOptions(),
     databaseLabel: 'Live Judge Management (judge-management-data\\judges.db)',
+    manualJudgeEntryAllowed: false,
     certificationLevels: certificationLevels(), judges: [], tests: [], experience: [], eligibility: [] };
   const updated = { ...state, revision: 2, judges: [judge], added: 1, updated: 0 };
   const workspace = create({ document: { getElementById: node }, confirm: () => true,
@@ -46,11 +134,12 @@ test('CSV import shows high-contrast success and places Back to Judges in the im
       return url === '/api/judge-management' ? state : updated;
     } });
   await workspace.load();
+  assert.equal(node('jmAddJudge').hidden, true, 'manual judge creation is unavailable for the Live DB');
   node('jmCsv').files = [{ size: 10, text: async () => 'Association ID,First Name,Last Name\nNEW-1,New,Judge' }];
   await node('jmImportRun').handlers.click();
 
   assert.equal(calls.at(-1).url, '/api/judge-management-import');
-  assert.equal(node('jmDataSource').textContent, `Import target: ${state.databaseLabel}`);
+  assert.equal(node('jmDataSource').textContent, 'Import target: Tournament judge pool.');
   assert.match(node('jmNotice').textContent, /Import complete: 1 added, 0 updated/);
   assert.equal(node('jmNotice').attributes['data-state'], 'success');
   assert.match(node('jmBody').innerHTML, /NEW-1/);
@@ -282,7 +371,7 @@ test('lifecycle table filters retain independent counts, visible rank and explic
   assert.equal(node('jmExperienceCount').textContent, '2 of 2 service records');
   assert.equal(node('jmTestingCount').textContent, '2 of 2 test records');
   assert.equal(workspace.dirty(), false);
-  assert.equal(calls.length, 1, 'filters never save, award or verify');
+  assert.equal(calls.length, 2, 'initial environment and directory reads are not writes');
   assert.equal(calls[0].options, undefined);
   await workspace.load();
   assert.match(node('jmEligibilityBody').innerHTML, /data-jm-grant-date="1" value="2026-01-15"/, 'explicit reload restores the evaluation date');
@@ -465,10 +554,10 @@ test('coordinator service form guards drafts, attestation, failures, inline role
   const submit = () => node('jmServiceForm').handlers.submit({ preventDefault() {} });
   await submit();
   assert.match(node('jmServiceError').textContent, /Confirm actual completed service/);
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
   node('jmServiceCompleted').checked = true;
   await submit();
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
   accept = true; fail = true;
   await submit();
   assert.match(node('jmNotice').textContent, /Stale revision/);
@@ -480,7 +569,7 @@ test('coordinator service form guards drafts, attestation, failures, inline role
   assert.equal(node('jmServiceFields').disabled, true);
   assert.equal(workspace.canLeave(), false);
   await submit();
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
   release(); await pending;
   const body = JSON.parse(calls.at(-1).options.body);
   assert.equal(calls.at(-1).url, '/api/judge-management/experience');
@@ -633,4 +722,67 @@ test('testing retains failed attempts and retakes while eligibility requires an 
   assert.deepEqual(JSON.parse(calls.at(-1).options.body), { revision: 1, grantedAt: '2026-01-15' });
   finish(); await pending;
   assert.equal(workspace.busy(), false);
+});
+
+test('simulation approval batches pending records for one selected event only', async () => {
+  const nodes = new Map(), calls = [], confirmations = [];
+  const node = (id) => {
+    if (!nodes.has(id)) nodes.set(id, { value: '', innerHTML: '', textContent: '', handlers: {},
+      addEventListener(name, fn) { this.handlers[name] = fn; }, setAttribute() {} });
+    return nodes.get(id);
+  };
+  const stateFor = (revision, experience) => ({
+    asOf: '2026-01-15', revision, aliases: defaults, ranks: judgeRankOptions(),
+    certificationLevels: certificationLevels(), simulationMode: true, manualJudgeEntryAllowed: true,
+    judges: [{ id: 1, associationId: 'SIM-1', firstName: 'Test', lastName: 'Judge',
+      school: '', rank: 'D1', certification: 'CORNER', status: 'Active' }],
+    tests: [], eligibility: [], experience
+  });
+  let state = stateFor(3, [
+    { id: 11, judgeId: 1, eventId: 'run-a', eventName: 'Run A', eventDate: '2026-01-10',
+      role: 'CORNER_JUDGE', eventScope: 'REGIONAL', source: 'SIMULATION', logVerified: 0 },
+    { id: 12, judgeId: 1, eventId: 'run-a', eventName: 'Run A', eventDate: '2026-01-10',
+      role: 'SK_TK', eventScope: 'REGIONAL', source: 'SIMULATION', logVerified: 0 },
+    { id: 13, judgeId: 1, eventId: 'run-a', eventName: 'Run A', eventDate: '2026-01-10',
+      role: 'SK_TK', eventScope: 'REGIONAL', source: 'SIMULATION', logVerified: 0,
+      rejectedAt: '2026-01-11T00:00:00Z' },
+    { id: 14, judgeId: 1, eventId: 'run-b', eventName: 'Run B', eventDate: '2026-01-12',
+      role: 'CORNER_JUDGE', eventScope: 'REGIONAL', source: 'SIMULATION', logVerified: 0 }
+  ]);
+  const workspace = create({
+    document: { getElementById: node }, confirm: (message) => { confirmations.push(message); return true; },
+    showPanel() {},
+    request: async (url, options) => {
+      calls.push({ url, options });
+      if (url === '/api/judge-management-environment') return { simulationConfigured: true };
+      if (url === '/api/judge-management/experience/verify-simulation') {
+        const request = JSON.parse(options.body);
+        const approved = state.experience.filter((record) =>
+          record.eventId === request.eventId && record.source === 'SIMULATION' &&
+          !record.logVerified && !record.rejectedAt);
+        state = stateFor(state.revision + 1, state.experience.map((record) =>
+          approved.includes(record) ? { ...record, logVerified: 1 } : record));
+        return { ...state, approved: approved.length };
+      }
+      return state;
+    }
+  });
+  await workspace.load();
+  assert.equal(node('jmExperienceSimulationEventLabel').hidden, false);
+  node('jmExperienceSimulationEvent').value = 'run-a';
+  node('jmExperienceSimulationEvent').handlers.change();
+  assert.equal(node('jmExperienceApproveSimulation').textContent, 'Approve 2 pending records');
+  await node('jmExperienceApproveSimulation').handlers.click();
+  const approval = calls.find((call) => call.url.endsWith('/verify-simulation'));
+  assert.equal(approval.options.method, 'POST');
+  assert.deepEqual(JSON.parse(approval.options.body), {
+    confirmedApproval: true, eventId: 'run-a', revision: 3
+  });
+  assert.match(confirmations[0], /2 pending simulated service records for Run A/);
+  assert.match(node('jmNotice').textContent, /Approved 2 simulated service records/);
+  assert.equal(state.experience.find((record) => record.id === 11).logVerified, 1);
+  assert.equal(state.experience.find((record) => record.id === 13).logVerified, 0,
+    'rejected records are excluded from bulk approval');
+  assert.equal(state.experience.find((record) => record.id === 14).logVerified, 0,
+    'other events remain pending');
 });

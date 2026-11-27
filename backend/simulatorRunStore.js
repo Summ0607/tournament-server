@@ -2,9 +2,10 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { compareRunningOrder } = require('../assets/division-rules');
-const { normalizeTournamentDays, isDayBlocked } = require('./tournamentSchedule');
+const { normalizeTournamentDays } = require('./tournamentSchedule');
 const { writeJsonAtomicSync } = require('./atomicJsonFile');
 const { storedAge, validDate, assertNoBirthDates } = require('./tournamentAge');
+const { canonicalizeSimulatorJudgeRecords } = require('./simulatorJudgeExperience');
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
@@ -147,10 +148,7 @@ function buildFreshAssignments(sourceAssignments, groups, tournamentDays = 1) {
         assigned.add(groupNumber);
       }
       manualQueues[id] = assignedGroupDivisionNumbers;
-      const firstGroup = groups.find((group) =>
-        stringGroupNumber(group.groupDivisionNumber ?? group.id ?? group.groupId) === assignedGroupDivisionNumbers[0]);
-      rings[id] = createFreshRingState(label, firstGroup && !isDayBlocked(firstGroup, schedule)
-        ? assignedGroupDivisionNumbers.slice(0, 1) : []);
+      rings[id] = createFreshRingState(label, []);
     }
   }
   const pendingGroupDivisionNumbers = [];
@@ -171,12 +169,6 @@ function buildFreshAssignments(sourceAssignments, groups, tournamentDays = 1) {
   const groupMap = new Map(groups.map((group) => [stringGroupNumber(group.groupDivisionNumber ?? group.id ?? group.groupId), group]));
   pendingGroupDivisionNumbers.sort((a, b) => compareRunningOrder(
     groupMap.get(a.groupDivisionNumber), groupMap.get(b.groupDivisionNumber)));
-  for (const ring of Object.values(rings)) {
-    if (ring.queuedGroupDivisionNumbers.length) continue;
-    const index = pendingGroupDivisionNumbers.findIndex((entry) =>
-      !isDayBlocked(groupMap.get(entry.groupDivisionNumber), schedule));
-    if (index >= 0) ring.queuedGroupDivisionNumbers.push(pendingGroupDivisionNumbers.splice(index, 1)[0].groupDivisionNumber);
-  }
   return {
     config,
     tournamentDays: schedule.tournamentDays,
@@ -205,7 +197,7 @@ function createSimulatorRunStore({ runsRoot }) {
 
   function createRun({
     eventName: sourceEventName, groups, assignments, tournamentDate, tournamentDays = 1,
-    tournamentScope = 'REGIONAL', now = () => new Date()
+    tournamentScope = 'REGIONAL', judgeAssignments = null, now = () => new Date()
   }) {
     const eventName = normalizeEventName(sourceEventName);
     if (!Array.isArray(groups) || groups.length === 0) {
@@ -230,6 +222,12 @@ function createSimulatorRunStore({ runsRoot }) {
     validDate(tournamentDate);
     for (const member of members) storedAge(member, tournamentDate);
     const assignmentSnapshot = JSON.parse(JSON.stringify(freshAssignments));
+    if (judgeAssignments !== null &&
+        (!judgeAssignments || typeof judgeAssignments !== 'object' || Array.isArray(judgeAssignments))) {
+      throw new Error('Saved judge assignments must be an object.');
+    }
+    const judgeAssignmentSnapshot = judgeAssignments === null
+      ? null : JSON.parse(JSON.stringify(judgeAssignments));
     const completedGroupNumbers = completedGroupNumbersForAssignments(assignments);
     const eligibleGroupCount = groupSnapshot.filter((group) =>
       !completedGroupNumbers.has(
@@ -239,7 +237,8 @@ function createSimulatorRunStore({ runsRoot }) {
       .update(JSON.stringify({
         sourceEventName: eventName,
         groups: groupSnapshot,
-        assignments: assignmentSnapshot
+        assignments: assignmentSnapshot,
+        judgeAssignments: judgeAssignmentSnapshot
       }))
       .digest('hex');
     const manifest = {
@@ -271,6 +270,9 @@ function createSimulatorRunStore({ runsRoot }) {
       writeJson(path.join(temporaryDirectory, 'groups.json'), groupSnapshot);
       writeJson(path.join(temporaryDirectory, 'ring-assignments.json'), assignmentSnapshot);
       writeJson(path.join(temporaryDirectory, 'initial-ring-assignments.json'), assignmentSnapshot);
+      if (judgeAssignmentSnapshot) {
+        writeJson(path.join(temporaryDirectory, 'judge-assignments.json'), judgeAssignmentSnapshot);
+      }
       fs.renameSync(temporaryDirectory, runDirectory);
     } catch (error) {
       fs.rmSync(temporaryDirectory, { recursive: true, force: true });
@@ -316,29 +318,72 @@ function createSimulatorRunStore({ runsRoot }) {
     return latest?.runId === String(runId);
   }
 
+  function hasJudgeServiceRecords(run) {
+    const filePath = path.join(runDirectoryFor(run.runId), 'judge-experience.json');
+    if (!fs.existsSync(filePath)) return false;
+    const experience = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    return Array.isArray(experience?.records) && experience.records.length > 0;
+  }
+
+  function lastCompletedRunWithJudgeService() {
+    return allRunManifests()
+      .filter((run) => run.status === 'complete' && hasJudgeServiceRecords(run))
+      .sort(compareChronology).at(-1);
+  }
+
+  function isLastCompletedRunWithJudgeService(runId) {
+    return lastCompletedRunWithJudgeService()?.runId === String(runId);
+  }
+
+  function canDeleteRun(runId) {
+    const run = getRun(runId);
+    if (!run) return false;
+    if (run.status === 'created' && !hasJudgeServiceRecords(run)) return true;
+    if (allRunManifests().some((candidate) => ['running', 'paused', 'day-break'].includes(candidate.status))) return false;
+    return isLastCompletedRunWithJudgeService(runId);
+  }
+
+  function requireDeletableRun(runId) {
+    if (canDeleteRun(runId)) return;
+    const error = new Error('Only unstarted simulated runs or the last completed run that supplied judging service records can be deleted. Earlier service history is retained.');
+    error.statusCode = 409;
+    throw error;
+  }
+
   function requireLatestRun(runId) {
     if (isLatestRun(runId)) return;
-    const error = new Error('Only the latest simulated tournament by event date can be reset or deleted. Reset or remove later tournaments first.');
+    const error = new Error('Only the latest simulated tournament by event date can be reset. Reset or remove later tournaments first.');
     error.statusCode = 409;
     throw error;
   }
 
   function listRuns() {
-    return allRunManifests()
-      .sort((a, b) => compareChronology(b, a))
+    const runs = allRunManifests();
+    const hasActiveRuns = runs.some((run) => ['running', 'paused', 'day-break'].includes(run.status));
+    const serviceRunIds = new Set(runs.filter(hasJudgeServiceRecords).map((run) => run.runId));
+    const deletableServiceRunId = runs.filter((run) =>
+      run.status === 'complete' && serviceRunIds.has(run.runId))
+      .sort(compareChronology).at(-1)?.runId;
+    return runs.sort((a, b) => compareChronology(b, a))
       .map(({ runId, sourceEventName, createdAt, status, speed, tournamentDate }) => ({
-        runId, sourceEventName, createdAt, status, speed, tournamentDate
+        runId, sourceEventName, createdAt, status, speed, tournamentDate,
+        hasJudgeServiceRecords: serviceRunIds.has(runId),
+        canDelete: (status === 'created' && !serviceRunIds.has(runId)) ||
+          (!hasActiveRuns && runId === deletableServiceRunId)
       }));
   }
 
   function getRunWorkspace(runId) {
     const runDirectory = runDirectoryFor(runId);
     if (!runDirectory || !fs.existsSync(path.join(runDirectory, 'manifest.json'))) return null;
+    const judgeAssignmentsPath = path.join(runDirectory, 'judge-assignments.json');
     return {
       runDirectory,
       manifest: JSON.parse(fs.readFileSync(path.join(runDirectory, 'manifest.json'), 'utf8')),
       groups: JSON.parse(fs.readFileSync(path.join(runDirectory, 'groups.json'), 'utf8')),
-      assignments: JSON.parse(fs.readFileSync(path.join(runDirectory, 'ring-assignments.json'), 'utf8'))
+      assignments: JSON.parse(fs.readFileSync(path.join(runDirectory, 'ring-assignments.json'), 'utf8')),
+      judgeAssignments: fs.existsSync(judgeAssignmentsPath)
+        ? JSON.parse(fs.readFileSync(judgeAssignmentsPath, 'utf8')) : null
     };
   }
 
@@ -358,25 +403,37 @@ function createSimulatorRunStore({ runsRoot }) {
         !Array.isArray(experience.records)) {
       throw new Error('Simulated judge experience must be scoped to its simulator run GUID.');
     }
+    const normalized = {
+      ...experience,
+      records: canonicalizeSimulatorJudgeRecords(experience.records)
+    };
     const filePath = path.join(workspace.runDirectory, 'judge-experience.json');
-    writeJsonAtomicSync(filePath, experience);
-    return experience;
+    writeJsonAtomicSync(filePath, normalized);
+    return normalized;
   }
 
   function getJudgeExperience(runId) {
     const workspace = getRunWorkspace(runId);
     if (!workspace) return null;
     const filePath = path.join(workspace.runDirectory, 'judge-experience.json');
-    return fs.existsSync(filePath) ? JSON.parse(fs.readFileSync(filePath, 'utf8')) : null;
+    if (!fs.existsSync(filePath)) return null;
+    const experience = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    const normalized = {
+      ...experience,
+      records: canonicalizeSimulatorJudgeRecords(experience.records)
+    };
+    if (JSON.stringify(normalized) !== JSON.stringify(experience)) {
+      writeJsonAtomicSync(filePath, normalized);
+    }
+    return normalized;
   }
 
   function listJudgeExperience() {
     return allRunManifests()
       .filter((run) => run.status === 'complete')
       .flatMap((run) => {
-        const filePath = path.join(runDirectoryFor(run.runId), 'judge-experience.json');
-        if (!fs.existsSync(filePath)) return [];
-        const experience = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+        const experience = getJudgeExperience(run.runId);
+        if (!experience) return [];
         return experience.records.map((record) => ({ ...record, simulatorRunId: run.runId }));
       })
       .sort((a, b) => b.eventDate.localeCompare(a.eventDate) ||
@@ -420,13 +477,14 @@ function createSimulatorRunStore({ runsRoot }) {
   function deleteRun(runId) {
     const workspace = getRunWorkspace(runId);
     if (!workspace || workspace.manifest.runId !== String(runId)) return false;
-    requireLatestRun(runId);
+    requireDeletableRun(runId);
     fs.rmSync(workspace.runDirectory, { recursive: true, force: false });
     return true;
   }
 
   return {
-    createRun, getRun, listRuns, getRunWorkspace, isLatestRun, updateRun,
+    createRun, getRun, listRuns, getRunWorkspace, isLatestRun, isLastCompletedRunWithJudgeService,
+    canDeleteRun, updateRun,
     saveJudgeExperience, getJudgeExperience, listJudgeExperience, resetRun, deleteRun
   };
 }

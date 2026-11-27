@@ -66,14 +66,6 @@ function createSimulatorRunClientFactory({ simulatorRunStore }) {
     return pending.splice(index, 1)[0].groupDivisionNumber;
   }
 
-  function queueNextGroup(workspace, assignments) {
-    if (assignments.queuedGroupDivisionNumbers.length) return null;
-    const next = takePendingGroup(workspace);
-    if (!next) return null;
-    assignments.queuedGroupDivisionNumbers.push(next);
-    return next;
-  }
-
   function createRunClient({ runId, eventName, ringId, ringLabel }) {
     const workspace = loadWorkspace(runId, eventName);
     const assignments = ringState(workspace, ringId);
@@ -109,7 +101,6 @@ function createSimulatorRunClientFactory({ simulatorRunStore }) {
             newlyAssignedGroupDivisionNumber = takePendingGroup(next);
             assignments.groupDivisionNumber = newlyAssignedGroupDivisionNumber || '';
           }
-          const newlyQueuedGroupDivisionNumber = queueNextGroup(next, assignments);
           assignments.currentGroupDivisionNumber = assignments.groupDivisionNumber;
           assignments.tabletLabel = String(tabletLabel || '');
           assignments.phase = assignments.groupDivisionNumber ? 'check-in' : 'idle';
@@ -119,9 +110,30 @@ function createSimulatorRunClientFactory({ simulatorRunStore }) {
             ringLabel,
             currentGroupDivisionNumber: assignments.groupDivisionNumber,
             currentGroup: groupFor(workspace, assignments.groupDivisionNumber),
-            newlyAssignedGroupDivisionNumber,
-            newlyQueuedGroupDivisionNumber
+            newlyAssignedGroupDivisionNumber
           };
+        });
+      },
+
+      async queueNext({ tabletLabel }) {
+        return updateAssignments(workspace, ringId, (next, assignments) => {
+          if (assignments.tabletLabel !== String(tabletLabel || '')) {
+            throw new Error(`Simulator tablet identity mismatch for ring ${ringId}`);
+          }
+          if (!assignments.groupDivisionNumber) {
+            throw new Error(`Simulator ring ${ringId} has no active group`);
+          }
+          if (assignments.phase !== 'awards') {
+            throw new Error(`Simulator ring ${ringId} may queue a division only during Awards`);
+          }
+          if (assignments.queuedGroupDivisionNumbers.length) {
+            return { newlyQueuedGroupDivisionNumber: null };
+          }
+          const newlyQueuedGroupDivisionNumber = takePendingGroup(next);
+          if (newlyQueuedGroupDivisionNumber) {
+            assignments.queuedGroupDivisionNumbers.push(String(newlyQueuedGroupDivisionNumber));
+          }
+          return { newlyQueuedGroupDivisionNumber };
         });
       },
 
@@ -173,12 +185,6 @@ function createSimulatorRunClientFactory({ simulatorRunStore }) {
           assignments.completedGroupDivisionNumbers.push(completedGroup);
           assignments.completedGroupIds = assignments.completedGroupDivisionNumbers;
           assignments.groupDivisionNumber = assignments.queuedGroupDivisionNumbers.shift() || '';
-          let newlyAssignedGroupDivisionNumber = null;
-          if (!assignments.groupDivisionNumber) {
-            newlyAssignedGroupDivisionNumber = takePendingGroup(next);
-            assignments.groupDivisionNumber = newlyAssignedGroupDivisionNumber || '';
-          }
-          const newlyQueuedGroupDivisionNumber = queueNextGroup(next, assignments);
           assignments.currentGroupDivisionNumber = assignments.groupDivisionNumber;
           assignments.phase = assignments.groupDivisionNumber ? 'check-in' : 'idle';
           assignments.checkInCount = 0;
@@ -190,9 +196,7 @@ function createSimulatorRunClientFactory({ simulatorRunStore }) {
           return {
             serverRecordId: existing ? existing.serverRecordId : workspace.results.findBySubmissionId(packet.submissionId).serverRecordId,
             currentGroupDivisionNumber: assignments.groupDivisionNumber,
-            currentGroup: groupFor(workspace, assignments.groupDivisionNumber),
-            newlyAssignedGroupDivisionNumber,
-            newlyQueuedGroupDivisionNumber
+            currentGroup: groupFor(workspace, assignments.groupDivisionNumber)
           };
         });
       }

@@ -4,7 +4,7 @@ const sqlite3 = require('sqlite3');
 const { JUDGE_RANKS, certificationLevels } = require('./judgeCertification');
 
 const APPLICATION_ID = 0x4a4d4744;
-const SCHEMA_VERSION = 7;
+const SCHEMA_VERSION = 8;
 const DEFAULT_JUDGE_DATABASE = path.join(__dirname, '..', 'judge-management-data', 'judges.db');
 
 function open(file, flags) {
@@ -158,6 +158,35 @@ async function initializeJudgeDatabase(file = DEFAULT_JUDGE_DATABASE) {
           await run(db, 'ALTER TABLE judge_experience ADD COLUMN rejection_reason TEXT');
         }
       }
+      if (version < 8) {
+        await run(db, `DELETE FROM judge_experience
+          WHERE source = 'SIMULATION' AND id NOT IN (
+            SELECT id FROM (
+              SELECT id, ROW_NUMBER() OVER (
+                PARTITION BY judge_id, event_id
+                ORDER BY CASE role
+                  WHEN 'CENTER_JUDGE' THEN 4
+                  WHEN 'CORNER_JUDGE' THEN 3
+                  WHEN 'SK_TK' THEN 2
+                  WHEN 'SCOREKEEPER' THEN 2
+                  WHEN 'TIMEKEEPER' THEN 2
+                  WHEN 'JUDGE' THEN 1
+                  ELSE 0
+                END DESC, log_verified DESC, (rejected_at IS NULL) DESC, id ASC
+              ) AS row_position
+              FROM judge_experience WHERE source = 'SIMULATION'
+            ) WHERE row_position = 1
+          )`);
+        await run(db, `UPDATE judge_experience SET role = 'SK_TK'
+          WHERE source = 'SIMULATION' AND role IN ('SCOREKEEPER', 'TIMEKEEPER')`);
+        await run(db, `UPDATE judge_experience
+          SET phase = '',
+              source_id = (SELECT association_id FROM judges WHERE judges.id = judge_experience.judge_id)
+                || ':' || event_id || ':' || role
+          WHERE source = 'SIMULATION'`);
+        await run(db, `CREATE UNIQUE INDEX IF NOT EXISTS idx_simulation_experience_judge_event
+          ON judge_experience(judge_id, event_id) WHERE source = 'SIMULATION'`);
+      }
       if (version < SCHEMA_VERSION) await run(db, `PRAGMA user_version = ${SCHEMA_VERSION}`);
       await run(db, 'COMMIT');
     } catch (error) {
@@ -216,4 +245,20 @@ async function verifyJudgeDatabase(file) {
   }
 }
 
-module.exports = { DEFAULT_JUDGE_DATABASE, initializeJudgeDatabase, verifyJudgeDatabase };
+async function getJudgeDatabasePresence(file) {
+  if (typeof file !== 'string' || !path.isAbsolute(file)) throw new Error('An absolute judge database path is required.');
+  if (!fs.existsSync(file)) return { exists: false };
+  await verifyJudgeDatabase(file);
+  const db = await open(file, sqlite3.OPEN_READONLY);
+  try {
+    const result = await get(db, 'SELECT count(*) AS count FROM judges');
+    if (!Number.isSafeInteger(result?.count) || result.count < 0) {
+      throw new Error('Judge Management database returned an invalid judge count.');
+    }
+    return { exists: true, count: result.count };
+  } finally {
+    await close(db);
+  }
+}
+
+module.exports = { DEFAULT_JUDGE_DATABASE, initializeJudgeDatabase, verifyJudgeDatabase, getJudgeDatabasePresence };

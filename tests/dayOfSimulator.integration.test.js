@@ -178,7 +178,7 @@ async function createFixture(t, ringDefinitions, groups) {
       };
     },
     touchHeartbeat: (ringState) => {
-      ringState.lastHeartbeatAt = 'isolated-test-heartbeat';
+      ringState.lastHeartbeatAt = new Date().toISOString();
     },
     setRingPhase: (ringState, phase) => {
       ringState.phase = phase;
@@ -232,14 +232,30 @@ async function createFixture(t, ringDefinitions, groups) {
     return {
       simulationScope: { kind: 'simulator-run', runId, eventName, ringId },
       async queue(groupDivisionNumber) {
-        await send('POST', 'queue', { groupDivisionNumber });
+        const response = await send('POST', 'queue', { groupDivisionNumber });
         if (shouldFailAfterQueue) {
           shouldFailAfterQueue = false;
           throw new Error('simulated disconnect after queue acceptance');
         }
+        return response;
       },
       async bootstrap({ tabletLabel }) {
         return send('POST', 'request-group', { tabletLabel });
+      },
+      async queueNext({ tabletLabel }) {
+        const assignments = Object.values(state.rings);
+        const usedGroups = new Set(assignments.flatMap((ring) => [
+          ring.groupDivisionNumber,
+          ...ring.queuedGroupDivisionNumbers,
+          ...ring.completedGroupDivisionNumbers
+        ]).filter(Boolean).map(String));
+        const nextGroupDivisionNumber = Array.from(groupByNumber.keys())
+          .sort((left, right) => Number(left) - Number(right))
+          .find((groupNumber) => !usedGroups.has(String(groupNumber)));
+        if (!nextGroupDivisionNumber) return {};
+        await send('POST', 'heartbeat', { tabletLabel, phase: 'awards' });
+        await send('POST', 'queue', { groupDivisionNumber: nextGroupDivisionNumber });
+        return { newlyQueuedGroupDivisionNumber: nextGroupDivisionNumber };
       },
       async heartbeat(body) {
         return send('POST', 'heartbeat', body);
@@ -282,7 +298,7 @@ async function createFixture(t, ringDefinitions, groups) {
 
 test('completes prebuilt work across multiple real ring routes and persists only in isolated results', async (t) => {
   const rings = [
-    { ringId: 'ring-a-1', ringLabel: 'A1', groupDivisionNumbers: [11, 12] },
+    { ringId: 'ring-a-1', ringLabel: 'A1', groupDivisionNumbers: [11] },
     { ringId: 'ring-b-1', ringLabel: 'B1', groupDivisionNumbers: [13] }
   ];
   const groups = Object.fromEntries([11, 12, 13].map((number) => [number, {
@@ -303,9 +319,9 @@ test('completes prebuilt work across multiple real ring routes and persists only
   const finalState = await simulator.runToCompletion();
 
   assert.equal(finalState.status, 'complete');
-  assert.deepEqual(finalState.rings.map((ring) => ring.completedGroupNumbers), [['11', '12'], ['13']]);
-  assert.deepEqual(fixture.state.rings['ring-a-1'].completedGroupDivisionNumbers, ['11', '12']);
-  assert.deepEqual(fixture.state.rings['ring-b-1'].completedGroupDivisionNumbers, ['13']);
+  assert.deepEqual(finalState.rings.map((ring) => ring.completedGroupNumbers), [['11'], ['13', '12']]);
+  assert.deepEqual(fixture.state.rings['ring-a-1'].completedGroupDivisionNumbers, ['11']);
+  assert.deepEqual(fixture.state.rings['ring-b-1'].completedGroupDivisionNumbers, ['13', '12']);
   assert.equal(fixture.resultPacketStore.listSummaries().length, 3);
   for (const groupNumber of [11, 12, 13]) {
     const [record] = fixture.resultPacketStore.findByGroupId(String(groupNumber));
@@ -349,7 +365,8 @@ test('resets isolated ring state after an ambiguous queue failure and retries su
   const failedState = await failedRun.runToCompletion();
   assert.equal(failedState.status, 'failed');
   assert.match(failedState.errors[0].message, /disconnect after queue acceptance/);
-  assert.deepEqual(fixture.state.rings['ring-a-1'].queuedGroupDivisionNumbers, ['21']);
+  assert.equal(fixture.state.rings['ring-a-1'].groupDivisionNumber, '21');
+  assert.deepEqual(fixture.state.rings['ring-a-1'].queuedGroupDivisionNumbers, []);
 
   const reset = await requestJson(
     fixture.server,

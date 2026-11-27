@@ -7,11 +7,21 @@ const { validDate } = require('./tournamentAge');
 const { writeJsonAtomicSync } = require('./atomicJsonFile');
 const { createSimulationEventRouter } = require('./judgeSimulationEvents');
 const { createEventConfigStore } = require('./eventConfig');
+const { createCompetitorStore } = require('./competitorStore');
+const { createGroupStore } = require('./groupStore');
+const { buildGroups, buildGroupsWithReview } = require('./groupBuilder');
+const { createDivisionRouter } = require('./divisionRoutes');
+const { createTournamentResultRouter } = require('./tournamentResultRoutes');
 const { createVolunteerRouter } = require('./volunteerRoutes');
 const { createRingJudgeRouter } = require('./ringJudgeRoutes');
 const { createJudgeAssignmentRouter } = require('./judgeAssignmentRoutes');
+const { createSimulatorRunStore } = require('./simulatorRunStore');
+const { createSimulatorRunClientFactory } = require('./simulatorRunAdapter');
+const { createSimulatorRunRouter } = require('./simulatorRunRoutes');
+const { loadGroupsFromDatabase } = require('./savedGroupDatabase');
+const { normalizeEventName } = require('./simulatorRunStore');
+const { applySimulationExperience, removeSimulationExperience } = require('./simulationExperienceStore');
 
-const DEFAULT_DIRECTORY = path.join(__dirname, '..', 'judge-simulation-data');
 const FORMAT = 'judge-lifecycle-simulation-v1';
 const assets = path.join(__dirname, '..', 'tournament-management');
 
@@ -68,13 +78,92 @@ function fixtures(today) {
   });
 }
 
-function createSimulationApp(directory) {
+function createSimulationApp(directory, { embedded = false, judgeFile = path.join(directory, 'judges.db') } = {}) {
   readSimulation(directory);
   const app = express();
+  const judgeDatabaseFile = path.resolve(judgeFile);
+  const eventsRoot = path.join(directory, 'events');
+  fs.mkdirSync(eventsRoot, { recursive: true });
+  const simulatorRunStore = createSimulatorRunStore({
+    runsRoot: path.join(directory, 'simulator-runs')
+  });
+  const createRunClient = createSimulatorRunClientFactory({ simulatorRunStore });
+  async function applyRunJudgeExperience(runId, experience) {
+    const runWorkspace = simulatorRunStore.getRunWorkspace(runId);
+    if (!runWorkspace) throw new Error(`Simulator run not found: ${runId}`);
+    const markerFile = path.join(runWorkspace.runDirectory, 'judge-experience-applied.json');
+    if (fs.existsSync(markerFile)) return;
+    const grouped = new Map();
+    for (const record of experience.records) {
+      if (!grouped.has(record.associationId)) {
+        grouped.set(record.associationId, { associationId: record.associationId, records: [] });
+      }
+      grouped.get(record.associationId).records.push({
+        eventId: record.eventId,
+        eventName: record.eventName,
+        eventDate: record.eventDate,
+        location: record.location,
+        role: record.role,
+        eventScope: record.eventScope,
+        phase: record.phase,
+        source: 'SIMULATION',
+        sourceId: record.sourceId,
+        logVerified: false
+      });
+    }
+    const receipt = await applySimulationExperience(
+      judgeDatabaseFile, readSimulation(directory), [...grouped.values()]);
+    writeJsonAtomicSync(markerFile, { runId, eventId: experience.eventId, ...receipt });
+  }
+  async function removeRunJudgeExperience(runId, experience) {
+    const runWorkspace = simulatorRunStore.getRunWorkspace(runId);
+    if (!runWorkspace) return;
+    await removeSimulationExperience(judgeDatabaseFile, experience.eventId);
+    const markerFile = path.join(runWorkspace.runDirectory, 'judge-experience-applied.json');
+    if (fs.existsSync(markerFile)) fs.rmSync(markerFile);
+  }
+  const simulatorRouter = createSimulatorRunRouter({
+    eventsRoot,
+    simulatorRunStore,
+    loadGroupsFromDatabase,
+    createRunClient,
+    onJudgeExperienceCreated: applyRunJudgeExperience,
+    onJudgeExperienceRemoved: removeRunJudgeExperience
+  });
+  const eventConfig = createEventConfigStore(eventsRoot);
+  const competitorStores = new Map();
+  const eventGroupStores = new Map();
+  function eventDatabaseFile(eventName) {
+    const name = normalizeEventName(eventName);
+    const file = path.join(eventsRoot, name, 'tournament.db');
+    if (!fs.existsSync(file)) {
+      throw Object.assign(new Error('Tournament database not found.'), { statusCode: 404 });
+    }
+    return { name, file };
+  }
+  function groupStoreForEvent(eventName) {
+    const { name } = eventDatabaseFile(eventName);
+    if (!eventGroupStores.has(name)) eventGroupStores.set(name, createGroupStore());
+    return eventGroupStores.get(name);
+  }
+  const groupStore = {
+    saveGroups: (groups, eventName) => groupStoreForEvent(eventName).saveGroups(groups),
+    loadGroups: (eventName) => groupStoreForEvent(eventName).loadGroups(),
+    loadGroup: (groupId, eventName) => groupStoreForEvent(eventName).loadGroup(groupId),
+    groupExists: (groupId, eventName) => groupStoreForEvent(eventName).groupExists(groupId),
+    clearGroups: (eventName) => groupStoreForEvent(eventName).clearGroups()
+  };
+  async function loadEventGroups(eventName) {
+    const { name, file } = eventDatabaseFile(eventName);
+    const groups = await loadGroupsFromDatabase(file);
+    groupStoreForEvent(name).saveGroups(groups);
+    return groups;
+  }
   let activeRequests = 0;
   app.use((req, res, next) => {
     const expectedHost = `127.0.0.1:${req.socket.localPort}`;
-    if (req.headers.host !== expectedHost || req.headers.origin && req.headers.origin !== `http://${expectedHost}`) {
+    if (!embedded && (req.headers.host !== expectedHost ||
+        req.headers.origin && req.headers.origin !== `http://${expectedHost}`)) {
       return res.status(403).json({ error: 'Simulation requests must originate from this local simulation server.' });
     }
     res.set('Cache-Control', 'no-store');
@@ -106,16 +195,65 @@ function createSimulationApp(directory) {
     const finish = () => { if (!finished) { finished = true; activeRequests--; } };
     res.once('finish', finish); res.once('close', finish);
     next();
-  }, createJudgeManagementRouter({ file: path.join(directory, 'judges.db'),
+  }, createJudgeManagementRouter({ file: judgeDatabaseFile,
     currentDate: () => readSimulation(directory).date, allowSimulation: true,
-    databaseLabel: `Isolated simulation (${path.relative(process.cwd(), path.join(directory, 'judges.db'))})` }));
-  const eventsRoot = path.join(directory, 'events'), judgeFile = path.join(directory, 'judges.db');
-  app.use('/api', createSimulationEventRouter({ directory }));
+    databaseLabel: `Simulation Judge Management (${path.relative(process.cwd(), judgeDatabaseFile)})` }));
+  app.use('/api', createSimulationEventRouter({ directory, judgeFile: judgeDatabaseFile }));
   const { configurationStatus } = createEventConfigStore(eventsRoot);
+  app.use('/api', createDivisionRouter({
+    competitorStore: (eventName) => {
+      const { name, file } = eventDatabaseFile(eventName);
+      if (!competitorStores.has(name)) competitorStores.set(name, createCompetitorStore(file));
+      return competitorStores.get(name);
+    },
+    groupStore,
+    loadSavedGroups: loadEventGroups,
+    buildGroups,
+    buildGroupsWithReview
+  }));
+  app.use('/api', createTournamentResultRouter({
+    eventsRoot, runsRoot: path.join(directory, 'simulator-runs'), includeSimulationRuns: true
+  }));
   app.use('/api', createVolunteerRouter({ eventsRoot, configurationStatus }));
-  app.use('/api', createRingJudgeRouter({ eventsRoot, configurationStatus, judgeFile }));
-  app.use('/api', createJudgeAssignmentRouter({ eventsRoot, judgeFile }));
+  app.use('/api', createRingJudgeRouter({ eventsRoot, configurationStatus, judgeFile: judgeDatabaseFile }));
+  app.use('/api', createJudgeAssignmentRouter({ eventsRoot, judgeFile: judgeDatabaseFile, requireApproval: false }));
+  app.use('/api', simulatorRouter);
+  app.locals.hasActiveSimulatorRuns = simulatorRouter.hasActiveRuns;
+  app.get('/api/events/list', (_req, res) => {
+    try {
+      const events = fs.readdirSync(eventsRoot, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && fs.existsSync(path.join(eventsRoot, entry.name, 'tournament.db')))
+        .map((entry) => eventConfig.readEventConfig(entry.name))
+        .sort((left, right) => left.date.localeCompare(right.date) || left.name.localeCompare(right.name))
+        .map((event) => event.name);
+      res.json({ events });
+    } catch (error) {
+      console.error('Unable to list isolated simulation events:', error);
+      res.status(500).json({ error: 'Unable to list isolated simulation events.' });
+    }
+  });
+  app.get('/api/events/active', (_req, res) => {
+    try {
+      const events = fs.readdirSync(eventsRoot, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && fs.existsSync(path.join(eventsRoot, entry.name, 'tournament.db')))
+        .map((entry) => eventConfig.readEventConfig(entry.name))
+        .sort((left, right) => left.date.localeCompare(right.date) || left.name.localeCompare(right.name));
+      const activeEvent = events.at(-1)?.name || null;
+      res.json({
+        activeEvent,
+        dbExists: Boolean(activeEvent && fs.existsSync(path.join(eventsRoot, activeEvent, 'tournament.db')))
+      });
+    } catch (error) {
+      console.error('Unable to load isolated active event:', error);
+      res.status(500).json({ error: 'Unable to load the isolated active event.' });
+    }
+  });
+  app.get(['/simulator', '/simulator/'], (_req, res) =>
+    res.sendFile(path.join(__dirname, '..', 'simulator', 'index.html')));
+  app.use('/assets', express.static(path.join(__dirname, '..', 'assets')));
   app.get('/', (_req, res) => res.sendFile(path.join(assets, 'judge-simulation.html')));
+  app.locals.shutdownSimulation = () => simulatorRouter.shutdown();
+  app.locals.simulatorRunStore = simulatorRunStore;
   app.get('/management-template', (_req, res) => res.sendFile(path.join(assets, 'index.html')));
   for (const name of ['judge-management.js', 'judge-simulation.js', 'volunteers.js', 'ring-judges.js', 'judge-assignments.js', 'judge-service-review.js']) {
     app.get(`/${name}`, (_req, res) => res.sendFile(path.join(assets, name)));
@@ -133,10 +271,15 @@ async function listen(app, port) {
   return server;
 }
 
-async function initializeSimulation(directory, date, { empty = false } = {}) {
+async function initializeSimulation(directory, date, {
+  empty = false,
+  judgeFile = path.join(directory, 'judges.db'),
+  initializeDatabase = true
+} = {}) {
   validDate(date);
   fs.mkdirSync(directory);
-  await initializeJudgeDatabase(path.join(directory, 'judges.db'));
+  if (initializeDatabase) await initializeJudgeDatabase(judgeFile);
+  else if (!fs.existsSync(judgeFile)) throw new Error('The shared Simulation Judge DB must be set up before creating a simulation event.');
   writeJsonAtomicSync(path.join(directory, 'simulation.json'), { format: FORMAT, date, initialDate: date });
   if (empty) return;
   const server = await listen(createSimulationApp(directory), 0);
@@ -154,32 +297,8 @@ async function initializeSimulation(directory, date, { empty = false } = {}) {
   } finally { await new Promise((resolve) => server.close(resolve)); }
 }
 
-async function main(args) {
-  const [command, ...options] = args;
-  if (!['init', 'serve'].includes(command) || options.length % 2) throw new Error('Usage: npm run judge:simulation -- init --date YYYY-MM-DD [--directory PATH] | serve [--directory PATH] [--port 3450]');
-  const values = {};
-  for (let i = 0; i < options.length; i += 2) {
-    const flag = options[i];
-    if (!['--date', '--directory', '--port', '--population'].includes(flag) || values[flag] !== undefined) throw new Error(`Invalid or duplicate option: ${flag}`);
-    values[flag] = options[i + 1];
-  }
-  const directory = path.resolve(values['--directory'] || DEFAULT_DIRECTORY);
-  if (command === 'init') {
-    if (values['--port']) throw new Error('--port is only valid for serve.');
-    if (values['--population'] && !['empty', 'scenarios'].includes(values['--population'])) throw new Error('Population must be empty or scenarios.');
-    await initializeSimulation(directory, values['--date'], { empty: values['--population'] === 'empty' });
-    console.log(`Created FABRICATED judge simulation at ${directory}. Date: ${values['--date']}. Existing directories are never overwritten.`);
-  } else {
-    if (values['--date']) throw new Error('Change the simulation date in the simulation page.');
-    if (values['--population']) throw new Error('--population is only valid for init.');
-    const port = Number(values['--port'] || 3450);
-    if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Port must be an integer from 1024 to 65535.');
-    readSimulation(directory);
-    await initializeJudgeDatabase(path.join(directory, 'judges.db'));
-    await listen(createSimulationApp(directory), port);
-    console.log(`FABRICATED judge lifecycle and event preparation: http://127.0.0.1:${port}\nDatabase: ${path.join(directory, 'judges.db')}\nIsolated events: ${path.join(directory, 'events')}\nNo live data or tablet services are connected. Stop with Ctrl+C; records, events and date persist.`);
-  }
+if (require.main === module) {
+  console.error('Standalone judge simulation is unavailable. Manage the shared Simulation Judge DB through Judge Management.');
+  process.exitCode = 1;
 }
-
-if (require.main === module) main(process.argv.slice(2)).catch((error) => { console.error(error.message); process.exitCode = 1; });
 module.exports = { createSimulationApp, initializeSimulation, readSimulation };

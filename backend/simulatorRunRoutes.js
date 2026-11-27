@@ -26,7 +26,9 @@ function createSimulatorRunRouter({
   simulatorRunStore,
   loadGroupsFromDatabase,
   createRunClient,
-  buildResultPacket = createSimulatorResultPacket
+  buildResultPacket = createSimulatorResultPacket,
+  onJudgeExperienceCreated = async () => {},
+  onJudgeExperienceRemoved = async () => {}
 }) {
   if (!eventsRoot) throw new Error('eventsRoot is required');
   if (!simulatorRunStore || typeof simulatorRunStore.createRun !== 'function' ||
@@ -34,11 +36,12 @@ function createSimulatorRunRouter({
       typeof simulatorRunStore.listRuns !== 'function' ||
       typeof simulatorRunStore.getRunWorkspace !== 'function' ||
       typeof simulatorRunStore.isLatestRun !== 'function' ||
+      typeof simulatorRunStore.canDeleteRun !== 'function' ||
       typeof simulatorRunStore.getJudgeExperience !== 'function' ||
       typeof simulatorRunStore.saveJudgeExperience !== 'function' ||
       typeof simulatorRunStore.resetRun !== 'function' ||
       typeof simulatorRunStore.deleteRun !== 'function') {
-    throw new Error('simulatorRunStore must implement createRun(), getRun(), listRuns(), getRunWorkspace(), isLatestRun(), getJudgeExperience(), saveJudgeExperience(), resetRun(), and deleteRun()');
+    throw new Error('simulatorRunStore must implement createRun(), getRun(), listRuns(), getRunWorkspace(), isLatestRun(), canDeleteRun(), getJudgeExperience(), saveJudgeExperience(), resetRun(), and deleteRun()');
   }
   if (typeof loadGroupsFromDatabase !== 'function') {
     throw new Error('loadGroupsFromDatabase is required');
@@ -49,7 +52,32 @@ function createSimulatorRunRouter({
 
   const router = express.Router();
   const controllers = new Map();
+  const synchronizedExperienceRuns = new Set();
+  let historyMutationInProgress = false;
   const { readEventConfig } = createEventConfigStore(eventsRoot);
+
+  function rejectDuringHistoryMutation(res) {
+    if (!historyMutationInProgress) return false;
+    res.status(409).json({ error: 'A simulation history update is in progress. Try again when it finishes.' });
+    return true;
+  }
+
+  function hasActiveRuns() {
+    return [...controllers.values()].some((controller) => ['running', 'paused', 'day-break'].includes(controller.status)) ||
+      simulatorRunStore.listRuns().some((run) => ['running', 'paused', 'day-break'].includes(run.status));
+  }
+
+  async function synchronizeJudgeExperience(runId) {
+    if (synchronizedExperienceRuns.has(runId)) return;
+    const experience = simulatorRunStore.getJudgeExperience(runId);
+    if (!experience) return;
+    if (!experience.records.length) {
+      synchronizedExperienceRuns.add(runId);
+      return;
+    }
+    await onJudgeExperienceCreated(runId, experience);
+    synchronizedExperienceRuns.add(runId);
+  }
 
   function completedLifecycle(runId) {
     const workspace = simulatorRunStore.getRunWorkspace(runId);
@@ -178,7 +206,8 @@ function createSimulatorRunRouter({
     }
     if (controller.status === 'complete' && !simulatorRunStore.getJudgeExperience(runId)) {
       const workspace = simulatorRunStore.getRunWorkspace(runId);
-      simulatorRunStore.saveJudgeExperience(runId, buildSimulatorJudgeExperience(workspace.manifest));
+      simulatorRunStore.saveJudgeExperience(runId,
+        buildSimulatorJudgeExperience(workspace.manifest, workspace.judgeAssignments));
     }
     if (controller.status === 'complete' && controller.wallClockStartedAt && !controller.wallClockCompletedAt) {
       controller.wallClockCompletedAt = new Date().toISOString();
@@ -523,6 +552,7 @@ function createSimulatorRunRouter({
   }
 
   router.post('/simulator/runs', async (req, res) => {
+    if (rejectDuringHistoryMutation(res)) return;
     try {
       const eventName = normalizeEventName(req.body && req.body.eventName);
       if (!fs.existsSync(eventsRoot)) {
@@ -549,16 +579,31 @@ function createSimulatorRunRouter({
       }
       const actualDbPath = fs.realpathSync(dbPath);
       const actualAssignmentsPath = fs.realpathSync(assignmentsPath);
-      for (const sourcePath of [actualDbPath, actualAssignmentsPath]) {
+      const sourcePaths = [actualDbPath, actualAssignmentsPath];
+      let judgeAssignments = null;
+      let actualJudgeAssignmentsPath = null;
+      const judgeAssignmentsPath = path.join(eventDir, 'judge-assignments.json');
+      if (fs.existsSync(judgeAssignmentsPath)) {
+        if (!fs.statSync(judgeAssignmentsPath).isFile()) {
+          return res.status(409).json({ error: `Saved judge assignments are invalid: ${eventName}` });
+        }
+        actualJudgeAssignmentsPath = fs.realpathSync(judgeAssignmentsPath);
+        sourcePaths.push(actualJudgeAssignmentsPath);
+      }
+      for (const sourcePath of sourcePaths) {
         const relativePath = path.relative(actualEventDir, sourcePath);
         if (relativePath.startsWith('..') || path.isAbsolute(relativePath)) {
           return res.status(400).json({ error: 'Event source files must remain inside the selected event directory' });
         }
       }
+      if (actualJudgeAssignmentsPath) {
+        judgeAssignments = JSON.parse(fs.readFileSync(actualJudgeAssignmentsPath, 'utf8'));
+      }
       const assignments = JSON.parse(fs.readFileSync(actualAssignmentsPath, 'utf8'));
       const groups = await loadGroupsFromDatabase(actualDbPath);
       const eventConfig = readEventConfig(eventName);
       const run = simulatorRunStore.createRun({ eventName, groups, assignments,
+        judgeAssignments,
         tournamentDate: eventConfig.date,
         tournamentDays: eventConfig.tournamentDays,
         tournamentScope: String(eventConfig.scope || 'REGIONAL').toUpperCase().replace(/-/g, '_')
@@ -572,7 +617,7 @@ function createSimulatorRunRouter({
     }
   });
 
-  router.get('/simulator/runs/:runId', (req, res) => {
+  router.get('/simulator/runs/:runId', async (req, res) => {
     try {
       let run = simulatorRunStore.getRun(req.params.runId);
       if (!run) return res.status(404).json({ error: 'Simulator run not found' });
@@ -582,6 +627,7 @@ function createSimulatorRunRouter({
         persistController(req.params.runId, controller);
       }
       run = simulatorRunStore.getRun(req.params.runId);
+      if (run.status === 'complete') await synchronizeJudgeExperience(req.params.runId);
       const workspace = simulatorRunStore.getRunWorkspace(req.params.runId);
       return res.json({ ...run, diagnostics: runDiagnostics(workspace) });
     } catch (error) {
@@ -674,6 +720,7 @@ function createSimulatorRunRouter({
 
   router.post('/simulator/runs/:runId/step', async (req, res) => {
     const runId = String(req.params.runId || '');
+    if (rejectDuringHistoryMutation(res)) return;
     try {
       const ringId = String(req.body && req.body.ringId || '').trim();
       if (!ringId) return res.status(400).json({ error: 'ringId is required' });
@@ -715,6 +762,7 @@ function createSimulatorRunRouter({
 
   router.post('/simulator/runs/:runId/schedule/day2', async (req, res) => {
     const runId = String(req.params.runId || '');
+    if (rejectDuringHistoryMutation(res)) return;
     try {
       const workspace = simulatorRunStore.getRunWorkspace(runId);
       if (!workspace) return res.status(404).json({ error: 'Simulator run not found' });
@@ -744,6 +792,7 @@ function createSimulatorRunRouter({
 
   router.post('/simulator/runs/:runId/start', (req, res) => {
     const runId = String(req.params.runId || '');
+    if (rejectDuringHistoryMutation(res)) return;
     try {
       const controller = getController(runId, req.body || {});
       if (!controller) return res.status(404).json({ error: 'Simulator run not found' });
@@ -782,6 +831,7 @@ function createSimulatorRunRouter({
 
   router.post('/simulator/runs/:runId/resume', (req, res) => {
     const runId = String(req.params.runId || '');
+    if (rejectDuringHistoryMutation(res)) return;
     try {
       const controller = getController(runId, req.body || {});
       if (!controller) return res.status(404).json({ error: 'Simulator run not found' });
@@ -840,6 +890,7 @@ function createSimulatorRunRouter({
 
   router.post('/simulator/runs/:runId/run', async (req, res) => {
     const runId = String(req.params.runId || '');
+    if (rejectDuringHistoryMutation(res)) return;
     try {
       const controller = getController(runId, req.body || {});
       if (!controller) return res.status(404).json({ error: 'Simulator run not found' });
@@ -878,22 +929,31 @@ function createSimulatorRunRouter({
 
   router.post('/simulator/runs/:runId/reset', async (req, res) => {
     const runId = String(req.params.runId || '');
+    if (rejectDuringHistoryMutation(res)) return;
     try {
       if (!simulatorRunStore.getRunWorkspace(runId)) {
         return res.status(404).json({ error: 'Simulator run not found' });
       }
       if (!simulatorRunStore.isLatestRun(runId)) {
         return res.status(409).json({
-          error: 'Only the latest simulated tournament by event date can be reset. Reset or remove later tournaments first.'
+          error: 'Only the latest simulated tournament by event date can be reset. Reset later tournaments first.'
         });
       }
-      const controller = controllers.get(runId);
-      if (controller) await stopRunner(controller, 'stopped');
-      const reset = simulatorRunStore.resetRun(runId);
-      if (!reset) return res.status(404).json({ error: 'Simulator run not found' });
-      controllers.delete(runId);
-      if (typeof createRunClient.invalidateRun === 'function') createRunClient.invalidateRun(runId);
-      return res.json(reset);
+      historyMutationInProgress = true;
+      try {
+        const controller = controllers.get(runId);
+        if (controller) await stopRunner(controller, 'stopped');
+        const experience = simulatorRunStore.getJudgeExperience(runId);
+        if (experience) await onJudgeExperienceRemoved(runId, experience);
+        const reset = simulatorRunStore.resetRun(runId);
+        if (!reset) return res.status(404).json({ error: 'Simulator run not found' });
+        controllers.delete(runId);
+        synchronizedExperienceRuns.delete(runId);
+        if (typeof createRunClient.invalidateRun === 'function') createRunClient.invalidateRun(runId);
+        return res.json(reset);
+      } finally {
+        historyMutationInProgress = false;
+      }
     } catch (error) {
       console.error(`Failed to reset simulator run ${runId}:`, error);
       return res.status(error.statusCode || 500).json({
@@ -904,23 +964,41 @@ function createSimulatorRunRouter({
 
   router.delete('/simulator/runs/:runId', async (req, res) => {
     const runId = String(req.params.runId || '');
+    if (rejectDuringHistoryMutation(res)) return;
     try {
-      if (!simulatorRunStore.getRunWorkspace(runId)) {
+      const runWorkspace = simulatorRunStore.getRunWorkspace(runId);
+      if (!runWorkspace) {
         return res.status(404).json({ error: 'Simulator run not found' });
       }
-      if (!simulatorRunStore.isLatestRun(runId)) {
+      if (runWorkspace.manifest.status !== 'created' && hasActiveRuns()) {
         return res.status(409).json({
-          error: 'Only the latest simulated tournament by event date can be deleted. Delete later tournaments first.'
+          error: 'Stop every simulated tournament before deleting the last completed tournament.'
         });
       }
-      const controller = controllers.get(runId);
-      if (controller) await stopRunner(controller, 'stopped');
-      if (!simulatorRunStore.deleteRun(runId)) {
-        return res.status(404).json({ error: 'Simulator run not found' });
+      if (!simulatorRunStore.canDeleteRun(runId)) {
+        return res.status(409).json({
+          error: 'Only unstarted simulated runs or the last completed run that supplied judging service records can be deleted. Earlier service history is retained.'
+        });
       }
-      controllers.delete(runId);
-      if (typeof createRunClient.invalidateRun === 'function') createRunClient.invalidateRun(runId);
-      return res.json({ ok: true, runId });
+      const rollingBackServiceHistory = runWorkspace.manifest.status !== 'created';
+      if (rollingBackServiceHistory) historyMutationInProgress = true;
+      try {
+        const controller = controllers.get(runId);
+        if (controller && ['running', 'paused', 'day-break'].includes(controller.status)) {
+          return res.status(409).json({ error: 'Stop the simulator before deleting this run.' });
+        }
+        const experience = simulatorRunStore.getJudgeExperience(runId);
+        if (experience?.records?.length) await onJudgeExperienceRemoved(runId, experience);
+        if (!simulatorRunStore.deleteRun(runId)) {
+          return res.status(404).json({ error: 'Simulator run not found' });
+        }
+        controllers.delete(runId);
+        synchronizedExperienceRuns.delete(runId);
+        if (typeof createRunClient.invalidateRun === 'function') createRunClient.invalidateRun(runId);
+        return res.json({ ok: true, runId });
+      } finally {
+        if (rollingBackServiceHistory) historyMutationInProgress = false;
+      }
     } catch (error) {
       console.error(`Failed to delete simulator run ${runId}:`, error);
       return res.status(error.statusCode || 500).json({
@@ -937,6 +1015,8 @@ function createSimulatorRunRouter({
       }
     }));
   };
+  router.hasActiveRuns = () => [...controllers.values()]
+    .some((controller) => ['running', 'paused', 'day-break'].includes(controller.status));
   return router;
 }
 

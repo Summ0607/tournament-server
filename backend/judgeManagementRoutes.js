@@ -1,11 +1,13 @@
 const express = require('express');
 const sqlite3 = require('sqlite3');
+const path = require('node:path');
 const csv = require('csv-parser');
 const { Readable } = require('node:stream');
 const crypto = require('node:crypto');
 const { normalizeRank } = require('../db/rankNormalization');
 const { CSV_HEADER_ALIASES, createCsvHeaderMapper, inspectMappedCsvHeaders, normalizeCsvHeader } = require('../db/csvHeaderAliases');
 const { normalizeCertification, normalizeExperienceRole, certificationLevels, judgeRankOptions, JUDGE_RANKS, isJudgeRank } = require('../db/judgeCertification');
+const { getJudgeDatabasePresence } = require('../db/judgeManagement');
 const { validDate } = require('./tournamentAge');
 const { actualServiceRoles, eventIdFor, flaggedReplacements } = require('./judgeServicePacket');
 
@@ -288,9 +290,14 @@ async function parseCsv(text, aliases) {
 
 function createJudgeManagementRouter({
   file,
+  fileForRequest = () => file,
   currentDate = () => new Date().toISOString().slice(0, 10),
   allowSimulation = false,
+  allowSimulationForRequest = () => allowSimulation,
+  allowManualJudgeEntry = true,
+  allowManualJudgeEntryForRequest = () => allowManualJudgeEntry,
   databaseLabel = allowSimulation ? 'Isolated simulation database' : 'Live Judge Management database',
+  databaseLabelForRequest = () => databaseLabel,
   servicePacketStore,
   readActiveEvent,
   readEventConfig
@@ -300,10 +307,16 @@ function createJudgeManagementRouter({
     let db;
     try {
       const today = date(currentDate(), 'Current date');
+      const requestFile = fileForRequest(req);
+      if (typeof requestFile !== 'string' || !path.isAbsolute(requestFile)) {
+        throw new Error('An absolute Judge Management database path is required.');
+      }
       db = await new Promise((resolve, reject) => {
-        const instance = new sqlite3.Database(file, sqlite3.OPEN_READWRITE, (error) => error ? reject(error) : resolve(instance));
+        const instance = new sqlite3.Database(requestFile, sqlite3.OPEN_READWRITE, (error) => error ? reject(error) : resolve(instance));
       });
       db.configure('busyTimeout', 5000);
+      const simulationAllowed = allowSimulationForRequest(req);
+      const activeDatabaseLabel = databaseLabelForRequest(req);
       let committed = false;
       try {
         await run(db, 'PRAGMA foreign_keys = ON');
@@ -343,7 +356,8 @@ function createJudgeManagementRouter({
           committed = true;
         }
         if (afterCommit) await afterCommit();
-        const payload = { asOf: today, revision: next.revision, simulationMode: allowSimulation, databaseLabel,
+        const payload = { asOf: today, revision: next.revision, simulationMode: simulationAllowed,
+          manualJudgeEntryAllowed: allowManualJudgeEntryForRequest(req), databaseLabel: activeDatabaseLabel,
           aliases: Object.keys(JSON.parse(next.aliases)).length ? JSON.parse(next.aliases) : defaults,
           judges: publicJudges, tests, experience, eligibility, certificationLevels: certificationLevels(), ranks: judgeRankOptions(), ...extra };
         if (req.path === '/judge-management/profile') {
@@ -367,6 +381,18 @@ function createJudgeManagementRouter({
     } finally { if (db) await close(db); }
   }
   const endpoint = (operation, write = false) => (req, res) => handle(req, res, (db, aliases, today) => operation(req, db, aliases, today), write);
+  router.get('/judge-management/status', async (req, res) => {
+    try {
+      const requestFile = fileForRequest(req);
+      if (typeof requestFile !== 'string' || !path.isAbsolute(requestFile)) {
+        throw new Error('An absolute Judge Management database path is required.');
+      }
+      return res.json(await getJudgeDatabasePresence(requestFile));
+    } catch (error) {
+      console.error('Unable to verify Judge Management database status:', error);
+      return res.status(500).json({ error: 'Unable to verify Judge Management database status. Check the server log.' });
+    }
+  });
   router.get('/judge-management', endpoint(() => ({})));
   router.get('/judge-management/profile', endpoint(() => ({})));
   router.get('/judge-management/service-packets', (_req, res) => {
@@ -393,7 +419,8 @@ function createJudgeManagementRouter({
   }, true));
   async function member(db, associationId) {
     if (typeof associationId !== 'string' || !associationId.trim()) throw invalid('Association ID is required.');
-    const [judge] = await all(db, 'SELECT id FROM judges WHERE association_id = ? COLLATE NOCASE', [associationId.trim()]);
+    const [judge] = await all(db, `SELECT id,association_id AS associationId FROM judges
+      WHERE association_id = ? COLLATE NOCASE`, [associationId.trim()]);
     if (!judge) throw invalid('Judge not found by Association ID.', 404);
     return judge;
   }
@@ -481,20 +508,27 @@ function createJudgeManagementRouter({
         input.sourceId = manualSourceId(input.eventId.trim(), input.role, input.phase);
       }
       const record = validateExperience({ ...input, logVerified: false }, today);
+      if (input.source === 'SIMULATION') {
+        input.phase = '';
+        input.sourceId = `${judge.associationId}:${input.eventId}:${record.role}`;
+      }
       for (const field of ['eventId', 'sourceId']) {
         if (typeof input[field] !== 'string' || !input[field].trim() || input[field].length > 200) throw invalid(`${field} is required and must be at most 200 characters.`);
       }
-      if (!['MANUAL', 'SIMULATION', 'TOURNAMENT'].includes(input.source) || input.source === 'SIMULATION' && !allowSimulation) throw invalid('Experience source is not permitted.');
+      if (!['MANUAL', 'SIMULATION', 'TOURNAMENT'].includes(input.source) || input.source === 'SIMULATION' && !allowSimulationForRequest(req)) throw invalid('Experience source is not permitted.');
       if (input.logVerified !== undefined && input.logVerified !== false) throw invalid('Submitted experience must await coordinator verification.');
       if (!['', 'P1', 'P2'].includes(input.phase ?? '')) throw invalid('Phase must be blank, P1 or P2.');
       const values = [record.eventName, record.eventDate, record.location, record.role, record.eventScope,
         input.eventId.trim(), input.phase || '', input.source, input.sourceId.trim()];
       const candidates = await all(db, `SELECT event_name,event_date,location,role,event_scope,event_id,phase,source,source_id
-        FROM judge_experience WHERE judge_id = ? AND (source_id = ? OR (event_id = ? AND phase = ?))`,
+        FROM judge_experience WHERE judge_id = ? AND
+          (source_id = ? OR (event_id = ? AND (source = 'SIMULATION' OR phase = ?)))`,
       [judge.id, values[8], values[5], values[6]]);
       const roleMatches = candidates.filter((row) => normalizeExperienceRole(row.role) === record.role);
       if (roleMatches.length > 1) throw invalid('Multiple legacy role records need reconciliation before this experience can be added.', 409);
-      const existing = candidates.find((row) => row.source_id === values[8]) || roleMatches[0];
+      const existing = (input.source === 'SIMULATION'
+        ? candidates.find((row) => row.source === 'SIMULATION')
+        : null) || candidates.find((row) => row.source_id === values[8]) || roleMatches[0];
       if (existing) {
         const existingValues = [existing.event_name, existing.event_date, existing.location,
           normalizeExperienceRole(existing.role), existing.event_scope, existing.event_id,
@@ -551,7 +585,7 @@ function createJudgeManagementRouter({
     return {};
   }, true));
   router.delete('/judge-management/experience/simulation-reset', endpoint(async (req, db) => {
-    if (!allowSimulation) throw invalid('Simulation experience can only be reset in the isolated judge simulator.', 403);
+    if (!allowSimulationForRequest(req)) throw invalid('Simulation experience can only be reset in the Simulation Judge DB.', 403);
     if (req.body?.confirmedReset !== true) throw invalid('Confirm resetting the selected simulation experience.');
     const eventId = typeof req.body?.eventId === 'string' ? req.body.eventId.trim() : '';
     const experienceIds = req.body?.experienceIds;
@@ -599,7 +633,20 @@ function createJudgeManagementRouter({
     if (result.changes !== ids.length) throw invalid('One or more experience records do not belong to this judge.', 409);
     return {};
   }, true));
+  router.post('/judge-management/experience/verify-simulation', endpoint(async (req, db) => {
+    if (!allowSimulationForRequest(req)) throw invalid('Simulation experience can only be approved in the Simulation Judge DB.', 403);
+    if (req.body?.confirmedApproval !== true) throw invalid('Confirm approval of the selected simulated event.');
+    const eventId = typeof req.body?.eventId === 'string' ? req.body.eventId.trim() : '';
+    if (!eventId || eventId.length > 200) throw invalid('Select a valid simulated event.');
+    const result = await run(db, `UPDATE judge_experience SET log_verified = 1
+      WHERE source = 'SIMULATION' AND event_id = ? AND log_verified = 0 AND rejected_at IS NULL`, [eventId]);
+    if (!result.changes) throw invalid('No pending simulated experience remains for this event. Reload and review the current records.', 409);
+    return { approved: result.changes, eventId };
+  }, true));
   router.post('/judge-management', endpoint(async (req, db, _aliases, today) => {
+    if (!allowManualJudgeEntryForRequest(req)) {
+      throw invalid('Add judges to the Live Judge DB through CSV import.', 403);
+    }
     const judge = validate(req.body.judge, today);
     const values = [...fields.map((f) => judge[f] || (f === 'rank' || f === 'expiration' ? null : '')), judge.dateOfBirth || null];
     let result;
