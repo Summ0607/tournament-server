@@ -307,6 +307,16 @@ async function loadPage(options = {}) {
           rings = [];
           data = { ok: true, archive: 'run-archives/test-run' };
           break;
+        case '/api/events/delete': {
+          const eventName = JSON.parse(init.body).eventName;
+          configs.delete(eventName);
+          if (Array.isArray(options.events)) {
+            options.events = options.events.filter((name) => name !== eventName);
+          }
+          if (activeEvent === eventName) activeEvent = '';
+          data = { ok: true };
+          break;
+        }
         case '/api/events/create':
         case '/api/events/modify': {
           if (options.failEventSave) return { ok: false, json: async () => ({ error: 'Save unavailable' }) };
@@ -750,6 +760,7 @@ test('navigation destinations have stable IDs, approved labels and native Admini
   const page = await loadPage({ activeEvent: spring });
   assert.match(html, /<title>Event Management System<\/title>/);
   assert.match(html, /class="banner-title">Event Management System<\/div>/);
+  assert.doesNotMatch(html, /class="sidebar-brand"/);
   assert.match(html, /data-nav-group="tournament"[^>]*>[\s\S]*?<span>Event Management<\/span>/);
   const expected = {
     'event-setup': 'Events', competitors: 'Competitors', volunteers: 'Volunteers', 'volunteer-types': 'Volunteer Types', groups: 'Divisions',
@@ -770,24 +781,36 @@ test('navigation destinations have stable IDs, approved labels and native Admini
   assert.equal(page.externalLinks.length, 0);
   assert.equal(page.nav('import'), undefined);
   assert.equal(page.nav('competitors').getAttribute('data-nav-parents'), 'tournament');
-  assert.equal(page.nav('simulator').getAttribute('data-nav-parents'), 'testing-simulation');
+  assert.equal(page.nav('volunteer-types').getAttribute('data-nav-parents'), 'setup-tools');
+  assert.equal(page.nav('csv-settings').getAttribute('data-nav-parents'), 'tournament');
+  assert.equal(page.nav('simulator').getAttribute('data-nav-parents'), 'setup-tools');
   assert.equal(page.nav('tablet-pairing').getAttribute('data-nav-parents'), 'offline-support');
   assert.equal(page.nav('division-qr').getAttribute('data-nav-parents'), 'offline-support');
+  for (const id of ['printing', 'csv-settings']) {
+    assert.equal(page.nav(id).getAttribute('data-nav-admin-only'), 'true');
+    assert.equal(page.nav(id).hasAttribute('disabled'), true);
+    assert.equal(page.nav(id).getAttribute('aria-disabled'), 'true');
+  }
+  assert.ok(html.indexOf('id="navCompetitionSettings"') < html.indexOf('data-nav-id="volunteer-types"'));
+  assert.ok(html.indexOf('data-nav-id="volunteer-types"') < html.indexOf('data-nav-id="team-settings"'));
+  assert.ok(html.indexOf('data-nav-id="team-settings"') < html.indexOf('data-nav-id="simulator"'));
+  assert.ok(html.indexOf('data-nav-id="simulator"') < html.indexOf('data-nav-id="printing"'));
+  assert.ok(html.indexOf('data-nav-id="results"') < html.indexOf('data-nav-id="csv-settings"'));
+  assert.ok(html.indexOf('data-nav-id="csv-settings"') < html.indexOf('id="navRings"'));
   assert.match(html, /id="navOfflineSupport"[^>]*aria-expanded="false"/);
-  assert.match(html, /id="navTestingSimulation"[^>]*aria-expanded="false"/);
+  assert.doesNotMatch(html, /navTestingSimulation|Testing &amp; Simulation/);
   assert.match(html, /id="navSetupTools"[^>]*aria-expanded="false"/);
   assert.doesNotMatch(html, /id="navCompetitors"|id="navCompetitorsChildren"/);
   assert.equal(page.nav('ring-assignment').getAttribute('data-nav-parents'), 'rings');
   assert.ok(html.indexOf('data-nav-id="ring-assignment"') < html.indexOf('data-nav-id="tablet-pairing"'));
   assert.equal(page.nav('head-table').getAttribute('data-nav-parents'), 'rings');
   assert.equal(page.nav('audience-viewer').getAttribute('data-nav-parents'), 'rings');
-  assert.equal((html.match(/<use href="#nav-icon-/g) || []).length, Object.keys(expected).length + 10);
-  assert.match(html, /Independent of active tournament/);
-  assert.match(html, /Administrator only/);
+  assert.equal((html.match(/<use href="#nav-icon-/g) || []).length, Object.keys(expected).length);
+  assert.doesNotMatch(html, /<small>(?:Independent of active tournament|Administrator only)<\/small>/);
   for (const id of ['judge-management', 'judge-testing', 'judge-eligibility', 'judge-experience', 'judge-csv-settings', 'simulated-judge-history']) {
     assert.equal(page.nav(id).getAttribute('data-nav-parents'), 'judge-management');
   }
-  assert.ok(html.indexOf('data-nav-id="volunteers"') < html.indexOf('id="navCompetitionSettings"'));
+  assert.ok(html.indexOf('data-nav-id="volunteers"') < html.indexOf('id="navSetupTools"'));
   assert.doesNotMatch(html, /id="navSelectedEvent"|id="navActiveEvent"/);
   page.nav('groups').textContent = 'A translated display label';
   await page.openGroups();
@@ -795,6 +818,48 @@ test('navigation destinations have stable IDs, approved labels and native Admini
   assert.equal(page.element('workspacePanel').getAttribute('aria-label'), 'Divisions workspace');
   assert.equal(page.nav('groups').getAttribute('aria-current'), 'page');
   assert.equal(page.nav('event-setup').hasAttribute('aria-current'), false);
+});
+
+test('planned pages are admin-only, disabled, and excluded from direct navigation', async () => {
+  const adminViews = new Set(['event-setup', 'printing', 'csv-settings']);
+  const admin = await loadPage({
+    search: '?view=printing',
+    browserSession: { ready: Promise.resolve(), canView: (view) => adminViews.has(view) }
+  });
+  assert.equal(admin.nav('printing').hidden, false);
+  assert.equal(admin.nav('csv-settings').hidden, false);
+  assert.equal(admin.element('navSetupTools').hidden, false);
+  assert.equal(admin.element('workspaceTitle').textContent, 'Events');
+  await admin.navigate('printing');
+  assert.equal(admin.element('workspaceTitle').textContent, 'Events');
+
+  const nonAdmin = await loadPage({
+    search: '?view=csv-settings',
+    browserSession: { ready: Promise.resolve(), canView: (view) => view === 'event-setup' }
+  });
+  assert.equal(nonAdmin.nav('printing').hidden, true);
+  assert.equal(nonAdmin.nav('csv-settings').hidden, true);
+  assert.equal(nonAdmin.element('workspaceTitle').textContent, 'Events');
+});
+
+test('Volunteer Types is visible to Event Coordinators and hidden from Judge Coordinators', async () => {
+  const judgeViews = new Set([
+    'volunteers', 'ring-judges', 'judge-assignments',
+    'judge-management', 'judge-testing', 'judge-eligibility', 'judge-experience', 'judge-csv-settings'
+  ]);
+  const page = await loadPage({
+    browserSession: { ready: Promise.resolve(), canView: (view) => judgeViews.has(view) }
+  });
+  assert.equal(page.nav('volunteer-types').getAttribute('data-nav-parents'), 'setup-tools');
+  assert.equal(page.nav('volunteer-types').hidden, true);
+  assert.equal(page.element('navSetupTools').hidden, true);
+  assert.equal(page.element('navSetupToolsChildren').hidden, true);
+
+  const coordinator = await loadPage({
+    browserSession: { ready: Promise.resolve(), canView: (view) => ['event-setup', 'volunteer-types', 'team-settings'].includes(view) }
+  });
+  assert.equal(coordinator.nav('volunteer-types').hidden, false);
+  assert.equal(coordinator.element('navSetupTools').hidden, false);
 });
 
 test('Judge Management sections open independently and expand their navigation group', async () => {
@@ -969,19 +1034,20 @@ test('Events filters by tournament or simulation and opens the corresponding man
   await page.input('eventManagerKind', 'change');
   assert.equal(page.element('createEventBtn').hidden, true);
   assert.equal(page.element('createSimulationBtn').hidden, false);
+  assert.equal(page.element('manageSelectedEventBtn').hidden, true);
+  assert.equal(new URL(page.location.href).searchParams.get('eventManagerKind'), 'simulation');
   assert.doesNotMatch(selector.innerHTML, /Live tournaments/);
   assert.match(selector.innerHTML, /Regional Simulation/);
   selector.value = `simulation:${workspaceId}`;
   await page.input('tournamentReferenceSelect', 'change');
-  assert.equal(new URL(page.location.href).searchParams.has('simulationWorkspaceId'), false);
-  await page.click('manageSelectedEventBtn');
-  const openRequest = page.requests.find((request) =>
-    request.path === `/api/simulation-workspaces/${workspaceId}/open`);
-  assert.equal(openRequest, undefined);
   const destination = new URL(page.location.href);
-  assert.equal(destination.searchParams.get('view'), 'event-setup');
   assert.equal(destination.searchParams.get('simulationWorkspaceId'), workspaceId);
   assert.equal(destination.searchParams.get('simulationEventName'), 'Regional Simulation');
+  assert.equal(destination.searchParams.get('eventManagerKind'), 'simulation');
+  const openRequest = page.requests.find((request) =>
+    request.path === `/api/simulation-workspaces/${workspaceId}/open`);
+  assert.equal(openRequest.init.method, 'POST');
+  assert.equal(destination.searchParams.get('view'), 'event-setup');
 
   const setupPage = await loadPage({
     search: '?view=event-setup',
@@ -995,18 +1061,18 @@ test('Events filters by tournament or simulation and opens the corresponding man
   assert.match(setupPage.element('tournamentReferenceSelect').innerHTML, /Regional Simulation/i);
   setupPage.element('tournamentReferenceSelect').value = `simulation:${workspaceId}`;
   await setupPage.input('tournamentReferenceSelect', 'change');
-  await setupPage.click('manageSelectedEventBtn');
   const selectedSetupUrl = new URL(setupPage.location.href);
   assert.equal(selectedSetupUrl.searchParams.get('view'), 'event-setup');
   assert.equal(selectedSetupUrl.searchParams.get('simulationWorkspaceId'), workspaceId);
   assert.equal(selectedSetupUrl.searchParams.get('simulationEventName'), 'Regional Simulation');
   assert.equal(setupPage.requests.some((request) =>
-    request.path === `/api/simulation-workspaces/${workspaceId}/open`), false);
+    request.path === `/api/simulation-workspaces/${workspaceId}/open` && request.init.method === 'POST'), true);
 
+  const remainingWorkspaceId = '223e4567-e89b-12d3-a456-426614174001';
   const selectedSetupPage = await loadPage({
     search: `?view=event-setup&simulationWorkspaceId=${workspaceId}&simulationEventName=Regional%20Simulation`,
     browserSession: { ready: Promise.resolve(), canView: (view) => views.has(view) },
-    simulationWorkspaces: simulations
+    simulationWorkspaces: [...simulations, { id: remainingWorkspaceId, name: 'Remaining Simulation' }]
   });
   assert.equal(selectedSetupPage.element('savedSimulationPanel').hidden, false);
   assert.equal(selectedSetupPage.element('tournamentReadinessOverview').hidden, true);
@@ -1018,6 +1084,30 @@ test('Events filters by tournament or simulation and opens the corresponding man
   const afterDeleteUrl = new URL(selectedSetupPage.location.href);
   assert.equal(afterDeleteUrl.searchParams.get('view'), 'event-setup');
   assert.equal(afterDeleteUrl.searchParams.has('simulationWorkspaceId'), false);
+  assert.equal(afterDeleteUrl.searchParams.get('eventManagerKind'), 'simulation');
+  const afterDeletePage = await loadPage({
+    search: '?view=event-setup&eventManagerKind=simulation',
+    browserSession: { ready: Promise.resolve(), canView: (view) => views.has(view) },
+    simulationWorkspaces: [{ id: remainingWorkspaceId, name: 'Remaining Simulation' }]
+  });
+  assert.equal(afterDeletePage.element('eventManagerKind').value, 'simulation');
+  assert.match(afterDeletePage.element('tournamentReferenceSelect').innerHTML, /Remaining Simulation/);
+  assert.equal(afterDeletePage.element('createSimulationBtn').hidden, false);
+  assert.equal(afterDeletePage.element('manageSelectedEventBtn').hidden, true);
+});
+
+test('deleting a tournament keeps Events manager in tournament mode', async () => {
+  const page = await loadPage({
+    events: [winter], selectedEvent: winter, confirm: true,
+    browserSession: { ready: Promise.resolve(), canView: () => true }
+  });
+  await page.openTournament();
+  assert.equal(page.element('eventManagerKind').value, 'tournament');
+  await page.click('deleteEventBtn');
+  assert.equal(page.requests.some((request) => request.path === '/api/events/delete'), true);
+  assert.equal(page.element('eventManagerKind').value, 'tournament');
+  assert.equal(page.element('createEventBtn').hidden, false);
+  assert.equal(page.element('createSimulationBtn').hidden, true);
 });
 
 test('Events retains simulation creation and non-admin visibility behavior', async () => {
@@ -1035,7 +1125,7 @@ test('Events retains simulation creation and non-admin visibility behavior', asy
   await createPage.click('createSimulationBtn');
   assert.equal(createPage.element('simulationSetupPanel').hidden, false);
   assert.equal(createPage.element('tournamentList').hidden, true);
-  assert.equal(createPage.element('workspaceTitle').textContent, 'Create Simulated Tournament');
+  assert.equal(createPage.element('workspaceTitle').textContent, 'Create Simulation');
   assert.equal(createPage.element('simulationSetupFrame').getAttribute('src'), '/simulation-setup/?embedded=1&mode=create');
   assert.equal(new URL(createPage.location.href).searchParams.get('view'), 'event-setup');
   await createPage.sendMessage({ type: 'simulation-setup-cancel' });
@@ -1391,11 +1481,11 @@ test('Ring Judges and Volunteer Management use selected-tournament preparation',
   assert.equal(page.requests.some((request) => request.path === '/api/events/activate'), false);
 });
 
-test('Planned destinations are explicit, independently addressable and never load or write live tools', async () => {
+test('active planned destinations are explicit and never load or write live tools', async () => {
   assert.doesNotMatch(html, /class="nav-planned"/);
   const page = await loadPage({ activeEvent: spring });
   const before = page.requests.length;
-  for (const id of ['printing', 'csv-settings', 'clinic-management', 'event-history']) {
+  for (const id of ['clinic-management', 'event-history']) {
     assert.equal(page.nav(id).getAttribute('data-nav-planned'), 'true');
     await page.navigate(id);
     assert.equal(page.element('placeholderView').hidden, false);
@@ -1410,8 +1500,7 @@ test('Planned destinations are explicit, independently addressable and never loa
   }
   assert.equal(page.requests.slice(before).some((request) => request.init || request.path.startsWith('/api/rings')), false);
   const direct = await loadPage({ search: '?view=printing' });
-  assert.equal(direct.element('placeholderTitle').textContent, 'Printing');
-  assert.equal(direct.element('placeholderView').hidden, false);
+  assert.equal(direct.element('workspaceTitle').textContent, 'Events');
   assert.equal(direct.requests.some((request) => request.init), false);
 });
 
@@ -1447,7 +1536,7 @@ test('mobile Menu and Escape use native controls and return focus; page selectio
   assert.equal(page.element('navToggle').getAttribute('aria-expanded'), 'false');
   assert.equal(page.element('navToggle').focused, true);
   await page.click('navToggle');
-  await page.navigate('printing');
+  await page.navigate('groups');
   assert.equal(page.element('primaryNavigation').classList.contains('mobile-closed'), true);
   assert.equal(page.element('workspaceTitle').focused, true);
   page.resize(false);
@@ -3104,6 +3193,11 @@ test('Competitors browse the selected inactive tournament roster with contact co
 });
 
 test('Competitors show a saved roster within the default page size and safely highlight literal search text', async () => {
+  const competitorPageHead = html.match(/<div class="cl-page-head">([\s\S]*?)<\/div>/)?.[1] || '';
+  assert.doesNotMatch(competitorPageHead, /<p\b/);
+  assert.match(competitorPageHead, /id="clImportBtn" class="cl-primary db-import-primary"[^>]*>Import Competitors<\/button>/);
+  assert.doesNotMatch(html, /id="clApplyFiltersBtn" class="cl-primary"/, 'Filter remains a secondary action');
+  assert.match(html, /\.cl-page-head \{[^}]*justify-content: flex-start;/);
   const competitors = Array.from({ length: 125 }, (_, id) => ({
     id, firstName: 'A[<script>', lastName: 'Same', rank: 'G1', groupDivisionNumber: 20
   }));

@@ -55,7 +55,10 @@ test('Simulation judge-pool setup restores the list and deletion stays in Simula
   });
   node('jmSimulationDate').value = '2026-11-25';
   await workspace.load();
-  assert.equal(node('jmEnvironmentStatus').textContent, 'Simulation judge pool is not set up.');
+  assert.equal(node('jmSimulationDateLabel').hidden, false);
+  assert.equal(node('jmSimulationJudgeCountLabel').hidden, false);
+  assert.equal(node('jmSimulationSetup').hidden, false);
+  assert.equal(node('jmSimulationDelete').hidden, true);
   assert.equal(node('jmSimulationJudgeCount').value, '180');
   node('jmSimulationJudgeCount').value = '240';
   await node('jmSimulationSetup').handlers.click();
@@ -65,6 +68,9 @@ test('Simulation judge-pool setup restores the list and deletion stays in Simula
   assert.equal(setup.options.headers['Content-Type'], 'application/json');
   assert.deepEqual(JSON.parse(setup.options.body), { date: '2026-11-25', judgeCount: 240 });
   assert.equal(node('jmJudges').hidden, false, 'setup restores the selected Judge Management panel');
+  assert.equal(node('jmSimulationDateLabel').hidden, true, 'setup fields hide after the pool is configured');
+  assert.equal(node('jmSimulationJudgeCountLabel').hidden, true);
+  assert.equal(node('jmSimulationDelete').hidden, false);
 
   await node('jmSimulationDelete').handlers.click();
   const deletion = calls.find((call) => call.options?.method === 'DELETE');
@@ -79,7 +85,10 @@ test('Simulation judge-pool setup restores the list and deletion stays in Simula
   await node('jmEnvironment').handlers.change();
   assert.equal(node('jmEnvironment').value, 'live');
   assert.match(global.location.href, /judgeEnvironment=live/);
-  assert.equal(node('jmEnvironmentStatus').textContent, 'Using the Tournament judge pool.');
+  assert.equal(node('jmSimulationDateLabel').hidden, true, 'Simulation controls stay hidden for Tournament');
+  assert.equal(node('jmSimulationJudgeCountLabel').hidden, true);
+  assert.equal(node('jmSimulationSetup').hidden, true);
+  assert.equal(node('jmSimulationDelete').hidden, true);
   assert.equal(node('jmJudges').hidden, false, 'switching back to Live restores the selected panel');
 });
 
@@ -89,6 +98,8 @@ test('Judge pool selector uses event-type labels and aligns its control row', ()
   assert.match(html, /<label>Event type<select id="jmEnvironment"><option value="live">Tournament<\/option><option value="simulation">Simulation<\/option><\/select><\/label>/);
   assert.match(html, /id="jmEnvironmentControls" class="jm-toolbar jm-environment-toolbar"/);
   assert.match(html, /#judgeManagementView \.jm-environment-toolbar \{ align-items: flex-start; \}/);
+  assert.doesNotMatch(html, /id="jmEnvironmentStatus"/);
+  assert.match(html, /#judgeManagementView \.jm-environment-toolbar\[hidden\],[\s\S]*?#judgeManagementView \.jm-environment-toolbar > \[hidden\] \{ display: none; \}/);
 });
 
 test('completed-service attestation uses the shared inline checkbox layout', () => {
@@ -100,17 +111,24 @@ test('completed-service attestation uses the shared inline checkbox layout', () 
   assert.match(html, /coordinators must verify it separately/);
 });
 
-test('CSV import shows high-contrast success and places Back to Judges in the import panel', async () => {
+test('CSV import clears stale errors, returns to the refreshed list, and keeps reset feedback quiet', async () => {
   const fs = require('node:fs'), path = require('node:path');
   const html = fs.readFileSync(path.join(__dirname, '..', 'tournament-management', 'index.html'), 'utf8');
   const importSection = html.match(/<section id="jmImport" hidden>([\s\S]*?)<\/section>/)?.[1] || '';
   const importPanel = importSection.match(/<div class="jm-panel">([\s\S]*?)<\/div>/)?.[1] || '';
-  assert.match(importPanel, /id="jmImportCancel">Back to Judges/);
+  assert.match(importPanel, /id="jmImportCancel" class="db-secondary-action">Back to Judges/);
+  assert.match(html, /id="jmImportJudges" class="db-import-primary"/);
+  assert.match(html, /id="jmImportRun" class="db-import-primary">Import CSV/);
   assert.match(html, /#judgeManagementView #jmNotice\[data-state="success"\][^{]*\{[^}]*color:\s*#166116/);
   assert.match(html, /id="jmResetDatabase"[^>]*>Reset Judge Database/);
   assert.match(html, /id="jmDataSource"/);
+  const judgeList = html.match(/<section id="jmJudges" hidden>([\s\S]*?)<\/section>/)?.[1] || '';
+  assert.ok(judgeList.indexOf('id="jmDelete"') < judgeList.indexOf('<div class="table-wrap">'), 'selected actions are above the judge list');
+  assert.ok(judgeList.indexOf('id="jmResetDatabase"') > judgeList.indexOf('id="jmDataSource"') &&
+    judgeList.indexOf('id="jmResetDatabase"') < judgeList.indexOf('id="jmFilter"'), 'database reset is visible above filters and the judge list');
+  assert.match(judgeList, /class="jm-danger-actions"[\s\S]*id="jmResetDatabase"[\s\S]*<\/div>/);
 
-  const nodes = new Map(), calls = [];
+  const nodes = new Map(), calls = [], shownPanels = [];
   let resetPhrase = null;
   const node = (id) => {
     if (!nodes.has(id)) nodes.set(id, {
@@ -127,22 +145,33 @@ test('CSV import shows high-contrast success and places Back to Judges in the im
     manualJudgeEntryAllowed: false,
     certificationLevels: certificationLevels(), judges: [], tests: [], experience: [], eligibility: [] };
   const updated = { ...state, revision: 2, judges: [judge], added: 1, updated: 0 };
+  const cleared = { ...state, revision: 3 };
   const workspace = create({ document: { getElementById: node }, confirm: () => true,
-    prompt: () => resetPhrase, showPanel() {},
+    prompt: () => resetPhrase, showPanel: (...args) => shownPanels.push(args),
     request: async (url, options) => {
       calls.push({ url, options });
-      return url === '/api/judge-management' ? state : updated;
+      return url === '/api/judge-management' ? state : url === '/api/judge-management/reset' ? cleared : updated;
     } });
   await workspace.load();
   assert.equal(node('jmAddJudge').hidden, true, 'manual judge creation is unavailable for the Live DB');
+  await node('jmImportRun').handlers.click();
+  assert.equal(node('jmNotice').textContent, 'Choose a CSV file before importing.');
+  node('jmCsv').files = [{ size: 2 * 1024 * 1024 + 1 }];
+  node('jmCsv').handlers.change();
+  assert.equal(node('jmNotice').textContent, '', 'selecting a file clears the stale validation error');
+  await node('jmImportRun').handlers.click();
+  assert.equal(node('jmNotice').textContent, 'The selected CSV exceeds the 2 MB limit.');
   node('jmCsv').files = [{ size: 10, text: async () => 'Association ID,First Name,Last Name\nNEW-1,New,Judge' }];
+  node('jmCsv').handlers.change();
+  assert.equal(node('jmNotice').textContent, '');
   await node('jmImportRun').handlers.click();
 
   assert.equal(calls.at(-1).url, '/api/judge-management-import');
   assert.equal(node('jmDataSource').textContent, 'Import target: Tournament judge pool.');
-  assert.match(node('jmNotice').textContent, /Import complete: 1 added, 0 updated/);
-  assert.equal(node('jmNotice').attributes['data-state'], 'success');
+  assert.equal(node('jmNotice').textContent, '', 'the refreshed list replaces the persistent success banner');
+  assert.deepEqual(shownPanels.at(-1), ['jmJudges', 'Judges'], 'successful import returns to the refreshed judge list');
   assert.match(node('jmBody').innerHTML, /NEW-1/);
+  assert.equal(node('jmCsv').value, '');
   node('jmSelectAll').checked = true;
   node('jmSelectAll').handlers.change();
   assert.equal(node('jmSelectAll').checked, true);
@@ -158,6 +187,8 @@ test('CSV import shows high-contrast success and places Back to Judges in the im
   await node('jmResetDatabase').handlers.click();
   assert.equal(calls.at(-1).url, '/api/judge-management/reset');
   assert.equal(JSON.parse(calls.at(-1).options.body).confirmation, 'CLEAR ALL JUDGES');
+  assert.equal(node('jmNotice').textContent, '', 'the empty roster reflects reset completion without a green banner');
+  assert.doesNotMatch(node('jmBody').innerHTML, /NEW-1/);
 });
 
 test('tablet service intake imports packets only as pending experience', async () => {

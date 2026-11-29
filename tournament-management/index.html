@@ -291,6 +291,18 @@
     #judgeAssignmentsView .ja-ring-selection h4 { margin: 0 0 4px; }
     #jaNotice[data-state="error"] { color: #9b1c1c; }
     #judgeManagementView .jm-toolbar, #judgeManagementView .jm-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-bottom: 12px; }
+    #judgeManagementView .jm-list-actions { align-items: center; }
+    #judgeManagementView .jm-danger-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 12px; padding: 10px 12px; border: 1px solid #e6b8c0; border-radius: 6px; background: #fff6f7; }
+    .db-import-primary, .db-secondary-action, .db-danger-action, .db-danger-primary { min-height: 34px; padding: 6px 10px; border: 1px solid #bac7d8; border-radius: 7px; font: inherit; font-size: 13px; line-height: 18px; font-weight: 600; cursor: pointer; }
+    .db-import-primary { border-color: #2b61b3; background: #2b61b3; color: #fff; }
+    .db-import-primary:hover { border-color: #204e94; background: #204e94; }
+    .db-secondary-action { background: #fff; color: #29415f; }
+    .db-secondary-action:hover { background: #edf3fc; }
+    .db-danger-action { border-color: #e6b8c0; background: #fff1f4; color: #8c0018; }
+    .db-danger-action:hover { background: #ffe5e9; }
+    .db-danger-primary { border-color: #9a001d; background: #a71327; color: #fff; }
+    .db-danger-primary:hover { border-color: #7f0018; background: #8f1023; }
+    .db-import-primary:disabled, .db-secondary-action:disabled, .db-danger-action:disabled, .db-danger-primary:disabled { opacity: .5; cursor: default; }
     #judgeManagementView .jm-panel { border: 1px solid var(--line); background: var(--panel); border-radius: 5px; padding: 16px; margin-bottom: 14px; }
     #judgeManagementView .jm-filters, #judgeManagementView .jm-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
     #judgeManagementView .jm-filters { grid-template-columns: 300px 140px 190px 220px 180px auto; justify-content: start; gap: 6px; align-items: end; }
@@ -352,12 +364,20 @@
       #rjForm { grid-template-columns: minmax(0, 1fr); padding: 16px; }
       #rjVolunteerFields { grid-template-columns: minmax(0, 1fr); }
     }
-    #rjAdd, #rjPopulate, #rjReviewCompetitors, #rjPopulateVolunteers, #rjSave, #vmAdd, #vmImport, #vmSave { background: #45698b; color: #fff; border: 1px solid #45698b; }
+    #rjAdd, #rjPopulate, #rjReviewCompetitors, #rjPopulateVolunteers, #rjSave, #vmSave { background: #45698b; color: #fff; border: 1px solid #45698b; }
     #volunteersView .table-wrap { max-height: none; }
     #volunteersView .actions, #vmSearchForm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-    #vmImportArea { display: grid; gap: 8px; }
+    #volunteersView #vmImportDialog { width: min(520px, calc(100vw - 32px)); padding: 18px; border: 1px solid var(--line-strong); border-radius: 10px; color: var(--text); box-shadow: var(--shadow); }
+    #volunteersView #vmImportDialog::backdrop { background: rgba(24, 39, 75, .38); }
+    #volunteersView #vmImportArea { display: grid; gap: 12px; }
     #vmImportArea[hidden] { display: none; }
-    #vmImportArea h3 { margin: 0; font-size: 14px; }
+    #volunteersView #vmImportArea h2 { margin: 0; font-size: 1.15rem; }
+    #volunteersView #vmImportArea p { margin: 0; }
+    #volunteersView #vmCsv { display: block; margin-top: 4px; }
+    #volunteersView #vmImportError { color: #8c0018; }
+    #volunteersView #vmImportError:empty { display: none; }
+    #volunteersView .vm-list-actions { justify-content: flex-start; }
+    #volunteersView .vm-list-actions #vmCount { margin-right: auto; }
     #volunteersView .table-wrap th { position: static; }
     #vmColumnFilters:not([hidden]) { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
     #vmColumnFilters label { display: grid; gap: 4px; flex: 1 1 140px; }
@@ -517,8 +537,7 @@
       .tournament-overview-details dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
     #competitorLookupView { container-type: inline-size; }
-    .cl-page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
-    .cl-page-head p { margin: 0; color: #526580; font-size: 13px; }
+    .cl-page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 10px; margin-bottom: 12px; }
     .cl-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; padding: 12px; margin-bottom: 12px; background: #f6f8fc; border: 1px solid #d8e1ed; border-radius: 8px; }
     .cl-toolbar label { display: grid; gap: 5px; min-width: 0; flex: 1 1 125px; color: #344a67; font-size: 12px; font-weight: 600; }
     .cl-toolbar .cl-search-field { flex: 2 1 210px; }
@@ -964,28 +983,7 @@
       scrollbar-gutter: stable;
     }
 
-    .sidebar-brand {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      min-height: 58px;
-      padding: 0 8px;
-      border-bottom: 1px solid #304158;
-      color: #f4f7fb;
-      font-size: 15px;
-      font-weight: 650;
-      white-space: nowrap;
-    }
-
-    .sidebar-brand-icon {
-      width: 21px;
-      height: 21px;
-      flex: 0 0 auto;
-      color: #c6d9f3;
-    }
-
-    .sidebar-icon,
-    .sidebar-brand-icon {
+    .sidebar-icon {
       fill: none;
       stroke: currentColor;
       stroke-width: 1.75;
@@ -1054,11 +1052,21 @@
       letter-spacing: normal;
       text-transform: none;
     }
-    .sidebar-children { padding-left: 8px; }
+    .sidebar-children {
+      margin: 0 5px 8px;
+      padding-left: 0;
+    }
     .sidebar-children[hidden] { display: none; }
     .sidebar-item:hover,
     .sidebar-tool:hover,
     .sidebar-disclosure:hover { background: #31465f; color: #fff; }
+    .sidebar-item:disabled,
+    .sidebar-item:disabled:hover {
+      background: transparent;
+      color: #8293a8;
+      cursor: not-allowed;
+      opacity: 0.65;
+    }
     .sidebar :focus-visible { outline: 3px solid #a9d0ff; outline-offset: -3px; }
     .nav-toggle { display: none; }
 
@@ -1084,23 +1092,22 @@
       min-width: 0;
     }
 
-    .sidebar-group-copy {
-      display: grid;
-      gap: 3px;
-    }
-
-    .sidebar-group-copy small {
-      color: #8da3bf;
-      font-size: 10px;
-      font-weight: 400;
-      letter-spacing: 0;
-      line-height: 1.25;
-      text-transform: none;
-    }
-
     .sidebar-children > .sidebar-item,
     .sidebar-children > .sidebar-disclosure {
       padding-left: 12px;
+      border-bottom-color: #3b5068;
+    }
+    #navTournamentChildren > .sidebar-item,
+    #navRingsChildren > .sidebar-item,
+    #navOfflineSupportChildren > .sidebar-item,
+    #navSetupToolsChildren > .sidebar-item,
+    #navSetupToolsChildren > .sidebar-disclosure,
+    #navCompetitionSettingsChildren > .sidebar-item,
+    #navOtherChildren > .sidebar-item {
+      border-bottom: 0;
+    }
+    #navCompetitionSettingsChildren > .sidebar-item {
+      padding-left: 20px;
     }
 
     .panel-head {
@@ -1430,19 +1437,23 @@
     #eventNameInput::placeholder { color: #8a94a3; font-style: italic; opacity: 1; }
     .tournament-form { width: 100%; max-width: none; }
     .tournament-form .field-stack { max-width: 720px; }
-    #metadataPanel { gap: 10px; }
+    #metadataPanel { gap: 12px; }
+    #metadataPanel > h2 { margin: 0; font-size: 15px; font-weight: 600; }
     #metadataPanel > p[data-help-source] { margin: 0; color: var(--text-soft); font-size: 12px; line-height: 1.4; }
-    #metadataPanel .tournament-form-section { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
-    #metadataPanel .tournament-form-section h3 { margin: 0; padding-bottom: 7px; border-bottom: 1px solid #e3e9f1; font-size: 14px; }
-    #metadataPanel .tournament-details-grid, #metadataPanel .tournament-ring-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
-    #metadataPanel .field-stack { min-width: 0; max-width: none; gap: 4px; }
-    #metadataPanel .field-stack label { color: var(--text-soft); font-size: 11px; font-weight: 650; letter-spacing: normal; text-transform: none; }
-    #metadataPanel .field-stack input, #metadataPanel .field-stack select { width: 100%; min-width: 0; min-height: 38px; padding: 0 10px; border-radius: 8px; font-size: 13px; }
-    #metadataPanel .field-stack .help-text, #metadataPanel .event-format-hint { margin: 0; font-size: 10px; line-height: 1.35; }
+    #metadataPanel .tournament-form-section { display: grid; gap: 8px; padding: 12px; border: 1px solid #d5dee7; border-radius: 8px; background: #fff; }
+    #metadataPanel .tournament-form-section h3 { margin: 0; padding-bottom: 7px; border-bottom: 1px solid #e3e9f1; font-family: inherit; font-size: 14px; font-weight: 600; line-height: 1.3; }
+    #metadataPanel .tournament-details-grid, #metadataPanel .tournament-ring-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; align-items: start; }
+    #metadataPanel .field-stack { min-width: 0; max-width: none; gap: 4px; align-content: start; align-self: start; }
+    #metadataPanel .field-stack label { color: #526174; font-size: 12px; font-weight: 400; line-height: 1.25; letter-spacing: normal; text-transform: none; }
+    #metadataPanel .field-stack input, #metadataPanel .field-stack select { width: 100%; min-width: 0; height: 38px; min-height: 38px; padding: 0 10px; border: 1px solid #c7cfda; border-radius: 8px; color: #20334e; font-family: inherit; font-size: 13px; font-weight: 400; }
+    #metadataPanel .field-stack input:focus, #metadataPanel .field-stack select:focus { outline: 2px solid rgba(31, 79, 166, 0.18); border-color: rgba(31, 79, 166, 0.4); }
+    #metadataPanel .field-stack .help-text, #metadataPanel .event-format-hint { margin: 0; color: #526270; font-size: 11px; line-height: 1.35; }
     #metadataPanel #ringCountSummary { display: block; color: var(--text); font-size: 13px; font-weight: 700; }
     #metadataPanel #eventConfigurationHelp { margin: 0; color: var(--text-soft); font-size: 11px; line-height: 1.35; }
     #metadataPanel .metadata-form-actions { gap: 8px; }
-    #metadataPanel .metadata-form-actions button { min-height: 36px; padding: 0 12px; border-radius: 8px; }
+    #metadataPanel .metadata-form-actions button { min-height: 36px; padding: 0 12px; border: 1px solid #8a9baa; border-radius: 8px; background: #f5f7fa; color: #243140; font: inherit; font-size: 13px; font-weight: 400; box-shadow: none; }
+    #metadataPanel .metadata-form-actions button.primary { border-color: #185b96; background: #185b96; color: #fff; font-weight: 600; }
+    #metadataPanel .metadata-form-actions button:disabled { opacity: 0.55; cursor: not-allowed; }
     @media (max-width: 680px) {
       #metadataPanel .tournament-details-grid, #metadataPanel .tournament-ring-grid { grid-template-columns: minmax(0, 1fr); }
     }
@@ -1670,7 +1681,8 @@
     #judgeManagementView .table-wrap th, #volunteersView .table-wrap th, #ringJudgesView .table-wrap th, #judgeAssignmentsView .table-wrap th { position: static; background: var(--panel, #f3f6fa); color: inherit; }
     #judgeManagementView .jm-toolbar label { min-width: 180px; }
     #judgeManagementView .jm-environment-toolbar { align-items: flex-start; }
-    #judgeManagementView .jm-environment-toolbar > #jmEnvironmentStatus,
+    #judgeManagementView .jm-environment-toolbar[hidden],
+    #judgeManagementView .jm-environment-toolbar > [hidden] { display: none; }
     #judgeManagementView .jm-environment-toolbar > #jmSimulationSetup,
     #judgeManagementView .jm-environment-toolbar > #jmSimulationDelete { align-self: center; }
     #judgeAssignmentsView .actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 12px 0; }
@@ -1758,12 +1770,8 @@
             <symbol id="nav-icon-account" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
             <symbol id="nav-icon-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4.5" ry="9"/><path d="M3 12h18M5 7.2c1.7 1 4 1.6 7 1.6s5.3-.6 7-1.6M5 16.8c1.7-1 4-1.6 7-1.6s5.3.6 7 1.6"/></symbol>
           </svg>
-          <div class="sidebar-brand">
-            <svg class="sidebar-brand-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-globe"></use></svg>
-            <span>Event Management</span>
-          </div>
           <button id="navTournament" class="sidebar-disclosure" type="button" data-nav-group="tournament" aria-expanded="true" aria-controls="navTournamentChildren">
-            <svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-trophy"></use></svg><span>Event Management</span>
+            <span>Event Management</span>
           </button>
           <div id="navTournamentChildren" class="sidebar-children">
             <button class="sidebar-item" type="button" data-nav-id="event-setup" data-nav-label="Events" data-nav-parents="tournament"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-trophy"></use></svg><span>Events</span></button>
@@ -1772,9 +1780,10 @@
             <button class="sidebar-item" type="button" data-nav-id="volunteers" data-nav-label="Volunteers" data-nav-parents="tournament"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-volunteers"></use></svg><span>Volunteers</span></button>
             <button class="sidebar-item" type="button" data-nav-id="team-management" data-nav-label="Teams" data-nav-parents="tournament"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-team"></use></svg><span>Teams</span></button>
             <button class="sidebar-item" type="button" data-nav-id="results" data-nav-label="Results" data-nav-parents="tournament"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-results"></use></svg><span>Results</span></button>
+            <button class="sidebar-item" type="button" data-nav-id="csv-settings" data-nav-label="CSV Settings" data-nav-parents="tournament" data-nav-planned="true" data-nav-admin-only="true" disabled="disabled" hidden="hidden" aria-disabled="true" title="Not available until implemented."><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-file"></use></svg><span>CSV Settings</span></button>
           </div>
           <button id="navRings" class="sidebar-disclosure" type="button" data-nav-group="rings" aria-expanded="true" aria-controls="navRingsChildren">
-            <svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-calendar"></use></svg><span>Day-of Operations</span>
+            <span>Day-of Operations</span>
           </button>
           <div id="navRingsChildren" class="sidebar-children">
             <button class="sidebar-item" type="button" data-nav-id="ring-judges" data-nav-label="Ring Judges" data-nav-parents="rings"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-judge"></use></svg><span>Ring Judges</span></button>
@@ -1784,39 +1793,31 @@
             <button class="sidebar-item" type="button" data-nav-id="audience-viewer" data-nav-label="Audience Viewer" data-nav-parents="rings"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-screen"></use></svg><span>Audience Viewer</span></button>
           </div>
           <button id="navOfflineSupport" class="sidebar-disclosure" type="button" data-nav-group="offline-support" aria-expanded="false" aria-controls="navOfflineSupportChildren">
-            <svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-offline"></use></svg><span>Offline Support</span>
+            <span>Offline Support</span>
           </button>
           <div id="navOfflineSupportChildren" class="sidebar-children" hidden>
             <button class="sidebar-item" type="button" data-nav-id="tablet-pairing" data-nav-label="Tablet Pairing" data-nav-parents="offline-support"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-tablet"></use></svg><span>Tablet Pairing</span></button>
             <button class="sidebar-item" type="button" data-nav-id="division-qr" data-nav-label="Division QR Codes" data-nav-parents="offline-support"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-qr"></use></svg><span>Division QR Codes</span></button>
           </div>
-          <button id="navTestingSimulation" class="sidebar-disclosure" type="button" data-nav-group="testing-simulation" aria-expanded="false" aria-controls="navTestingSimulationChildren">
-            <svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-play"></use></svg>
-            <span class="sidebar-group-copy">Testing &amp; Simulation<small>Administrator only</small></span>
-          </button>
-          <div id="navTestingSimulationChildren" class="sidebar-children" hidden>
-            <button class="sidebar-item" type="button" data-nav-id="simulator" data-nav-label="Tournament Simulator" data-nav-parents="testing-simulation"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-play"></use></svg><span>Tournament Simulator</span></button>
-          </div>
-          <button id="navSetupTools" class="sidebar-disclosure" type="button" data-nav-group="setup-tools" aria-expanded="false" aria-controls="navSetupToolsChildren">
-            <svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-settings"></use></svg><span>Setup &amp; Tools</span>
+          <button id="navSetupTools" class="sidebar-disclosure" type="button" data-nav-group="setup-tools" aria-expanded="false" aria-controls="navSetupToolsChildren" hidden="hidden">
+            <span>Setup &amp; Tools</span>
           </button>
           <div id="navSetupToolsChildren" class="sidebar-children" hidden>
-            <button class="sidebar-item" type="button" data-nav-id="volunteer-types" data-nav-label="Volunteer Types" data-nav-parents="setup-tools"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-id"></use></svg><span>Volunteer Types</span></button>
             <button id="navCompetitionSettings" class="sidebar-disclosure" type="button" data-nav-group="competition-settings" aria-expanded="false" aria-controls="navCompetitionSettingsChildren">
-              <svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-competition"></use></svg><span>Competition Settings</span>
+              <span>Competition Settings</span>
             </button>
             <div id="navCompetitionSettingsChildren" class="sidebar-children" hidden>
               <button class="sidebar-item" type="button" data-nav-id="competition-types" data-nav-label="Competition Types" data-nav-parents="setup-tools competition-settings"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-divisions"></use></svg><span>Competition Types</span></button>
               <button class="sidebar-item" type="button" data-nav-id="grand-champion-categories" data-nav-label="Grand Champion Categories" data-nav-parents="setup-tools competition-settings"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-trophy"></use></svg><span>Grand Champion Categories</span></button>
               <button class="sidebar-item" type="button" data-nav-id="medal-points" data-nav-label="Medal Points" data-nav-parents="setup-tools competition-settings"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-medal"></use></svg><span>Medal Points</span></button>
             </div>
+            <button class="sidebar-item" type="button" data-nav-id="volunteer-types" data-nav-label="Volunteer Types" data-nav-parents="setup-tools" data-nav-permission-gated="true" hidden="hidden"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-id"></use></svg><span>Volunteer Types</span></button>
             <button class="sidebar-item" type="button" data-nav-id="team-settings" data-nav-label="Settings" data-nav-parents="setup-tools"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-settings"></use></svg><span>Team Settings</span></button>
-            <button class="sidebar-item" type="button" data-nav-id="printing" data-nav-label="Printing" data-nav-parents="setup-tools" data-nav-planned="true"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-printer"></use></svg><span>Printing</span></button>
-            <button class="sidebar-item" type="button" data-nav-id="csv-settings" data-nav-label="CSV Settings" data-nav-parents="setup-tools" data-nav-planned="true"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-file"></use></svg><span>CSV Settings</span></button>
+            <button class="sidebar-item" type="button" data-nav-id="simulator" data-nav-label="Tournament Simulator" data-nav-parents="setup-tools"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-play"></use></svg><span>Tournament Simulator</span></button>
+            <button class="sidebar-item" type="button" data-nav-id="printing" data-nav-label="Printing" data-nav-parents="setup-tools" data-nav-planned="true" data-nav-admin-only="true" disabled="disabled" hidden="hidden" aria-disabled="true" title="Not available until implemented."><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-printer"></use></svg><span>Printing</span></button>
           </div>
           <button id="navJudgeManagement" class="sidebar-disclosure" type="button" data-nav-group="judge-management" aria-expanded="false" aria-controls="navJudgeManagementChildren">
-            <svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-id"></use></svg>
-            <span class="sidebar-group-copy">Judge Management<small>Independent of active tournament</small></span>
+            <span>Judge Management</span>
           </button>
           <div id="navJudgeManagementChildren" class="sidebar-children" hidden>
             <button class="sidebar-item" type="button" data-nav-id="judge-management" data-nav-label="Judges" data-nav-parents="judge-management"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-id"></use></svg><span>Judges</span></button>
@@ -1827,14 +1828,14 @@
             <button class="sidebar-item" type="button" data-nav-id="simulated-judge-history" data-nav-label="Simulated Judge Service History" data-nav-parents="judge-management"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-history"></use></svg><span>Simulated Judge Service History</span></button>
           </div>
           <button id="navOther" class="sidebar-disclosure" type="button" data-nav-group="other" aria-expanded="false" aria-controls="navOtherChildren">
-            <svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-file"></use></svg><span>Other</span>
+            <span>Other</span>
           </button>
           <div id="navOtherChildren" class="sidebar-children" hidden>
             <button class="sidebar-item" type="button" data-nav-id="clinic-management" data-nav-label="Clinic Management" data-nav-parents="other" data-nav-planned="true"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-clinic"></use></svg><span>Clinic Management</span></button>
             <button class="sidebar-item" type="button" data-nav-id="event-history" data-nav-label="Event History" data-nav-parents="other" data-nav-planned="true"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-history"></use></svg><span>Event History</span></button>
           </div>
           <button id="navAdministration" class="sidebar-disclosure" type="button" data-nav-group="administration" aria-expanded="false" aria-controls="navAdministrationChildren">
-            <svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-shield"></use></svg><span>Administration</span>
+            <span>Administration</span>
           </button>
           <div id="navAdministrationChildren" class="sidebar-children" hidden>
             <button class="sidebar-item" type="button" data-nav-id="schools" data-nav-label="Schools" data-nav-parents="administration"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-team"></use></svg><span>Schools</span></button>
@@ -2099,8 +2100,7 @@
 
             <div class="view" id="competitorLookupView" data-help-page="competitors" data-help-title="Competitor Lookup" hidden>
               <div class="cl-page-head">
-                <p>Saved competitor roster for the selected tournament.</p>
-                <button id="clImportBtn" class="cl-primary" type="button" data-help="Open Import for the currently selected tournament.">Import Competitors</button>
+                <button id="clImportBtn" class="cl-primary db-import-primary" type="button" data-help="Open Import for the currently selected tournament.">Import Competitors</button>
               </div>
               <p id="clSimulationNotice" class="notice" role="status" hidden></p>
               <form id="clToolbar" class="cl-toolbar" aria-label="Filter competitors">
@@ -2108,7 +2108,7 @@
                   <input id="clSearch" type="search" autocomplete="off" placeholder="Search competitors or contacts" aria-describedby="clStatus">
                 </label>
                 <label class="cl-page-size">Per page<select id="clPageSize"><option>25</option><option>50</option><option>100</option><option selected>250</option></select></label>
-                <button id="clApplyFiltersBtn" class="cl-primary" type="submit" data-help="Apply search together with the Gender, Rank, and School column filters. Enter also applies these filters.">Filter</button>
+                <button id="clApplyFiltersBtn" type="submit" data-help="Apply search together with the Gender, Rank, and School column filters. Enter also applies these filters.">Filter</button>
               </form>
               <p id="clStatus" role="status" aria-live="polite"></p>
               <div id="clNotice" class="notice" role="status" aria-live="polite"></div>
@@ -2234,11 +2234,16 @@
             </div>
             <div class="view" id="volunteersView" data-help-page="volunteers" data-help-title="Volunteer Management" hidden>
               <p id="vmSimulationNotice" class="notice" role="status" hidden></p>
-              <div class="actions"><button id="vmAdd" type="button" data-help="Add a volunteer or volunteer type to this tournament.">Add Volunteer</button><button id="vmReload" type="button" data-help="Reload saved volunteers, types and operational lock status without clearing filters.">Reload Saved</button></div>
-              <section id="vmImportArea" aria-labelledby="vmImportTitle">
-                <h3 id="vmImportTitle">Import volunteers from CSV</h3>
-                <div class="actions"><label for="vmCsv">Volunteer CSV (max 2 MB)</label><input id="vmCsv" type="file" accept=".csv,text/csv"><button id="vmImport" type="button" data-help="Validate the entire CSV, then add or update volunteers by Assoc ID. Blank IDs always add.">Import CSV</button></div>
-              </section>
+              <div class="actions vm-toolbar"><button id="vmImportOpen" class="db-import-primary" type="button" data-help="Open the focused CSV import panel. Existing volunteers with an Association ID are updated; blank IDs add new volunteers.">Import Volunteers</button><button id="vmAdd" class="db-secondary-action" type="button" data-help="Add a volunteer or volunteer type to this tournament.">Add Volunteer</button><button id="vmReload" class="db-secondary-action" type="button" data-help="Reload saved volunteers, types and operational lock status without clearing filters.">Reload Saved</button></div>
+              <dialog id="vmImportDialog" aria-labelledby="vmImportTitle" aria-describedby="vmImportHelp">
+                <section id="vmImportArea" aria-labelledby="vmImportTitle">
+                  <h2 id="vmImportTitle">Import Volunteers from CSV</h2>
+                  <p id="vmImportHelp">Existing nonblank Association IDs are updated; blank IDs always add new volunteers. The entire CSV is validated before saving.</p>
+                  <label for="vmCsv">Volunteer CSV (max 2 MB)<input id="vmCsv" type="file" accept=".csv,text/csv"></label>
+                  <p id="vmImportError" role="alert"></p>
+                  <div class="actions"><button id="vmImport" class="db-import-primary" type="button" data-help="Validate the entire CSV, then add or update volunteers by Assoc ID. Blank IDs always add.">Import CSV</button><button id="vmImportCancel" class="db-secondary-action" type="button">Cancel</button></div>
+                </section>
+              </dialog>
               <form id="vmSearchForm"><label for="vmSearch">Search</label><input id="vmSearch" type="search"><button type="submit" data-help="Search names, membership numbers and contact numbers.">Search</button><button id="vmClearFilters" type="button" data-help="Clear search and all dropdown filters.">Clear filters</button></form>
               <div id="vmColumnFilters" role="group" aria-label="Volunteer filters">
                 <label>Studio<select id="vmFilter-school"></select></label><label>Rank<select id="vmFilter-rank"></select></label>
@@ -2246,10 +2251,9 @@
                 <label>First choice<select id="vmFilter-primaryType"></select></label><label>Second choice<select id="vmFilter-secondaryType"></select></label>
               </div>
               <p id="vmNotice" role="status"></p>
-              <div class="actions"><p id="vmCount" aria-live="polite"></p><button id="vmPrint" type="button" data-help="Print every matching volunteer, regardless of row selection.">Print filtered list</button></div>
+              <div class="actions vm-list-actions"><p id="vmCount" aria-live="polite"></p><button id="vmDelete" class="db-danger-action" type="button" disabled data-help="Delete selected entries after confirmation. Types in use cannot be deleted.">Delete selected</button><button id="vmPrint" class="db-secondary-action" type="button" data-help="Print every matching volunteer, regardless of row selection.">Print filtered list</button></div>
               <details><summary>Filter and printing help</summary><p data-help-source="Volunteer filters and printing">Search matches names, membership numbers and contact numbers. The five dropdown filters combine with Search and remain applied on Reload Saved. Clear filters resets them; changing tournament or switching to Volunteer Types also resets them. Print filtered list includes every matching volunteer, regardless of selection. Age and guardian details remain in the editor and are not printed. Printing and filtering remain available when preparation is locked.</p></details>
               <div class="table-wrap"><table aria-label="Volunteer management"><thead><tr><th><input id="vmAll" type="checkbox" aria-label="Select all filtered entries"></th><th>Name</th><th id="vmCol0">Contact number</th><th id="vmCol1">First choice</th><th id="vmCol2">Second choice</th><th id="vmCol3">Studio</th><th id="vmCol4">Rank</th><th id="vmCol5">Certification</th><th id="vmCol6">Membership number</th></tr></thead><tbody id="vmBody"></tbody></table></div>
-              <div class="actions"><button id="vmDelete" type="button" disabled data-help="Delete selected entries after confirmation. Types in use cannot be deleted.">Delete selected</button></div>
               <details><summary>Volunteer preparation rules</summary><p data-help-source="Volunteer preparation">Volunteers and editable types belong to the selected tournament. Operational use locks changes until Reset Run. CSV imports validate completely before saving; duplicate nonblank Assoc IDs within a file are rejected. Existing nonblank IDs update; blank IDs always add. Primary type is required; secondary is optional and must differ. Type names in CSV must match existing types (case-insensitive). SK/TK certification requires G5 or higher at age 16+, or CDB at age 14+, on the tournament date. Only volunteers with an Association ID can be added to Ring Judges; non-member In-House volunteers are never judges. The Ring Judges directory can include lower-ranked SK/TK volunteers when they are assigned the Judging type; Dan-ranked volunteers aged 18+ remain eligible as judge candidates. Population copies supplied certification and does not confirm availability. Ring Judges edits update linked volunteers with qualification validation; edits or deletion on the Volunteers page do not automatically change copied judges.</p><p data-help-source="Volunteer CSV import">Required columns: first name, last name, DOB, Association ID, school, rank, certification, and primary volunteer choice; secondary choice may be blank. Common header aliases are accepted, matching ignores case and punctuation, and unrelated extra columns are ignored. Optional columns include Parent/Guardian Name, Contact Number, Gender, and Email; omitted optional columns preserve existing values. DOB accepts YYYY-MM-DD or MM/DD/YYYY and is converted to age on the tournament date, not stored. Certification uses the shared levels; unrecognized values become Unknown. Age and rank requirements apply to certifications. Association ID is required except for In-House volunteers, where blank IDs are add-only.</p></details>
               <dialog id="vmDialog" aria-labelledby="vmDialogTitle"><h2 id="vmDialogTitle">Add Volunteer</h2><form id="vmForm">
                 <div id="vmTypeFields" hidden><label>Type Name<input id="vm-typeName" maxlength="100"></label></div>
@@ -2368,15 +2372,15 @@
               <p id="jmNotice" class="jm-note" role="status" aria-live="polite"></p>
               <div id="jmEnvironmentControls" class="jm-toolbar jm-environment-toolbar" hidden>
                 <label>Event type<select id="jmEnvironment"><option value="live">Tournament</option><option value="simulation">Simulation</option></select></label>
-                <span id="jmEnvironmentStatus" class="jm-note" role="status"></span>
                 <label id="jmSimulationDateLabel" hidden>Simulation judge pool date<input id="jmSimulationDate" type="date"></label>
                 <label id="jmSimulationJudgeCountLabel" hidden>Simulation judge count<input id="jmSimulationJudgeCount" type="number" min="1" max="250" step="1" value="180"><small>1-250 judges; default 180</small></label>
                 <button type="button" id="jmSimulationSetup" hidden>Set Up Simulation Judge Pool</button>
                 <button type="button" id="jmSimulationDelete" class="danger" hidden>Delete Simulation Judge Pool</button>
               </div>
               <section id="jmJudges" hidden>
-                <div class="jm-toolbar"><button type="button" id="jmAddJudge">Add Judge</button><button type="button" id="jmImportJudges">Import Judges</button></div>
+                <div class="jm-toolbar"><button type="button" id="jmImportJudges" class="db-import-primary" data-help="Open the focused Judge CSV import panel.">Import Judges</button><button type="button" id="jmAddJudge" class="db-secondary-action">Add Judge</button></div>
                 <p id="jmDataSource" class="jm-note" role="status"></p>
+                <div class="jm-danger-actions"><span><strong>Database-wide reset</strong><br><span class="jm-note">Clears judge, testing, and service-history records; CSV import settings remain.</span></span><button type="button" id="jmResetDatabase" class="db-danger-primary">Reset Judge Database</button></div>
                 <div class="jm-panel"><div class="jm-filters">
                   <label>Search name or WTSDA ID<input id="jmSearch" type="search"></label>
                   <label>Status<select id="jmFilterStatus"><option value="">Any</option></select></label>
@@ -2386,8 +2390,8 @@
                   <button type="button" id="jmFilter">Filter</button>
                 </div></div>
                 <p id="jmCount" class="jm-note" role="status"></p>
+                <div class="jm-actions jm-list-actions"><button type="button" class="db-secondary-action" disabled>Merge Records</button><button type="button" id="jmDelete" class="db-danger-action" disabled>Delete Selected</button></div>
                 <div class="table-wrap"><table aria-label="Judges"><thead><tr><th scope="col"><input id="jmSelectAll" type="checkbox" aria-label="Select all filtered judges" data-help="Select or clear all judges currently shown by the selected filters."></th><th scope="col">Details</th><th scope="col">WTSDA ID</th><th scope="col">Last Name</th><th scope="col">First Name</th><th scope="col">School</th><th scope="col">Rank</th><th scope="col">Certification</th><th scope="col">Expiration</th><th scope="col">Status</th></tr></thead><tbody id="jmBody"><tr><td colspan="10">Loading judges...</td></tr></tbody></table></div>
-                <div class="jm-actions"><button type="button" disabled>Merge Records</button><button type="button" id="jmDelete" disabled>Delete Selected</button><button type="button" id="jmResetDatabase" class="danger">Reset Judge Database</button></div>
               </section>
               <section id="jmTesting" hidden>
                 <div class="jm-toolbar"><button type="button" disabled>Generate Submission Sheet</button><button type="button" id="jmTestingAdd">Add Judge</button></div>
@@ -2467,9 +2471,9 @@
                 <p id="jmError" role="alert"></p><div class="jm-actions"><button type="submit" id="jmSave">Save</button><button type="button" id="jmAddCancel">Cancel</button></div></form></div>
               </section>
               <section id="jmImport" hidden>
-                <div class="jm-panel"><div class="jm-import-header"><h2>CSV Import</h2><button type="button" id="jmImportCancel">Back to Judges</button></div>
+                <div class="jm-panel"><div class="jm-import-header"><h2>CSV Import</h2><button type="button" id="jmImportCancel" class="db-secondary-action">Back to Judges</button></div>
                   <p class="jm-note">Imports match Association ID. Nonblank values update existing judges; blank fields preserve existing values.</p>
-                  <label>CSV File<input id="jmCsv" type="file" accept=".csv,text/csv"></label><button type="button" id="jmImportRun">Import</button>
+                  <label>CSV File<input id="jmCsv" type="file" accept=".csv,text/csv"></label><button type="button" id="jmImportRun" class="db-import-primary">Import CSV</button>
                 </div>
               </section>
             </div>
@@ -2606,7 +2610,9 @@
         readinessLoading: false,
         readinessRequestToken: 0
       };
-      const simulationWorkspaceId = new URLSearchParams(window.location.search).get('simulationWorkspaceId') || '';
+      const initialSearchParams = new URLSearchParams(window.location.search);
+      const simulationWorkspaceId = initialSearchParams.get('simulationWorkspaceId') || '';
+      const requestedEventManagerKind = initialSearchParams.get('eventManagerKind');
       const simulationWorkspaceViews = new Set([
         'simulator', 'head-table', 'ring-assignment', 'judge-management', 'judge-testing',
         'judge-eligibility', 'judge-experience', 'judge-csv-settings', 'judge-assignments',
@@ -2667,7 +2673,28 @@
       importDestination.setAttribute('data-nav-parents', 'tournament');
       navById.set('import', importDestination);
       const navLabel = (item) => item.getAttribute('data-nav-label');
+      function syncAdminOnlyNavigation() {
+        navItems.forEach((item) => {
+          if (item.getAttribute('data-nav-admin-only') !== 'true') return;
+          item.hidden = !window.BrowserSession?.canView(item.getAttribute('data-nav-id'));
+        });
+      }
       const navGroups = Array.from(document.querySelectorAll('[data-nav-group]'));
+      function syncNavigationVisibility() {
+        syncAdminOnlyNavigation();
+        navItems.forEach((item) => {
+          if (item.getAttribute('data-nav-permission-gated') !== 'true') return;
+          item.hidden = Boolean(window.BrowserSession) &&
+            !window.BrowserSession.canView(item.getAttribute('data-nav-id'));
+        });
+        const setupTools = navGroups.find((button) => button.getAttribute('data-nav-group') === 'setup-tools');
+        const setupToolsChildren = document.getElementById(setupTools.getAttribute('aria-controls'));
+        const hasSetupToolsAccess = !window.BrowserSession || navItems.some((item) =>
+          (item.getAttribute('data-nav-parents') || '').split(/\s+/).includes('setup-tools') &&
+          window.BrowserSession.canView(item.getAttribute('data-nav-id')));
+        setupTools.hidden = !hasSetupToolsAccess;
+        setupToolsChildren.hidden = !hasSetupToolsAccess || setupTools.getAttribute('aria-expanded') !== 'true';
+      }
       const navStorageKey = 'tournamentManagement.navigation.expanded';
       const navToggle = document.getElementById('navToggle');
       const mobileNavigation = window.matchMedia('(max-width: 960px)');
@@ -2736,7 +2763,9 @@
       const activateSelectedEventBtn = document.getElementById('activateSelectedEventBtn');
       const tournamentReadinessOverviewEl = document.getElementById('tournamentReadinessOverview');
       const tournamentReadinessListEl = document.getElementById('tournamentReadinessList');
-      if (simulationWorkspaceId) eventManagerKindEl.value = 'simulation';
+      if (simulationWorkspaceId || requestedEventManagerKind === 'simulation') {
+        eventManagerKindEl.value = 'simulation';
+      }
       const importView = document.getElementById('importView');
       const eventSetupView = document.getElementById('eventSetupView');
       const placeholderView = document.getElementById('placeholderView');
@@ -2773,6 +2802,7 @@
       let viewInitialized = false;
       let simulationSetupOpen = false;
       window.addEventListener('browser-permissions-changed', () => {
+        syncNavigationVisibility();
         if (!viewInitialized) return;
         syncTournamentReference();
         const forbidden = !window.BrowserSession.canView(currentView);
@@ -3291,7 +3321,7 @@
             : 'Select a tournament to review its setup checklist, or create a tournament.';
         createEventBtn.hidden = !eventManagerOpen || managesSimulations;
         createSimulationBtn.hidden = !eventManagerOpen || !managesSimulations;
-        manageSelectedEventBtn.hidden = !eventManagerOpen;
+        manageSelectedEventBtn.hidden = !eventManagerOpen || managesSimulations;
         savedSimulationPanel.hidden = !eventManagerOpen || !managesSimulations || !simulationWorkspaceId;
         if (canManageSimulations && simulationWorkspaceId) {
           const managerUrl = new URL('/simulation-setup/', window.location.origin);
@@ -3356,7 +3386,7 @@
             : isLivePage ? state.activeEventName : state.selectedEventName;
         }
         const selected = tournamentReferenceSelectEl.value;
-        manageSelectedEventBtn.textContent = managesSimulations ? 'Open Simulation' : 'Edit Event Details';
+        manageSelectedEventBtn.textContent = 'Edit Event Details';
         manageSelectedEventBtn.disabled = !selected || activationBusy || importBusy;
         renderTournamentOverview();
       }
@@ -3390,7 +3420,7 @@
         simulationSetupOpen = true;
         tournamentListEl.hidden = true;
         simulationSetupPanel.hidden = false;
-        workspaceTitle.textContent = 'Create Simulated Tournament';
+        workspaceTitle.textContent = 'Create Simulation';
         document.getElementById('workspaceSubtitle').textContent =
           'Set up a simulated tournament with generated competitors and volunteers.';
         if (!simulationSetupFrame.getAttribute('src')) {
@@ -3461,6 +3491,10 @@
           storeLastSelectedEvent(workspace.name);
           const returnEventName = url.searchParams.get('returnEventName') ||
             (!simulationWorkspaceId ? state.selectedEventName : '');
+          setTournamentReferenceNotice('Opening simulation…');
+          await fetchJson(`/api/simulation-workspaces/${encodeURIComponent(nextId)}/open`, {
+            method: 'POST'
+          });
           url.searchParams.set('view', 'event-setup');
           url.searchParams.set('simulationWorkspaceId', nextId);
           url.searchParams.set('simulationEventName', workspace.name);
@@ -3493,7 +3527,15 @@
       async function changeTournamentReference() {
         const selection = tournamentReferenceSelectEl.value;
         if (currentView === 'event-setup') {
-          if (eventManagerKindEl.value === 'simulation' || selection.startsWith('simulation:') || simulationWorkspaceId) {
+          if (eventManagerKindEl.value === 'simulation') {
+            if (selection.startsWith('simulation:')) {
+              await changeSimulationWorkspace(selection.slice('simulation:'.length));
+            } else {
+              syncTournamentReference();
+            }
+            return;
+          }
+          if (selection.startsWith('simulation:') || simulationWorkspaceId) {
             syncTournamentReference();
             return;
           }
@@ -3675,6 +3717,7 @@
       }
 
       async function initializePage() {
+        syncNavigationVisibility();
         await refreshEvents();
         await refreshActiveEvent();
         await refreshLiveEvents();
@@ -4019,11 +4062,20 @@
       tournamentReferenceSelectEl.addEventListener('change', () => {
         if (activationBusy) { syncTournamentReference(); return; }
         return changeTournamentReference().catch((error) => {
-          setTournamentReferenceNotice(`Unable to open tournament: ${error.message}`);
+          const kind = eventManagerKindEl.value === 'simulation' ? 'simulation' : 'tournament';
+          setTournamentReferenceNotice(`Unable to open ${kind}: ${error.message}`);
           syncTournamentReference();
         });
       });
       eventManagerKindEl.addEventListener('change', () => {
+        const url = new URL(window.location.href);
+        if (eventManagerKindEl.value === 'simulation') {
+          url.searchParams.set('eventManagerKind', 'simulation');
+        } else {
+          url.searchParams.delete('eventManagerKind');
+        }
+        window.history.replaceState(window.history.state, '', url.href);
+        currentPageUrl = window.location.href;
         tournamentReferenceSelectEl.value = '';
         syncTournamentReference();
       });
@@ -4070,6 +4122,7 @@
               'simulatorRunId', 'source', 'division', 'judgeEnvironment']) {
               url.searchParams.delete(key);
             }
+            url.searchParams.set('eventManagerKind', 'simulation');
             url.searchParams.set('view', 'event-setup');
             if (returnEventName) url.searchParams.set('eventName', returnEventName);
             window.location.assign(url.href);
@@ -4207,6 +4260,10 @@
           showNotice('Your role does not permit this workspace.', 'error');
           return;
         }
+        if (item?.disabled) {
+          showNotice(`${navLabel(item)} is not available until it is implemented.`, 'warn');
+          return;
+        }
         if (view === 'simulator' && !simulationWorkspaceId) {
           document.getElementById('administrationToolView').hidden = true;
           document.getElementById('administrationToolFrame').removeAttribute('src');
@@ -4332,7 +4389,7 @@
         const title = navLabel(item);
         workspaceTitle.textContent = view === 'event-setup'
           ? state.metadataOpen ? state.metadataMode === 'create' ? 'Create Tournament' : 'Edit Tournament'
-            : simulationSetupOpen ? 'Create Simulated Tournament' : 'Events'
+            : simulationSetupOpen ? 'Create Simulation' : 'Events'
           : view === 'results' ? 'Running Results' : title;
         if (Object.hasOwn(judgeManagementPanels, view)) showJudgeManagementPanel(judgeManagementPanels[view], title);
         document.getElementById('workspacePanel').setAttribute('aria-label', `${title} workspace`);
@@ -6797,9 +6854,10 @@
         })
         .catch((error) => showNotice(error.message, 'error'));
       function initialPermittedView(view) {
-        if (!window.BrowserSession) return navById.has(view) ? view : 'event-setup';
-        if (navById.has(view) && window.BrowserSession.canView(view)) return view;
-        return [...navById.keys()].find((candidate) => window.BrowserSession.canView(candidate));
+        const enabled = (candidate) => navById.has(candidate) && !navById.get(candidate).disabled;
+        if (!window.BrowserSession) return enabled(view) ? view : 'event-setup';
+        if (enabled(view) && window.BrowserSession.canView(view)) return view;
+        return [...navById.keys()].find((candidate) => enabled(candidate) && window.BrowserSession.canView(candidate));
       }
       function openRequestedTournamentEditor(params) {
         if (params.get('editTournament') !== '1' || currentView !== 'event-setup') return;

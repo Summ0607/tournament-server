@@ -299,11 +299,20 @@ test('volunteer editor switches types, protects drafts, filters and surfaces imp
   node('vmSearch').value = 'absent'; node('vmSearchForm').handlers.submit({ preventDefault() {} });
   assert.match(node('vmBody').innerHTML, /No matching/);
   node('vmCsv').files = [{ size: 100, text: async () => csvText(csvRow()) }];
+  node('vmImportOpen').handlers.click();
+  assert.equal(node('vmImportDialog').open, true);
   failure = true; await node('vmImport').handlers.click();
-  assert.match(node('vmNotice').textContent, /Import failed/);
+  assert.match(node('vmImportError').textContent, /Import failed/);
+  assert.equal(node('vmImportDialog').open, true, 'failed imports keep the focused panel open');
   assert.equal(workspace.busy(), false);
   assert.equal(changed, 0, 'loading, filtering and failed writes do not refresh saved participation');
-  failure = false; await workspace.load('volunteer-types');
+  failure = false; await node('vmImport').handlers.click();
+  assert.equal(node('vmImportDialog').open, false, 'successful imports close the focused panel');
+  assert.equal(changed, 1, 'successful imports refresh saved participation');
+  await workspace.load('volunteer-types');
+  assert.equal(node('vmImportOpen').hidden, true, 'CSV import is unavailable in Volunteer Types mode');
+  node('vmImportOpen').handlers.click();
+  assert.equal(node('vmImportDialog').open, false);
   node('vmAdd').handlers.click();
   assert.equal(node('vm-firstName').disabled, true);
   assert.equal(node('vm-typeName').disabled, false);
@@ -311,7 +320,7 @@ test('volunteer editor switches types, protects drafts, filters and surfaces imp
   await node('vmForm').handlers.submit({ preventDefault() {} });
   assert.equal(requests.at(-1).url, '/api/volunteer-types?eventName=A');
   assert.equal(JSON.parse(requests.at(-1).options.body).name, 'Welcome');
-  assert.equal(changed, 1, 'saved changes refresh the selected-event summary');
+  assert.equal(changed, 2, 'saved changes refresh the selected-event summary');
 });
 
 test('volunteer contact and guardian validation preserves legacy reads and enforces minor saves', () => {

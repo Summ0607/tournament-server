@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
+const { allowedViews, apiRoles } = require('../backend/browserPermissions');
 
 async function harness({ audience = false, initialSession = true, simulationWorkspaceId = '', shellView = '', judgeEnvironment = '' } = {}) {
   const nodes = new Map(), intervals = [], handlers = {}, calls = [];
@@ -218,6 +219,25 @@ test('browser session shows identity, hides forbidden navigation and adds sessio
   assert.equal(change.headers.get('x-csrf-token'), 'session-csrf');
   assert.equal(change.headers.get('content-type'), 'application/json');
   assert.equal(change.body, '{}');
+});
+
+test('planned printing and CSV settings views are administrator-only', () => {
+  for (const view of ['printing', 'csv-settings']) {
+    assert.equal(allowedViews(['administrator']).includes(view), true);
+    for (const role of ['event-coordinator', 'judging-coordinator', 'tournament-operator', 'viewer']) {
+      assert.equal(allowedViews([role]).includes(view), false);
+    }
+  }
+});
+
+test('Volunteer Types access is limited to Administrators and Event Coordinators', () => {
+  for (const role of ['administrator', 'event-coordinator', 'judging-coordinator', 'tournament-operator', 'viewer']) {
+    assert.equal(allowedViews([role]).includes('volunteer-types'),
+      ['administrator', 'event-coordinator'].includes(role));
+  }
+  for (const method of ['GET', 'POST', 'PUT']) {
+    assert.deepEqual(apiRoles(method, '/api/volunteer-types'), ['administrator', 'event-coordinator']);
+  }
 });
 
 test('unattended monitor scopes session and data reads without generating editable-session activity', async () => {

@@ -17,12 +17,12 @@
     .intro { margin-bottom: 18px; border-left: 5px solid #2463a5; }
     .intro p { margin: 0; color: #3e4d5b; }
     .panel + .panel { margin-top: 18px; }
-    .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
-    label { display: grid; gap: 4px; font-weight: 600; }
+    .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; align-items: start; }
+    label { display: grid; align-content: start; align-self: start; gap: 4px; font-weight: 600; }
     input, select, button { font: inherit; }
     input, select { width: 100%; min-height: 42px; padding: 8px 10px; border: 1px solid #8a9baa; border-radius: 6px; background: #fff; }
-    .form-section { display: grid; gap: 10px; padding: 12px; border: 1px solid #d5dee7; border-radius: 8px; background: #fff; }
-    .form-section h3 { margin: 0; font-size: 15px; }
+    .form-section { display: grid; gap: 8px; padding: 12px; border: 1px solid #d5dee7; border-radius: 8px; background: #fff; }
+    .form-section h3 { margin: 0; padding-bottom: 7px; border-bottom: 1px solid #e3e9f1; font-family: inherit; font-size: 14px; font-weight: 600; line-height: 1.3; }
     #setupForm { display: grid; gap: 12px; }
     .ring-proposal { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: baseline; padding: 9px 11px; border: 1px solid #d7e5f4; border-radius: 7px; background: #f1f7fd; }
     .ring-proposal strong { color: #234f7b; }
@@ -51,7 +51,8 @@
     .workspace-settings .settings-note { grid-column: 1 / -1; margin: 0; }
     .muted { color: #526270; }
     .form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 0; }
-    .form-actions button { min-height: 30px; padding: 4px 10px; border: 1px solid #8a9baa; border-radius: 4px; background: #f5f7fa; color: #243140; font: inherit; font-size: 13px; font-weight: 400; box-shadow: none; }
+    .form-actions button { min-height: 36px; padding: 0 12px; border: 1px solid #8a9baa; border-radius: 8px; background: #f5f7fa; color: #243140; font: inherit; font-size: 13px; font-weight: 400; box-shadow: none; }
+    .form-actions button[type="submit"] { border-color: #185b96; background: #185b96; color: #fff; font-weight: 600; }
     .form-actions button:disabled { opacity: .55; cursor: not-allowed; }
     html.embedded-administration body { padding: 0; background: #fff; }
     html.embedded-administration #browserSessionBar { display: none; }
@@ -59,25 +60,28 @@
     html.embedded-administration .intro { display: none; }
     html.embedded-administration .panel { padding: 0; border: 0; border-radius: 0; }
     html.embedded-administration .panel + .panel { margin-top: 24px; }
-    html.embedded-administration .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
-    html.embedded-administration .form-section { padding: 10px; gap: 8px; }
-    html.embedded-administration .form-section h3 { font-size: 14px; }
+    html.embedded-administration .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; align-items: start; }
+    html.embedded-administration .form-section { padding: 12px; gap: 8px; }
     html.embedded-administration h2 { font-size: 15px; font-weight: 600; }
-    html.embedded-administration label { min-width: 0; color: #526174; font-size: 12px; font-weight: 400; letter-spacing: normal; text-transform: none; }
+    html.embedded-administration label { min-width: 0; color: #526174; font-size: 12px; font-weight: 400; line-height: 1.25; letter-spacing: normal; text-transform: none; }
     html.embedded-administration input,
-    html.embedded-administration select { min-height: 38px; padding: 0 10px; border-color: #c7cfda; border-radius: 8px; color: #20334e; font-size: 13px; font-weight: 400; }
-    html.embedded-administration .preview { gap: 7px; }
-    html.embedded-administration .metric { padding: 8px; }
+    html.embedded-administration select { height: 38px; min-height: 38px; padding: 0 10px; border: 1px solid #c7cfda; border-radius: 8px; color: #20334e; font-size: 13px; font-weight: 400; }
+    html.embedded-administration input:focus,
+    html.embedded-administration select:focus { outline: 2px solid rgba(31, 79, 166, 0.18); border-color: rgba(31, 79, 166, 0.4); }
+    html.embedded-administration .preview { gap: 6px; }
+    html.embedded-administration .metric { padding: 6px; }
     html.embedded-administration .metric span { font-size: 11px; }
-    html.embedded-administration .metric strong { margin-top: 3px; font-size: 1.1rem; }
-    html.embedded-administration .metric small { font-size: 10px; }
-    html.embedded-administration .ring-proposal { padding: 8px 10px; font-size: 12px; }
+    html.embedded-administration .metric strong { margin-top: 2px; font-size: 1.1rem; }
+    html.embedded-administration .metric small { margin-top: 2px; font-size: 10px; }
+    html.embedded-administration .ring-proposal { gap: 3px 8px; padding: 6px 8px; font-size: 12px; }
     html.embedded-administration .workspace-item { background: #fff; }
     html.embedded-administration .muted { color: #53637a; }
     @media (max-width: 720px) {
       body { padding: 12px; }
-      .form-grid, .preview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .workspace-item { align-items: flex-start; flex-direction: column; }
+    }
+    @media (max-width: 680px) {
+      .form-grid, .preview { grid-template-columns: minmax(0, 1fr); }
     }
     @media (max-width: 520px) {
       .form-grid, .preview { grid-template-columns: minmax(0, 1fr); }
@@ -94,10 +98,10 @@
     </section>
 
     <section class="panel" id="createPanel" aria-labelledby="createHeading">
-      <h2 id="createHeading" title="A shared Simulation Judge DB is required (1-250 judges; default 180; experience seeded for 30%). Competitors and volunteers are generated from it, separate from live tournament data.">Create Simulated Tournament</h2>
+      <h2 id="createHeading" title="A shared Simulation Judge DB is required (1-250 judges; default 180; experience seeded for 30%). Competitors and volunteers are generated from it, separate from live tournament data.">Create Simulation</h2>
       <form id="setupForm">
-        <section class="form-section" aria-labelledby="tournamentDetailsHeading">
-          <h3 id="tournamentDetailsHeading">Tournament details</h3>
+        <section class="form-section" aria-labelledby="eventDetailsHeading">
+          <h3 id="eventDetailsHeading">Event details</h3>
           <div class="form-grid">
             <label>Name
               <input id="eventName" name="name" required maxlength="80">
@@ -125,8 +129,8 @@
             </label>
           </div>
         </section>
-        <section class="form-section" aria-labelledby="tournamentSetupHeading">
-          <h3 id="tournamentSetupHeading">Tournament setup</h3>
+        <section class="form-section" aria-labelledby="simulationSetupHeading">
+          <h3 id="simulationSetupHeading">Simulation setup</h3>
           <div class="form-grid">
             <label>Registration size preset
               <select id="competitorPreset" name="competitorPreset" title="Choose one of the standard registration sizes or enter a custom count.">
@@ -156,7 +160,7 @@
           <div class="metric" title="Total generated event volunteers, including judging and support volunteers."><span>Event volunteers</span><strong id="volunteerPreview">117-120</strong></div>
         </div>
         <div class="form-actions">
-          <button id="createButton" type="submit" disabled>Create Tournament</button>
+          <button id="createButton" type="submit" disabled>Create Simulation</button>
           <button id="backButton" type="button" hidden>Cancel / Back</button>
         </div>
       </form>

@@ -391,9 +391,6 @@
       node('jmSimulationSetup').hidden = !administrator || environment !== 'simulation' || status.simulationConfigured;
       node('jmSimulationDelete').hidden = !administrator || environment !== 'simulation' || !status.simulationConfigured;
       node('jmSimulationDelete').disabled = busy;
-      node('jmEnvironmentStatus').textContent = environment === 'simulation'
-        ? status.simulationConfigured ? 'Simulation judge pool is set up.' : 'Simulation judge pool is not set up.'
-        : 'Using the Tournament judge pool.';
       if (!node('jmSimulationDate').value) node('jmSimulationDate').value = new Date().toISOString().slice(0, 10);
       if (!node('jmSimulationJudgeCount').value) node('jmSimulationJudgeCount').value = '180';
     }
@@ -406,7 +403,9 @@
           body: JSON.stringify({ ...body, revision: data.revision }) });
         setData(result);
         if (form) { editing = false; showPanel(origin); }
-        notice(typeof message === 'function' ? message(result) : message, 'success');
+        const successMessage = typeof message === 'function' ? message(result) : message;
+        if (successMessage) notice(successMessage, 'success');
+        else notice('');
         return true;
       } catch (error) {
         if (form) node('jmError').textContent = error.message;
@@ -461,7 +460,7 @@
       const answer = prompt(`This clears every judge, testing record, and service-history record from:\n${data.databaseLabel || 'the active Judge Management database'}\n\nCSV import settings and the database structure will remain. Type CLEAR ALL JUDGES to continue.`);
       if (answer !== 'CLEAR ALL JUDGES') return;
       return write('/api/judge-management/reset', 'POST', { confirmation: answer },
-        'All judge, testing, and service-history records cleared. CSV import settings were kept.');
+        '');
     });
     node('jmEligibilityBody').addEventListener('change', (event) => {
       const id = Number(event.target.getAttribute('data-jm-grant-date'));
@@ -738,16 +737,23 @@
         experience: formDraft().experience }, 'Judge saved.', true);
     });
     node('jmSaveAliases').addEventListener('click', () => write('/api/judge-management-settings', 'PUT', { aliases: visibleAliases() }, 'CSV settings saved.'));
+    node('jmCsv').addEventListener('change', () => notice(''));
     node('jmImportRun').addEventListener('click', async () => {
       if (!data || busy) return;
       const file = node('jmCsv').files[0];
-      if (!file || file.size > 2 * 1024 * 1024) { notice('Choose a CSV file of at most 2 MB.', 'error'); return; }
+      if (!file) { notice('Choose a CSV file before importing.', 'error'); return; }
+      if (file.size > 2 * 1024 * 1024) { notice('The selected CSV exceeds the 2 MB limit.', 'error'); return; }
       if (!confirm('Import this file? Matching Association IDs will be updated with nonblank CSV values.')) return;
       let text;
       busy = true;
       try { text = await file.text(); } catch (error) { notice(`Unable to read CSV: ${error.message}`, 'error'); return; }
       finally { busy = false; }
-      return write('/api/judge-management-import', 'POST', { csv: text }, (result) => `Import complete: ${result.added} added, ${result.updated} updated.`);
+      const imported = await write('/api/judge-management-import', 'POST', { csv: text }, '');
+      if (imported) {
+        node('jmCsv').value = '';
+        showPanel('jmJudges', 'Judges');
+      }
+      return imported;
     });
     return { load, begin, beginService, canLeave, dirty, busy: () => busy, leave: () => { ++token; }, cancel: () => { if (canLeave()) showPanel(origin); } };
   }

@@ -39,6 +39,8 @@
     function notice(text, error = false) { node('vmNotice').textContent = text; node('vmNotice').setAttribute('data-state', error ? 'error' : 'info'); }
     function controls() {
       ['vmAdd', 'vmSave', 'vmImport', 'vmCsv'].forEach((key) => { node(key).disabled = locked(); });
+      node('vmImportOpen').disabled = locked() || kind !== 'volunteers';
+      node('vmImportCancel').disabled = writing || reading;
       node('vmDelete').disabled = locked() || !selected.size; node('vmCancel').disabled = writing;
       node('vmReload').disabled = writing || reading;
       node('vmPrint').disabled = !data || writing || reading || scope !== selectedEvent() || !rows().length;
@@ -53,6 +55,7 @@
       const types = kind === 'volunteer-types';
       node('vmAdd').textContent = types ? 'Add Volunteer Type' : 'Add Volunteer';
       node('vmImportArea').hidden = types;
+      node('vmImportOpen').hidden = types;
       node('vmPrint').hidden = types;
       node('vmColumnFilters').hidden = types;
       node('vmSearch').placeholder = types ? 'Volunteer type name' : 'Name, membership number or contact';
@@ -94,7 +97,7 @@
       kind = nextKind; const current = ++token;
       scope = selectedEvent(); data = null;
       if (reset) resetFilters();
-      selected.clear(); node('vmCsv').value = ''; render();
+      selected.clear(); node('vmImportDialog').close(); node('vmCsv').value = ''; node('vmImportError').textContent = ''; render();
       if (!scope) { notice('Select a tournament above.'); return; }
       notice('Loading volunteer management...');
       try {
@@ -106,18 +109,40 @@
     async function write(url, body, method = 'POST', form = false) {
       if (locked()) return;
       const current = token, event = scope;
+      const importing = url.endsWith('/import');
       writing = true; render();
       try {
         const result = await request(`${url}?eventName=${encodeURIComponent(event)}`, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: data.revision, ...body }) });
         if (current !== token || event !== selectedEvent()) return;
         data = result; selected.clear();
         if (form) { editing = false; node('vmDialog').close(); }
-        notice(url.endsWith('/import') ? `Imported: ${result.added} added, ${result.updated} updated.${result.unrecognizedCertifications ? ` ${result.unrecognizedCertifications} unrecognized certification value(s) stored as Unknown.` : ''}` : 'Volunteer management saved.');
+        if (importing) { node('vmImportDialog').close(); node('vmCsv').value = ''; node('vmImportError').textContent = ''; }
+        notice(importing ? `Imported: ${result.added} added, ${result.updated} updated.${result.unrecognizedCertifications ? ` ${result.unrecognizedCertifications} unrecognized certification value(s) stored as Unknown.` : ''}` : 'Volunteer management saved.');
         await onChange();
-      } catch (error) { if (current === token) { if (form) node('vmError').textContent = error.message; else notice(error.message, true); } }
+      } catch (error) {
+        if (current === token) {
+          if (form) node('vmError').textContent = error.message;
+          else if (importing) node('vmImportError').textContent = error.message;
+          else notice(error.message, true);
+        }
+      }
       finally { writing = false; if (current === token) render(); }
     }
     node('vmAdd').addEventListener('click', () => { if (!locked()) open(); });
+    node('vmImportOpen').addEventListener('click', () => {
+      if (kind !== 'volunteers' || locked()) return;
+      node('vmCsv').value = ''; node('vmImportError').textContent = '';
+      node('vmImportDialog').showModal(); node('vmCsv').focus();
+    });
+    node('vmImportCancel').addEventListener('click', () => {
+      if (writing || reading) return;
+      node('vmImportDialog').close(); node('vmCsv').value = ''; node('vmImportError').textContent = '';
+      node('vmImportOpen').focus();
+    });
+    node('vmImportDialog').addEventListener('cancel', (event) => {
+      if (writing || reading) { event.preventDefault(); return; }
+      node('vmCsv').value = ''; node('vmImportError').textContent = '';
+    });
     node('vmBody').addEventListener('click', (event) => {
       const target = event.target.closest('[data-vm-edit]');
       if (target) open(rows().find((row) => row.id === target.getAttribute('data-vm-edit')));
@@ -163,20 +188,23 @@
       if (!locked() && selected.size && confirm(`Delete ${selected.size} selected ${kind === 'volunteer-types' ? 'volunteer types' : 'volunteers'}? Types in use cannot be deleted. Existing judges are not changed.`)) return write(`/api/${kind}/delete`, { ids: [...selected] });
     });
     node('vmImport').addEventListener('click', async () => {
-      if (locked()) return;
+      if (kind !== 'volunteers' || locked()) return;
       const file = node('vmCsv').files[0];
-      if (!file || file.size > 2 * 1024 * 1024) { notice('Choose a CSV file of at most 2 MB.', true); return; }
-      if (!confirm('Import CSV? Matching Assoc IDs will be updated. Blank IDs always add new records. The whole file must validate before saving.')) return;
+      if (!file || file.size > 2 * 1024 * 1024) { node('vmImportError').textContent = 'Choose a CSV file of at most 2 MB.'; return; }
+      if (!confirm('Import volunteers? Existing nonblank Assoc IDs will be updated; blank IDs always add new records. The whole file must validate before saving.')) return;
       const current = token; reading = true; controls();
       let text;
-      try { text = await file.text(); } catch (error) { notice(`Unable to read CSV: ${error.message}`, true); }
+      try { text = await file.text(); } catch (error) { node('vmImportError').textContent = `Unable to read CSV: ${error.message}`; }
       finally { reading = false; controls(); }
       if (text !== undefined && current === token) return write('/api/volunteers/import', { csv: text });
     });
     node('vmCancel').addEventListener('click', close);
     node('vmDialog').addEventListener('cancel', (event) => { event.preventDefault(); close(); });
     node('vmDialog').addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); } });
-    node('vmReload').addEventListener('click', () => { if (close()) return load(); });
+    node('vmReload').addEventListener('click', () => {
+      if (writing || reading || !close()) return;
+      node('vmImportDialog').close(); return load();
+    });
     return { load, dirty, busy: () => writing || reading, canLeave: () => !editing || close(), leave: () => { ++token; } };
   }
   if (typeof module !== 'undefined' && module.exports) module.exports = { create };

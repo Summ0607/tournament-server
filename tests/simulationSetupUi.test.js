@@ -38,6 +38,55 @@ class Element {
   getAttribute(name) { return this[name]; }
 }
 
+test('tournament and simulation creation forms share aligned field and control styles', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const tournamentHtml = fs.readFileSync(path.join(__dirname, '..', 'tournament-management', 'index.html'), 'utf8');
+  const simulationHtml = fs.readFileSync(path.join(__dirname, '..', 'simulation-setup', 'index.html'), 'utf8');
+  const cssRule = (source, selector) => {
+    const escaped = selector.trim().split(/\s+/)
+      .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+');
+    const block = source.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`))?.[1];
+    assert.ok(block, `Missing CSS rule for ${selector}`);
+    return block;
+  };
+  const value = (block, property) =>
+    block.match(new RegExp(`(?:^|;)\\s*${property}\\s*:\\s*([^;]+)`))?.[1].trim();
+  const compare = (leftSource, leftSelector, rightSource, rightSelector, properties) => {
+    const left = cssRule(leftSource, leftSelector);
+    const right = cssRule(rightSource, rightSelector);
+    for (const property of properties) {
+      assert.equal(value(left, property), value(right, property), `${property} differs between creation forms`);
+    }
+  };
+
+  compare(tournamentHtml, '#metadataPanel .field-stack label', simulationHtml,
+    'html.embedded-administration label', ['color', 'font-size', 'font-weight', 'line-height']);
+  compare(tournamentHtml, '#metadataPanel .tournament-form-section h3', simulationHtml,
+    '.form-section h3', ['font-family', 'font-size', 'font-weight', 'line-height']);
+  compare(tournamentHtml, '#metadataPanel .field-stack input, #metadataPanel .field-stack select',
+    simulationHtml, 'html.embedded-administration input, html.embedded-administration select',
+    ['height', 'min-height', 'padding', 'border', 'border-radius', 'color', 'font-size', 'font-weight']);
+  compare(tournamentHtml, '#metadataPanel .tournament-details-grid, #metadataPanel .tournament-ring-grid',
+    simulationHtml, 'html.embedded-administration .form-grid',
+    ['grid-template-columns', 'gap', 'align-items']);
+  compare(tournamentHtml, '#metadataPanel .metadata-form-actions button', simulationHtml,
+    '.form-actions button', ['min-height', 'padding', 'border', 'border-radius', 'font-size', 'font-weight']);
+  compare(tournamentHtml, '#metadataPanel .metadata-form-actions button.primary', simulationHtml,
+    '.form-actions button[type="submit"]', ['background', 'color', 'font-weight']);
+  assert.match(tournamentHtml, /#metadataPanel \.field-stack \{[^}]*align-content: start; align-self: start;/);
+  assert.match(simulationHtml, /label \{ display: grid; align-content: start; align-self: start;/);
+  assert.match(simulationHtml, /id="createHeading"[^>]*>Create Simulation<\/h2>/);
+  assert.match(simulationHtml, /aria-labelledby="eventDetailsHeading">[\s\S]*?<h3 id="eventDetailsHeading">Event details<\/h3>/);
+  assert.match(simulationHtml, /aria-labelledby="simulationSetupHeading">[\s\S]*?<h3 id="simulationSetupHeading">Simulation setup<\/h3>/);
+  assert.match(simulationHtml, /id="createButton" type="submit" disabled>Create Simulation<\/button>/);
+  assert.match(simulationHtml, /html\.embedded-administration \.metric \{ padding: 6px; \}/);
+  assert.match(simulationHtml, /html\.embedded-administration \.metric strong \{ margin-top: 2px;/);
+  assert.match(simulationHtml, /html\.embedded-administration \.metric small \{ margin-top: 2px;/);
+  assert.match(simulationHtml, /html\.embedded-administration \.ring-proposal \{ gap: 3px 8px; padding: 6px 8px;/);
+  assert.match(tournamentHtml, /@media \(max-width: 680px\)[\s\S]*?#metadataPanel \.tournament-details-grid, #metadataPanel \.tournament-ring-grid \{ grid-template-columns: minmax\(0, 1fr\); \}/);
+  assert.match(simulationHtml, /@media \(max-width: 680px\)[\s\S]*?\.form-grid, \.preview \{ grid-template-columns: minmax\(0, 1fr\); \}/);
+});
+
 test('Simulation Setup previews ring capacity and creates same-origin workspace links', async () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'simulation-setup', 'index.html'), 'utf8');
   const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map((match) => [match[1], new Element()]));

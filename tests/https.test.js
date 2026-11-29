@@ -249,6 +249,7 @@ test('all five roles have enforced API permissions, including union of roles and
     ['GET', '/api/groups', ['administrator', 'event-coordinator', 'tournament-operator']],
     ['GET', '/api/rings/monitor', ['administrator', 'event-coordinator', 'tournament-operator', 'viewer']],
     ['GET', '/api/ring-judges', ['administrator', 'event-coordinator', 'judging-coordinator']],
+    ['GET', '/api/volunteer-types', ['administrator', 'event-coordinator']],
     ['GET', '/api/judge-management', ['administrator', 'judging-coordinator']],
     ['POST', '/api/judge-management/12/award', ['administrator', 'judging-coordinator']],
     ['POST', '/api/judge-management-import', ['administrator', 'judging-coordinator']],
@@ -282,7 +283,7 @@ test('all five roles have enforced API permissions, including union of roles and
     }
     assert.equal(response.json.allowedViews.includes('simulated-judge-history'), role === 'administrator', `${role}: simulated-judge-history`);
     if (role !== 'viewer') {
-      for (const view of ['head-table', 'ring-judges', 'users', 'clinic-management', 'judge-management',
+      for (const view of ['head-table', 'ring-judges', 'users', 'clinic-management', 'judge-management', 'volunteer-types',
         'judge-testing', 'judge-eligibility', 'judge-experience', 'judge-csv-settings', 'simulated-judge-history', 'server-maintenance']) {
         assert.equal((await request(tlsServer, { pathname: `/tournament-management/?view=${view}`, headers })).status,
           allowedViews([role]).includes(view) ? 200 : 403, `${role}: workspace ${view}`);

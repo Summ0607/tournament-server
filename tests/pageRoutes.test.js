@@ -436,7 +436,7 @@ test('simulation setup page is served by its standalone route', async () => {
   const response = await requestPath('pre', '/simulation-setup/');
   assert.equal(response.statusCode, 200);
   assert.match(response.body, /Simulation Setup/);
-  assert.match(response.body, /Create Simulated Tournament/);
+  assert.match(response.body, /Create Simulation/);
   assert.match(response.body, /Live tournament and Judge Management data are not used or changed/);
   assert.match(response.body, /browser-session\.js/);
   assert.match(response.body, /data-auth-workspace="simulation-setup"/);
