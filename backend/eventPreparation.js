@@ -46,19 +46,33 @@ function assignedJudgeRoles(plan) {
   return assigned;
 }
 
-function completePhaseAssignments(phase, candidateById) {
-  if (!phase || !Array.isArray(phase.rings) || !phase.rings.length ||
+function phaseRingUsage(phase, candidateById, configuredRingCount) {
+  const usage = { inUse: 0, partiallyStaffed: false, ready: false };
+  if (!Number.isSafeInteger(configuredRingCount) || configuredRingCount < 1 ||
+    !phase || !Array.isArray(phase.rings) || !phase.rings.length ||
+    phase.rings.length > configuredRingCount || new Set(phase.rings).size !== phase.rings.length ||
     !Array.isArray(phase.available) || !phase.available.length ||
     !phase.available.every((id) => candidateById.has(id)) ||
-    !phase.assignments || typeof phase.assignments !== 'object') return false;
-  if (Object.keys(phase.assignments).some((ring) => !phase.rings.includes(ring))) return false;
-  return phase.rings.every((ringLabel) => {
+    !phase.assignments || typeof phase.assignments !== 'object' || Array.isArray(phase.assignments)) return usage;
+  if (Object.keys(phase.assignments).some((ring) => !phase.rings.includes(ring))) return usage;
+  for (const ringLabel of phase.rings) {
     const assignment = phase.assignments[ringLabel];
-    if (!assignment || !ASSIGNED_ROLES.every((role) => Array.isArray(assignment[role]))) return false;
-    if (phase.discipline === 'gup') return validGupRing(assignment);
-    return phase.discipline === 'black-belt' && assignment.center.length === 1 &&
-      assignment.corner.length === 4 && [1, 2].includes(assignment.sktk.length);
-  });
+    if (!assignment) continue;
+    if (typeof assignment !== 'object' || Array.isArray(assignment) ||
+      Object.keys(assignment).some((role) => !ASSIGNED_ROLES.includes(role)) ||
+      !ASSIGNED_ROLES.every((role) => Array.isArray(assignment[role]))) {
+      usage.partiallyStaffed = true;
+      continue;
+    }
+    if (!ASSIGNED_ROLES.some((role) => assignment[role].length)) continue;
+    const fullyStaffed = phase.discipline === 'gup' ? validGupRing(assignment) :
+      phase.discipline === 'black-belt' && assignment.center.length === 1 &&
+        assignment.corner.length === 4 && [1, 2].includes(assignment.sktk.length);
+    if (fullyStaffed) usage.inUse++;
+    else usage.partiallyStaffed = true;
+  }
+  usage.ready = !usage.partiallyStaffed && usage.inUse >= Math.ceil(configuredRingCount / 2);
+  return usage;
 }
 
 async function getTournamentActivationReadiness(options) {
@@ -171,14 +185,25 @@ async function buildTournamentReadiness({
   const candidateById = new Map((candidates?.judges || []).map((judge) => [judge.id, judge]));
   const assignmentPlanCurrent = Boolean(judgePlan?.revision && candidates &&
     judgePlan.sourceRevision === judgeSourceRevision);
-  const bothPhasesComplete = assignmentPlanCurrent &&
-    ['P1', 'P2'].every((phaseName) => completePhaseAssignments(judgePlan.phases?.[phaseName], candidateById));
-  const allAssignedJudgesValidated = bothPhasesComplete && assigned.length > 0 && assigned.every(({ phaseName, judgeId, role }) => {
+  const ringColumns = Number(config.ringConfigX), ringRows = Number(config.ringConfigY);
+  const configuredRingCount = Number.isSafeInteger(ringColumns) && Number.isSafeInteger(ringRows)
+    ? ringColumns * ringRows : 0;
+  const phaseUsage = Object.fromEntries(['P1', 'P2'].map((phaseName) => [
+    phaseName, phaseRingUsage(judgePlan?.phases?.[phaseName], candidateById, configuredRingCount)
+  ]));
+  const bothPhasesReady = assignmentPlanCurrent && phaseUsage.P1.ready && phaseUsage.P2.ready;
+  const allAssignedJudgesValidated = bothPhasesReady && assigned.length > 0 && assigned.every(({ phaseName, judgeId, role }) => {
     const judge = candidateById.get(judgeId);
     const phase = judgePlan?.phases?.[phaseName];
     return Boolean(judge && phase && roleAllowedForDiscipline(judge, phase.discipline, role, phaseName) &&
       judge.roles?.[role] && !judge.qualificationIssue);
   });
+  const minimumRingsInUse = configuredRingCount > 0 ? Math.ceil(configuredRingCount / 2) : 0;
+  const ringUsageMessage = configuredRingCount < 1
+    ? 'Configure the event ring layout before assigning judges.'
+    : phaseUsage.P1.inUse < configuredRingCount || phaseUsage.P2.inUse < configuredRingCount
+      ? `P1 ${phaseUsage.P1.inUse}/${configuredRingCount} rings in use; P2 ${phaseUsage.P2.inUse}/${configuredRingCount} rings in use. At least ${minimumRingsInUse} must be fully staffed in each phase.${phaseUsage.P1.partiallyStaffed || phaseUsage.P2.partiallyStaffed ? ' Complete or clear partially staffed rings.' : ''}`
+      : '';
   const hasValidatedJudgingVolunteer = Boolean(candidates?.judges.some((judge) =>
     judge.sources.includes('volunteer') && Object.values(judge.roles).some(Boolean) && !judge.qualificationIssue));
   const approvalCurrent = Boolean(candidates && judgePlan && judgePlan.approvalStatus === 'approved' &&
@@ -191,7 +216,7 @@ async function buildTournamentReadiness({
       { key: 'saved-divisions', label: 'Every competitor is assigned to a saved division', ready: allCompetitorsSaved },
       { key: 'volunteers', label: 'At least one volunteer is registered', ready: volunteers.volunteers.length > 0 },
       { key: 'validated-judging-volunteer', label: 'At least one Judging volunteer is validated against the Judge DB', ready: hasValidatedJudgingVolunteer },
-      { key: 'assigned-ring-judges', label: 'Both phases have current, fully staffed ring assignments', ready: allAssignedJudgesValidated },
+      { key: 'assigned-ring-judges', label: 'At least half of configured rings are fully staffed in both phases', ready: allAssignedJudgesValidated, message: ringUsageMessage },
       { key: 'judge-approval', label: 'The current judge assignment schedule is approved by a Judging Coordinator', ready: approvalCurrent }
     ],
     competitorCount: competitors.length,

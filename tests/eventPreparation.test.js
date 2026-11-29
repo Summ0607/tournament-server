@@ -32,8 +32,9 @@ async function createEventFixture(t, name = 'Event') {
   return { root, eventsRoot, eventDir, eventFile, config: createEventConfigStore(eventsRoot) };
 }
 
-test('activation readiness requires the tournament roster, validated judging candidates, ring assignments, and approval', async (t) => {
+test('activation readiness requires half of configured rings staffed in both phases, validated judges, and approval', async (t) => {
   const fixture = await createEventFixture(t);
+  fixture.config.writeEventConfig('Event', { ...fixture.config.readEventConfig('Event'), ringConfigY: 1 });
   const judgeFile = path.join(fixture.root, 'judges.db');
   await initializeJudgeDatabase(judgeFile);
   const db = new sqlite3.Database(fixture.eventFile);
@@ -49,7 +50,8 @@ test('activation readiness requires the tournament roster, validated judging can
     ...Array.from({ length: 4 }, (_, index) => ({
       id: `CORNER-${index + 1}`, first: 'Corner', last: `${index + 1}`, rank: 'D3', certification: 'CORNER'
     })),
-    { id: 'SKTK-1', first: 'Scorekeeper', last: 'One', rank: 'G1', certification: 'SK_TK' }
+    { id: 'SKTK-1', first: 'Scorekeeper', last: 'One', rank: 'G1', certification: 'SK_TK' },
+    { id: 'SKTK-2', first: 'Scorekeeper', last: 'Two', rank: 'G1', certification: 'SK_TK' }
   ];
   for (const judge of supportingJudges) {
     await run(db, `INSERT INTO volunteers
@@ -80,7 +82,9 @@ test('activation readiness requires the tournament roster, validated judging can
   assert.equal(checks.find((check) => check.key === 'saved-divisions').ready, false);
   assert.equal(checks.find((check) => check.key === 'volunteers').ready, true);
   assert.equal(checks.find((check) => check.key === 'validated-judging-volunteer').ready, true);
-  assert.equal(checks.find((check) => check.key === 'assigned-ring-judges').ready, false);
+  let ringCheck = checks.find((check) => check.key === 'assigned-ring-judges');
+  assert.equal(ringCheck.ready, false);
+  assert.match(ringCheck.message, /P1 0\/2 rings in use; P2 0\/2 rings in use/);
 
   const eventDb = new sqlite3.Database(fixture.eventFile);
   await run(eventDb, `UPDATE competitors SET groupDivisionNumber=1, groupDivisionId='group-1',
@@ -113,10 +117,11 @@ test('activation readiness requires the tournament roster, validated judging can
   const cornerIds = supportingJudges.filter((candidate) => candidate.certification === 'CORNER')
     .map((candidate) => draft.judges.find((row) => row.associationId === candidate.id).id);
   const sktkId = draft.judges.find((candidate) => candidate.associationId === 'SKTK-1').id;
-  const availableIds = [judge.id, ...cornerIds, sktkId];
+  const sktk2Id = draft.judges.find((candidate) => candidate.associationId === 'SKTK-2').id;
+  const availableIds = [judge.id, ...cornerIds, sktkId, sktk2Id];
   const p1 = {
     ...draft.phases.P1,
-    rings: ['A1'],
+    rings: ['A1', 'B1'],
     available: availableIds,
     assignments: { A1: { center: [judge.id], corner: cornerIds, sktk: [sktkId] } }
   };
@@ -124,7 +129,7 @@ test('activation readiness requires the tournament roster, validated judging can
     revision: draft.revision, sourceRevision: draft.sourceRevision, approvalAction: 'submit',
     phases: { P1: p1, P2: draft.phases.P2 }
   }, 'event-coordinator');
-  assert.equal(submission.status, 200);
+  assert.equal(submission.status, 200, JSON.stringify(submission.data));
   const approval = await request('PUT', {
     revision: submission.data.revision, sourceRevision: submission.data.sourceRevision,
     approvalAction: 'approve', phases: submission.data.phases
@@ -133,11 +138,13 @@ test('activation readiness requires the tournament roster, validated judging can
   assert.equal(approval.data.approvalStatus, 'approved');
 
   checks = await readiness();
-  assert.equal(checks.find((check) => check.key === 'assigned-ring-judges').ready, false,
+  ringCheck = checks.find((check) => check.key === 'assigned-ring-judges');
+  assert.equal(ringCheck.ready, false,
     'a complete P1 plan does not make readiness green while P2 has not been evaluated');
+  assert.match(ringCheck.message, /P1 1\/2 rings in use; P2 0\/2 rings in use/);
   const completedP2 = {
     ...approval.data.phases.P2,
-    rings: ['A1'],
+    rings: ['A1', 'B1'],
     available: availableIds,
     assignments: { A1: { center: [judge.id], corner: cornerIds.slice(0, 2), sktk: [sktkId] } }
   };
@@ -148,6 +155,8 @@ test('activation readiness requires the tournament roster, validated judging can
   assert.equal(completePlan.status, 200);
   checks = await readiness();
   assert.equal(checks.every((check) => check.ready), true, JSON.stringify(checks));
+  ringCheck = checks.find((check) => check.key === 'assigned-ring-judges');
+  assert.match(ringCheck.message, /P1 1\/2 rings in use; P2 1\/2 rings in use/);
 
   const rankDb = new sqlite3.Database(judgeFile);
   await run(rankDb, "UPDATE judges SET rank='D2' WHERE association_id='JUDGE-1'");
@@ -170,14 +179,22 @@ test('activation readiness requires the tournament roster, validated judging can
   fs.writeFileSync(planFile, JSON.stringify({
     ...approvedPlan,
     phases: {
-      P1: { ...approvedPlan.phases.P1, assignments: { A1: { center: [], corner: [judge.id], sktk: [] } } },
-      P2: { ...approvedPlan.phases.P2, discipline: 'gup', rings: ['A1'],
-        assignments: { A1: { center: [judge.id], corner: [], sktk: [] } } }
+      P1: { ...approvedPlan.phases.P1, assignments: {
+        A1: { center: [judge.id], corner: cornerIds, sktk: [sktkId] },
+        B1: { center: [], corner: [], sktk: [sktk2Id] }
+      } },
+      P2: { ...approvedPlan.phases.P2, discipline: 'gup', rings: ['A1', 'B1'], assignments: {
+        A1: { center: [judge.id], corner: cornerIds.slice(0, 2), sktk: [sktkId] },
+        B1: { center: [], corner: [cornerIds[2]], sktk: [] }
+      } }
     }
   }));
   checks = await readiness();
-  assert.equal(checks.find((check) => check.key === 'assigned-ring-judges').ready, false,
-    'incomplete staffed Gup rings, including missing SK/TK staffing, must block readiness');
+  ringCheck = checks.find((check) => check.key === 'assigned-ring-judges');
+  assert.equal(ringCheck.ready, false,
+    'partially staffed rings must block readiness even when half the configured rings are complete');
+  assert.match(ringCheck.message, /P1 1\/2 rings in use; P2 1\/2 rings in use/);
+  assert.match(ringCheck.message, /Complete or clear partially staffed rings/);
   fs.writeFileSync(planFile, JSON.stringify(approvedPlan));
 
   const changedDb = new sqlite3.Database(fixture.eventFile);
