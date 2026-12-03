@@ -521,8 +521,8 @@ test('event APIs synchronize an active event, lock every field, and archive/rese
     fs.rmSync(root, { recursive: true, force: true });
   });
   let cookie = '', csrfToken = '';
-  const request = (route, body, method) => new Promise((resolve, reject) => {
-    const req = https.request({ hostname: '127.0.0.1', port: server.address().port, path: `/api${route}`,
+  const requestPath = (route, body, method) => new Promise((resolve, reject) => {
+    const req = https.request({ hostname: '127.0.0.1', port: server.address().port, path: route,
       servername: config.hostname, ca: fs.readFileSync(config.caFile), method: method || (body === undefined ? 'GET' : 'POST'),
       headers: { Host: 'tourn-svr.home.arpa:3443', Origin: 'https://tourn-svr.home.arpa:3443',
         Cookie: cookie, 'X-CSRF-Token': csrfToken, 'Content-Type': 'application/json' }
@@ -534,11 +534,13 @@ test('event APIs synchronize an active event, lock every field, and archive/rese
     req.on('error', reject);
     req.end(body === undefined ? undefined : JSON.stringify(body));
   });
+  const request = (route, body, method) => requestPath(`/api${route}`, body, method);
   const login = await request('/account/login', { userId: 'admin', password: 'A long isolated test password1!' });
   assert.equal(login.status, 200);
   cookie = login.headers['set-cookie'][0].split(';')[0];
   csrfToken = login.data.csrfToken;
-  const metadata = { eventName: 'Event', date: '2027-01-09', ringConfigX: 4, ringConfigY: 4, tournamentDays: 2, location: 'Venue', scope: 'national' };
+  assert.deepEqual((await request('/health')).data, { ok: true, message: 'Group server is running' });
+  const metadata = { eventName: 'Event', date: '2027-01-09', ringConfigX: 1, ringConfigY: 2, tournamentDays: 2, location: 'Venue', scope: 'national' };
   assert.equal((await request('/events/create', { ...metadata, eventName: 'Missing Type', scope: '' })).status, 400);
   assert.equal(fs.existsSync(path.join(root, 'events', 'Missing Type')), false);
   assert.equal((await request('/events/create', { ...metadata, eventName: 'Invalid', scope: 'Regional' })).status, 400);
@@ -560,7 +562,7 @@ test('event APIs synchronize an active event, lock every field, and archive/rese
   assert.equal(partialUpdate.data.eventConfig.date, '2027-01-09');
   const eventDir = path.join(root, 'events', 'Event');
   const assignmentsFile = path.join(eventDir, 'ring-assignments.json');
-  assert.deepEqual(JSON.parse(fs.readFileSync(assignmentsFile)).config, { letterCount: 4, numberCount: 4 });
+  assert.deepEqual(JSON.parse(fs.readFileSync(assignmentsFile)).config, { letterCount: 1, numberCount: 2 });
   const sqlite3 = require('sqlite3');
   const eventDb = new sqlite3.Database(path.join(eventDir, 'tournament.db'));
   await new Promise((resolve, reject) => eventDb.run(
@@ -586,6 +588,16 @@ test('event APIs synchronize an active event, lock every field, and archive/rese
     ));
   }
   await new Promise((resolve, reject) => eventDb.close((error) => error ? reject(error) : resolve()));
+  const competitors = await request('/competitors?eventName=Event');
+  assert.equal(competitors.status, 200);
+  assert.deepEqual(competitors.data.map(({ firstName }) => firstName).sort(), ['Other', 'Test']);
+  const competitorTable = await request('/competitors/table?eventName=Event');
+  assert.equal(competitorTable.status, 200);
+  assert.ok(competitorTable.data.headers.includes('firstName'));
+  assert.equal(competitorTable.data.rows.length, 2);
+  const search = await requestPath('/search?firstName=Test&eventName=Event');
+  assert.equal(search.status, 200);
+  assert.deepEqual(search.data.map(({ firstName }) => firstName), ['Test']);
   const blockedActivation = await request('/events/activate', { eventName: 'Event' });
   assert.equal(blockedActivation.status, 409);
   assert.ok(blockedActivation.data.readiness.some((check) => !check.ready));
@@ -687,4 +699,56 @@ test('event APIs synchronize an active event, lock every field, and archive/rese
   board = await request('/rings?eventName=Event');
   assert.equal(board.data.rings.length, 9);
   assert.equal(board.data.schedule.tournamentDays, 1);
+
+  const resultRecord = {
+    serverRecordId: 'record-1',
+    submissionId: 'submission-1',
+    groupId: 'group-1',
+    groupDivisionNumber: 1,
+    groupName: 'Division 1',
+    ringId: 'ring-a-1',
+    ringLabel: 'A1',
+    completedAt: '2027-01-09T12:00:00.000Z',
+    receivedAt: '2027-01-09T12:01:00.000Z',
+    status: 'ACCEPTED',
+    completionSnapshot: { phaseHistory: [] },
+    packetBlock: {}
+  };
+  fs.writeFileSync(path.join(resultsDir, 'contract-result.json'), JSON.stringify(resultRecord));
+  const resultList = await request('/results');
+  assert.equal(resultList.status, 200);
+  assert.equal(resultList.data.length, 1);
+  assert.equal(resultList.data[0].serverRecordId, 'record-1');
+  const groupResults = await request('/results/group/group-1');
+  assert.equal(groupResults.status, 200);
+  assert.equal(groupResults.data[0].serverRecordId, 'record-1');
+  const result = await request('/results/record-1');
+  assert.equal(result.status, 200);
+  assert.equal(result.data.submissionId, 'submission-1');
+  assert.equal((await request('/results/missing')).status, 404);
+  assert.equal((await request('/results/group/missing')).status, 404);
+
+  const imported = await request('/events/import-csv', {
+    eventName: 'Event',
+    csvName: 'fixture.csv',
+    csvText: 'firstName,lastName,dob,associationNumber,gender,rank\nImported,Competitor,1990-01-01,CSV-1,Female,D1'
+  });
+  assert.equal(imported.status, 200);
+  assert.equal(imported.data.imported, true);
+  assert.equal(imported.data.normalizedCompetitors.length, 1);
+  assert.equal(imported.data.normalizedCompetitors[0].associationNumber, 'CSV-1');
+  assert.equal(fs.existsSync(imported.data.csvFilePath), false);
+  assert.deepEqual((await request('/competitors?eventName=Event')).data.map(({ firstName }) => firstName), ['Imported']);
+
+  const resetEvent = await request('/events/reset', { eventName: 'Event' });
+  assert.equal(resetEvent.status, 200);
+  assert.deepEqual(resetEvent.data, { ok: true, eventName: 'Event', activeEvent: 'Event' });
+  assert.equal((await request('/events/config?eventName=Event')).data.dbExists, true);
+  assert.deepEqual((await request('/competitors?eventName=Event')).data, []);
+
+  const deletedEvent = await request('/events/delete', { eventName: 'Event' });
+  assert.equal(deletedEvent.status, 200);
+  assert.equal(fs.existsSync(eventDir), false);
+  assert.equal((await request('/events/active')).data.activeEvent, '');
+  assert.deepEqual((await request('/events/list')).data.events, []);
 });
