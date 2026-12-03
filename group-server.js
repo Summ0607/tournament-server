@@ -36,6 +36,7 @@ const { createSimulationWorkspaceRouter } = require('./backend/simulationWorkspa
 const { resolveSurfaceName } = require('./backend/surfacePorts');
 const { registerPageRoutes } = require('./backend/pages');
 const { createServerControl } = require('./backend/serverControl');
+const { createServerLifecycle } = require('./backend/serverLifecycle');
 const { createEventConfigStore, normalizeEventRingConfig, normalizeTournamentScope, hasOperationalUse } = require('./backend/eventConfig');
 const {
   getTournamentReadinessSnapshot
@@ -52,13 +53,15 @@ const { createJudgeManagementRouter } = require('./backend/judgeManagementRoutes
 const { createJudgeServicePacketStore } = require('./backend/judgeServicePacket');
 
 const app = express();
-let httpsServer;
-let accountStore;
-let accountWeb;
-let tabletStore;
+const serverRuntimeState = {
+  httpsServer: null,
+  accountStore: null,
+  accountWeb: null,
+  tabletStore: null,
+  shuttingDown: false
+};
 let serviceGroupState = { restartAvailable: false, restarting: false,
   message: 'Waiting for the three-service launcher. Start using launch-surfaces.ps1.' };
-let shuttingDown = false;
 const ACTIVE_SURFACE = resolveSurfaceName(process.env.TOURNAMENT_SURFACE);
 const SURFACE_ENTRY_PATH = ACTIVE_SURFACE === 'adminProgress'
   ? '/administration-progress/'
@@ -157,12 +160,12 @@ const db = new sqlite3.Database(TOURNAMENT_DB_PATH);
 // GLOBAL MIDDLEWARE
 // ─────────────────────────────────────────────
 app.use((_req, res, next) => {
-  if (shuttingDown) return res.status(503).json({ error: 'Server is shutting down. Reconnect shortly.' });
+  if (serverRuntimeState.shuttingDown) return res.status(503).json({ error: 'Server is shutting down. Reconnect shortly.' });
   next();
 });
 app.use((req, res, next) => {
-  if (!accountWeb) return res.status(503).json({ error: 'Server account setup is not ready.' });
-  return accountWeb(req, res, next);
+  if (!serverRuntimeState.accountWeb) return res.status(503).json({ error: 'Server account setup is not ready.' });
+  return serverRuntimeState.accountWeb(req, res, next);
 });
 app.use(express.json({ limit: '50mb' }));
 app.use('/api', simulationWorkspaceRouter);
@@ -1343,78 +1346,37 @@ app.use('/api', createRingRouter({
   readEventConfig
 }));
 
-async function startServer() {
-  await initializeJudgeDatabase();
-  accountStore = await createAccountSessions({ file: httpsConfig.accountDatabase });
-  tabletStore = await createTabletStore({ file: `${httpsConfig.accountDatabase}.devices` });
-  accountWeb = createAccountWeb({ store: accountStore, config: httpsConfig, surface: ACTIVE_SURFACE, tabletStore,
-    getTabletContext: () => {
-      const event = readActiveEvent();
-      return { event, rings: event ? readAssignmentsState(event).rings : {} };
-    } });
-  try {
-    await primeGroupCacheFromDatabase();
-  } catch (err) {
-    console.error('Failed to prime group cache from database:', err);
-  }
+const serverLifecycle = createServerLifecycle({
+  app,
+  https,
+  httpsConfig,
+  httpsPorts: HTTPS_PORTS,
+  httpsOrigins,
+  activeSurface: ACTIVE_SURFACE,
+  surfaceEntryPath: SURFACE_ENTRY_PATH,
+  initializeJudgeDatabase,
+  createAccountSessions,
+  createTabletStore,
+  createAccountWeb,
+  getTabletContext: () => {
+    const event = readActiveEvent();
+    return { event, rings: event ? readAssignmentsState(event).rings : {} };
+  },
+  primeGroupCacheFromDatabase,
+  simulatorRouter,
+  simulationWorkspaceRouter,
+  db,
+  process,
+  logger: console,
+  state: serverRuntimeState
+});
 
-  function listen(server, port) {
-    return new Promise((resolve, reject) => {
-      server.once('error', reject);
-      server.listen(port, () => {
-        server.removeListener('error', reject);
-        server.on('error', (error) => {
-          console.error('Server listener failed:', error);
-          shutdownServer();
-        });
-        resolve();
-      });
-    });
-  }
-  try {
-    httpsServer = https.createServer(httpsConfig.options, app);
-    await listen(httpsServer, HTTPS_PORTS[ACTIVE_SURFACE]);
-    console.log(`HTTPS entry: ${httpsOrigins(httpsConfig, ACTIVE_SURFACE)[0]}${SURFACE_ENTRY_PATH}`);
-    console.log(`Server certificate expires: ${httpsConfig.certificateExpiresAt}`);
-    console.log('HTTPS-only: legacy HTTP listeners are disabled. Tablets require daily QR authorization.');
-    if (process.connected) process.send({ type: 'server-ready' });
-  } catch (error) {
-    await Promise.all([httpsServer].filter((server) => server?.listening)
-      .map((server) => new Promise((resolve) => server.close(resolve))));
-    throw error;
-  }
+function startServer() {
+  return serverLifecycle.startServer();
 }
 
-async function shutdownServer(restart = false) {
-  if (shuttingDown) return;
-  shuttingDown = true;
-  console.log(restart ? 'Restart requested: draining requests and saving simulator state...' : 'Shutting down tournament server...');
-  try {
-    const drained = Promise.all([httpsServer].filter((server) => server?.listening)
-      .map((server) => new Promise((resolve, reject) => {
-        server.close((error) => error ? reject(error) : resolve());
-        server.closeIdleConnections();
-      })));
-    await Promise.all([drained, simulatorRouter.shutdown(), simulationWorkspaceRouter.closeSimulationApps()]);
-    await simulatorRouter.shutdown();
-    await new Promise((resolve, reject) => db.close((error) => error ? reject(error) : resolve()));
-    if (tabletStore) await tabletStore.close();
-    if (accountStore) await accountStore.close();
-    if (restart && process.connected) {
-      process.send({ type: 'restart-ready' }, (error) => {
-        if (error) {
-          console.error('Unable to notify launcher of restart:', error);
-          process.exit(1);
-        }
-        process.exit(0);
-      });
-    } else {
-      process.exit(0);
-    }
-  } catch (error) {
-    console.error('Graceful shutdown failed; automatic restart cancelled:', error);
-    process.exitCode = 1;
-  }
+function shutdownServer(restart = false) {
+  return serverLifecycle.shutdownServer(restart);
 }
 
 process.on('SIGINT', () => { shutdownServer(); });
@@ -1428,8 +1390,8 @@ process.on('message', (message) => {
 startServer().catch(async (error) => {
   console.error('Unable to start tournament server; no HTTP-only fallback will be used:', error);
   process.exitCode = 1;
-  if (tabletStore) await tabletStore.close();
-  if (accountStore) await accountStore.close();
+  if (serverRuntimeState.tabletStore) await serverRuntimeState.tabletStore.close();
+  if (serverRuntimeState.accountStore) await serverRuntimeState.accountStore.close();
   await simulatorRouter.shutdown();
   await new Promise((resolve) => db.close(resolve));
 });

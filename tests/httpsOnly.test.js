@@ -30,7 +30,7 @@ test('all three real server startup paths create only a TLS listener and report 
   const filename = path.join(__dirname, '..', 'group-server.js');
   const source = fs.readFileSync(filename, 'utf8')
     .replace(/\nstartServer\(\)\.catch\(async \(error\) => \{[\s\S]*?\n\}\);/, '') +
-    '\nreturn { startServer, app, db, simulatorRouter, resources: () => ({ httpsServer, accountStore, tabletStore }) };';
+    '\nreturn { startServer, app, db, simulatorRouter, resources: () => serverRuntimeState };';
   const load = vm.compileFunction(source, ['require', '__dirname', 'console', 'process'], { filename });
   for (const surface of ['pre', 'monitoring', 'adminProgress']) {
     const workspace = path.join(root, surface);
