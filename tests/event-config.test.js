@@ -501,7 +501,7 @@ test('event APIs synchronize an active event, lock every field, and archive/rese
   const accounts = await require('../backend/accountSessions').createAccountSessions({ file: config.accountDatabase });
   await accounts.createAccount({ userId: 'admin', password: 'A long isolated test password1!', roles: ['administrator', 'judging-coordinator'], actor: 'test' });
   // Run the real routes against an isolated event root without starting fixed-port listeners.
-  const source = fs.readFileSync(filename, 'utf8').replace(/\nstartServer\(\)\.catch\(async \(error\) => \{[\s\S]*?\n\}\);/, '') +
+  const source = fs.readFileSync(filename, 'utf8').replace(/\nstartServer\(\)\.catch\((?:async )?\(error\) => \{[\s\S]*?\n\}\);/, '') +
     '\nreturn { app, db, simulatorRouter, authorize: (store, config) => { serverRuntimeState.accountWeb = createAccountWeb({store, config, surface: "pre"}); } };';
   const loadServer = vm.compileFunction(source, ['require', '__dirname', 'console', 'process'], { filename });
   const serverRequire = createRequire(filename);

@@ -352,13 +352,9 @@ process.on('message', (message) => {
   if (message && message.type === 'services-state') serviceGroupState = message.state;
 });
 
-startServer().catch(async (error) => {
+startServer().catch((error) => {
   console.error('Unable to start tournament server; no HTTP-only fallback will be used:', error);
   process.exitCode = 1;
-  if (serverRuntimeState.tabletStore) await serverRuntimeState.tabletStore.close();
-  if (serverRuntimeState.accountStore) await serverRuntimeState.accountStore.close();
-  await simulatorRouter.shutdown();
-  await new Promise((resolve) => db.close(resolve));
 });
 
 if (process.argv.includes('--import')) {
