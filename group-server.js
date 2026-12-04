@@ -37,6 +37,7 @@ const { resolveSurfaceName } = require('./backend/surfacePorts');
 const { registerPageRoutes } = require('./backend/pages');
 const { createServerControl } = require('./backend/serverControl');
 const { createServerLifecycle } = require('./backend/serverLifecycle');
+const { registerCoreMiddleware } = require('./backend/coreMiddleware');
 const { createEventConfigStore, normalizeEventRingConfig, normalizeTournamentScope, hasOperationalUse } = require('./backend/eventConfig');
 const {
   getTournamentReadinessSnapshot
@@ -156,50 +157,36 @@ async function primeGroupCacheFromDatabase(eventName = readActiveEvent()) {
 
 const db = new sqlite3.Database(TOURNAMENT_DB_PATH);
 
-// ─────────────────────────────────────────────
-// GLOBAL MIDDLEWARE
-// ─────────────────────────────────────────────
-app.use((_req, res, next) => {
-  if (serverRuntimeState.shuttingDown) return res.status(503).json({ error: 'Server is shutting down. Reconnect shortly.' });
-  next();
-});
-app.use((req, res, next) => {
-  if (!serverRuntimeState.accountWeb) return res.status(503).json({ error: 'Server account setup is not ready.' });
-  return serverRuntimeState.accountWeb(req, res, next);
-});
-app.use(express.json({ limit: '50mb' }));
-app.use('/api', simulationWorkspaceRouter);
-app.use('/api', createJudgeManagementRouter({
-  file: DEFAULT_JUDGE_DATABASE,
-  fileForRequest: (req) => req.get('x-judge-environment') === 'simulation'
-    ? path.join(ROOT_DIR, 'simulation-judge-management-data', 'judges.db')
-    : DEFAULT_JUDGE_DATABASE,
-  allowSimulationForRequest: (req) => req.get('x-judge-environment') === 'simulation',
-  allowManualJudgeEntryForRequest: (req) => req.get('x-judge-environment') === 'simulation',
-  databaseLabel: 'Live Judge Management (judge-management-data\\judges.db)',
-  databaseLabelForRequest: (req) => req.get('x-judge-environment') === 'simulation'
-    ? 'Simulation Judge Management (simulation-judge-management-data\\judges.db)'
-    : 'Live Judge Management (judge-management-data\\judges.db)',
-  servicePacketStore: judgeServicePacketStore,
-  readActiveEvent,
-  readEventConfig
-}));
-app.use('/api/server-control', createServerControl({
-  allowedHosts: httpsConfig ? httpsOrigins(httpsConfig, ACTIVE_SURFACE).map((origin) => new URL(origin).host) : [],
-  enabled: process.env.TOURNAMENT_MANAGED_SERVER === '1' && typeof process.send === 'function',
-  getGroupState: process.env.TOURNAMENT_SERVICE_GROUP ? () => serviceGroupState : undefined,
-  requestRestart: () => {
-    if (process.env.TOURNAMENT_SERVICE_GROUP) process.send({ type: 'restart-services' }, (error) => {
-      if (error) console.error('Unable to request service-group restart:', error);
-    });
-    else shutdownServer(true);
-  }
-}));
-app.use((err, req, res, next) => {
-  if (err && err.type === 'entity.parse.failed') {
-    return res.status(400).json({ errors: ['payload: malformed JSON'] });
-  }
-  return next(err);
+registerCoreMiddleware(app, {
+  express,
+  state: serverRuntimeState,
+  simulationWorkspaceRouter,
+  createJudgeManagementRouter: () => createJudgeManagementRouter({
+    file: DEFAULT_JUDGE_DATABASE,
+    fileForRequest: (req) => req.get('x-judge-environment') === 'simulation'
+      ? path.join(ROOT_DIR, 'simulation-judge-management-data', 'judges.db')
+      : DEFAULT_JUDGE_DATABASE,
+    allowSimulationForRequest: (req) => req.get('x-judge-environment') === 'simulation',
+    allowManualJudgeEntryForRequest: (req) => req.get('x-judge-environment') === 'simulation',
+    databaseLabel: 'Live Judge Management (judge-management-data\\judges.db)',
+    databaseLabelForRequest: (req) => req.get('x-judge-environment') === 'simulation'
+      ? 'Simulation Judge Management (simulation-judge-management-data\\judges.db)'
+      : 'Live Judge Management (judge-management-data\\judges.db)',
+    servicePacketStore: judgeServicePacketStore,
+    readActiveEvent,
+    readEventConfig
+  }),
+  createServerControl: () => createServerControl({
+    allowedHosts: httpsConfig ? httpsOrigins(httpsConfig, ACTIVE_SURFACE).map((origin) => new URL(origin).host) : [],
+    enabled: process.env.TOURNAMENT_MANAGED_SERVER === '1' && typeof process.send === 'function',
+    getGroupState: process.env.TOURNAMENT_SERVICE_GROUP ? () => serviceGroupState : undefined,
+    requestRestart: () => {
+      if (process.env.TOURNAMENT_SERVICE_GROUP) process.send({ type: 'restart-services' }, (error) => {
+        if (error) console.error('Unable to request service-group restart:', error);
+      });
+      else shutdownServer(true);
+    }
+  })
 });
 
 function clampInt(value, fallback, min, max) {

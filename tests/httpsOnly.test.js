@@ -9,6 +9,7 @@ const http = require('node:http');
 const { createRequire } = require('node:module');
 const { spawnSync } = require('node:child_process');
 const { createHttpsFixture } = require('./helpers/httpsFixture');
+const { registerCoreMiddleware } = require('../backend/coreMiddleware');
 
 test('direct startup without HTTPS configuration exits before database initialization', () => {
   const env = { ...process.env };
@@ -20,6 +21,69 @@ test('direct startup without HTTPS configuration exits before database initializ
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /HTTPS configuration is required/);
   assert.doesNotMatch(result.stdout, /server-ready|HTTPS entry|Database initialized/);
+});
+
+test('core middleware preserves shutdown, account, router, parser, and malformed-JSON behavior', async (t) => {
+  const express = require('express');
+  const app = express();
+  const state = {
+    shuttingDown: false,
+    accountWeb: (_req, _res, next) => next()
+  };
+  const simulationRouter = express.Router();
+  const judgeRouter = express.Router();
+  simulationRouter.get('/precedence', (_req, res) => res.json({ source: 'simulation' }));
+  judgeRouter.get('/precedence', (_req, res) => res.json({ source: 'judge-management' }));
+  registerCoreMiddleware(app, {
+    express,
+    state,
+    simulationWorkspaceRouter: simulationRouter,
+    createJudgeManagementRouter: () => judgeRouter,
+    createServerControl: () => express.Router()
+  });
+  app.get('/ready', (_req, res) => res.json({ ok: true }));
+  app.post('/echo', (req, res) => res.json(req.body));
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+
+  const request = (pathname, { method = 'GET', body, contentType } = {}) => new Promise((resolve, reject) => {
+    const req = http.request({
+      hostname: '127.0.0.1',
+      port: server.address().port,
+      path: pathname,
+      method,
+      headers: contentType ? { 'Content-Type': contentType } : {}
+    }, (res) => {
+      let raw = '';
+      res.on('data', (chunk) => { raw += chunk; });
+      res.on('end', () => resolve({ status: res.statusCode, data: raw ? JSON.parse(raw) : null }));
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+
+  assert.deepEqual(await request('/api/precedence'), { status: 200, data: { source: 'simulation' } });
+  assert.deepEqual(await request('/ready'), { status: 200, data: { ok: true } });
+  state.accountWeb = null;
+  assert.deepEqual(await request('/ready'), {
+    status: 503,
+    data: { error: 'Server account setup is not ready.' }
+  });
+  assert.deepEqual(await request('/echo', { method: 'POST', body: '{', contentType: 'application/json' }), {
+    status: 503,
+    data: { error: 'Server account setup is not ready.' }
+  });
+  state.accountWeb = (_req, _res, next) => next();
+  assert.deepEqual(await request('/echo', { method: 'POST', body: '{', contentType: 'application/json' }), {
+    status: 400,
+    data: { errors: ['payload: malformed JSON'] }
+  });
+  state.shuttingDown = true;
+  assert.deepEqual(await request('/ready'), {
+    status: 503,
+    data: { error: 'Server is shutting down. Reconnect shortly.' }
+  });
 });
 
 test('all three real server startup paths create only a TLS listener and report HTTP disabled', async (t) => {
