@@ -9,7 +9,7 @@ const {
   APPLICATION_ID, extractApkVersion, publishAppRelease, readAppRelease, createAppReleaseRouter
 } = require('../backend/appRelease');
 const { parseArguments } = require('../backend/publishApp');
-const { registerPageRoutes } = require('../backend/pages');
+const { createPageRouter } = require('../backend/pages');
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'app-release-test-'));
@@ -86,7 +86,7 @@ async function serverFixture(t, directory) {
   const app = express();
   app.use(createAppReleaseRouter({ directory, logger: { error: (...args) => errors.push(args) } }));
   // Production mounts the release router before the broad static page router.
-  registerPageRoutes(app, path.resolve(__dirname, '..'), path.resolve(__dirname, '..', 'head-table'), 'pre');
+  app.use(createPageRouter(path.resolve(__dirname, '..'), path.resolve(__dirname, '..', 'head-table'), 'pre'));
   const server = app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   t.after(() => new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); }));

@@ -11,7 +11,7 @@ const { createTabletStore, localDay, nextMidnight } = require('../backend/tablet
 const { createAccountSessions } = require('../backend/accountSessions');
 const { createAccountWeb } = require('../backend/accountWeb');
 const { loadHttpsConfig } = require('../backend/httpsConfig');
-const { registerPageRoutes } = require('../backend/pages');
+const { createPageRouter } = require('../backend/pages');
 const { createHttpsFixture } = require('./helpers/httpsFixture');
 const { allowedViews } = require('../backend/browserPermissions');
 
@@ -121,7 +121,7 @@ test('real HTTPS routes enforce roles, pairing, ring scope and denial of unauthe
   app.use(createAccountWeb({ store: accounts, config, surface: 'pre', tabletStore: p.store, getTabletContext: () => p.context }));
   app.use(express.json());
   app.use('/api', (_req, res) => res.json({ reachedHandler: true }));
-  registerPageRoutes(app, path.resolve(__dirname, '..'), path.resolve(__dirname, '..', 'head-table'), 'pre');
+  app.use(createPageRouter(path.resolve(__dirname, '..'), path.resolve(__dirname, '..', 'head-table'), 'pre'));
   servers.push(https.createServer(config.options, app), http.createServer(app));
   await Promise.all(servers.map((server) => new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))));
   async function request(url, { method = 'GET', body, headers = {}, plain = false } = {}) {

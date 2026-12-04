@@ -4,7 +4,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { test } = require('node:test');
 const express = require('express');
-const { registerPageRoutes } = require('../backend/pages');
+const { createPageRouter } = require('../backend/pages');
 const simulationWorkspaceId = '123e4567-e89b-12d3-a456-426614174000';
 
 function simulatorPageHarness({ runs = [], storage = new Map(), failDelete = '', confirm = () => true,
@@ -331,7 +331,7 @@ function requestPath(activeSurface, requestPathname) {
     const app = express();
     const rootDir = path.join(__dirname, '..');
     const controlBoardDir = path.join(rootDir, 'head-table');
-    registerPageRoutes(app, rootDir, controlBoardDir, activeSurface);
+    app.use(createPageRouter(rootDir, controlBoardDir, activeSurface));
 
     const server = app.listen(0, '127.0.0.1', () => {
       const { port } = server.address();

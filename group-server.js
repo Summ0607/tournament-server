@@ -34,7 +34,7 @@ const { createSimulatorRunClientFactory } = require('./backend/simulatorRunAdapt
 const { loadGroupsFromDatabase } = require('./backend/savedGroupDatabase');
 const { createSimulationWorkspaceRouter } = require('./backend/simulationWorkspaceRoutes');
 const { resolveSurfaceName } = require('./backend/surfacePorts');
-const { registerPageRoutes } = require('./backend/pages');
+const { createPageRouter } = require('./backend/pages');
 const { createServerControl } = require('./backend/serverControl');
 const { createServerLifecycle } = require('./backend/serverLifecycle');
 const { registerCoreMiddleware } = require('./backend/coreMiddleware');
@@ -769,7 +769,7 @@ function saveUploadedDivisionPacket(ringId, packet) {
 
 app.use(createAppReleaseRouter());
 app.use('/app-releases', (_req, res) => res.status(404).json({ error: 'Use the app update endpoints.' }));
-registerPageRoutes(app, ROOT_DIR, CONTROL_BOARD_DIR, ACTIVE_SURFACE);
+app.use(createPageRouter(ROOT_DIR, CONTROL_BOARD_DIR, ACTIVE_SURFACE));
 app.use(createServerStatusRouter({ eventsRoot: EVENTS_ROOT, readActiveEvent }));
 
 const simulatorRouter = createSimulatorRunRouter({

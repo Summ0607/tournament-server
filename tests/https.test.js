@@ -10,7 +10,7 @@ const { HTTPS_PORTS, requirePrivateFile, loadHttpsConfig, httpsOrigins } = requi
 const { createAccountWeb } = require('../backend/accountWeb');
 const { createAccountSessions } = require('../backend/accountSessions');
 const { ROLE_LABELS, VIEW_ROLES, allowedViews, apiRoles, hasRole, isTabletEndpoint, pageView } = require('../backend/browserPermissions');
-const { registerPageRoutes } = require('../backend/pages');
+const { createPageRouter } = require('../backend/pages');
 const { createHttpsFixture } = require('./helpers/httpsFixture');
 
 let root, configFile, config;
@@ -107,7 +107,7 @@ async function setup(t, enabled = true) {
   app.get('/api/health', (_req, res) => res.json({ ok: true }));
   app.get('/download-app', (_req, res) => res.type('application/vnd.android.package-archive').send('test APK'));
   app.use('/api', (_req, res) => res.json({ reachedHandler: true }));
-  registerPageRoutes(app, path.resolve(__dirname, '..'), path.resolve(__dirname, '..', 'head-table'), 'pre');
+  app.use(createPageRouter(path.resolve(__dirname, '..'), path.resolve(__dirname, '..', 'head-table'), 'pre'));
   const tlsServer = https.createServer(loadHttpsConfig(configFile).options, app).listen(0, '127.0.0.1');
   const httpServer = http.createServer(app).listen(0, '127.0.0.1');
   await Promise.all([tlsServer, httpServer].map((server) => new Promise((resolve) => server.once('listening', resolve))));

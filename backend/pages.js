@@ -1,6 +1,12 @@
 const express = require('express');
 const path = require('path');
 
+function createPageRouter(rootDir, controlBoardDir, activeSurface) {
+  const router = express.Router();
+  registerPageRoutes(router, rootDir, controlBoardDir, activeSurface);
+  return router;
+}
+
 function registerPageRoutes(app, rootDir, controlBoardDir, activeSurface) {
   const normalizedSurface = String(activeSurface || '').trim().toLowerCase();
   const isMonitoringSurface = normalizedSurface === 'monitoring';
@@ -204,5 +210,5 @@ function registerPageRoutes(app, rootDir, controlBoardDir, activeSurface) {
 }
 
 module.exports = {
-  registerPageRoutes
+  createPageRouter
 };
