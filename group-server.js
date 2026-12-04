@@ -6,7 +6,7 @@ const { loadHttpsConfig, HTTPS_PORTS, httpsOrigins } = require('./backend/httpsC
 const httpsConfig = loadHttpsConfig(process.env.TOURNAMENT_HTTPS_CONFIG);
 const sqlite3 = require('sqlite3').verbose();
 
-require('./db/init');
+const initializeDatabase = require('./db/init');
 
 const importCSV = require('./db/import-csv');
 const { buildGroups, buildGroupsWithReview } = require('./backend/groupBuilder');
@@ -40,6 +40,7 @@ const { createServerStatusRouter } = require('./backend/serverStatusRoutes');
 const { createResultReadRouter } = require('./backend/resultReadRoutes');
 const { createCompetitorLookupRouter } = require('./backend/competitorLookupRoutes');
 const { createEventManagementRouter } = require('./backend/eventManagementRoutes');
+const { createEventService } = require('./backend/eventService');
 const {
   createEventConfigStore,
   normalizeEventRingConfig,
@@ -136,6 +137,15 @@ const ringStateService = createRingStateService({
   writeJsonAtomicSync,
   loadGroup: groupStore.loadGroup
 });
+const eventService = createEventService({
+  eventsRoot: EVENTS_ROOT,
+  activeEventFile: ACTIVE_EVENT_FILE,
+  readActiveEvent,
+  readEventConfig,
+  ringStateService,
+  currentGroupStore,
+  initializeDatabase
+});
 
 async function primeGroupCacheFromDatabase(eventName = readActiveEvent()) {
   const activeDbPath = resolveEventDbPath(eventName, { strict: !!eventName });
@@ -187,15 +197,6 @@ function readActiveEvent() {
   } catch (err) {
     return '';
   }
-}
-
-function getEventPaths(eventName) {
-  const eventDir = path.join(EVENTS_ROOT, eventName);
-  return {
-    eventDir,
-    dbPath: path.join(eventDir, 'tournament.db'),
-    resultsDir: path.join(eventDir, 'results')
-  };
 }
 
 function ensureResultsDir() {
@@ -267,7 +268,8 @@ app.use(createEventManagementRouter({
   tournamentDbPath: TOURNAMENT_DB_PATH,
   defaultJudgeDatabase: DEFAULT_JUDGE_DATABASE,
   readActiveEvent,
-  getEventPaths,
+  eventService,
+  initializeDatabase,
   readAssignmentState,
   getTournamentReadinessSnapshot,
   readEventConfig,
@@ -280,49 +282,8 @@ app.use(createEventManagementRouter({
   normalizeTournamentScope,
   writeEventConfig,
   configurationStatus,
-  resetEvent,
   resetRun
 }));
-
-async function resetEvent(eventName) {
-  const normalizedName = String(eventName || '').trim() || readActiveEvent();
-  if (!normalizedName) {
-    throw new Error('eventName is required or no active event is set');
-  }
-
-  const { eventDir, dbPath, resultsDir } = getEventPaths(normalizedName);
-  if (!fs.existsSync(eventDir)) {
-    const err = new Error(`Event folder not found: ${normalizedName}`);
-    err.statusCode = 404;
-    throw err;
-  }
-
-  if (fs.existsSync(dbPath)) {
-    fs.unlinkSync(dbPath);
-  }
-
-  if (fs.existsSync(resultsDir)) {
-    fs.rmSync(resultsDir, { recursive: true, force: true });
-  }
-
-  ringStateService.removeAssignmentsFile(normalizedName);
-
-  currentGroupStore(normalizedName).clearGroups();
-
-  fs.mkdirSync(resultsDir, { recursive: true });
-
-  const initializeDatabase = require('./db/init');
-  await initializeDatabase(dbPath);
-
-  const eventConfig = readEventConfig(normalizedName);
-  ringStateService.writeDefaultAssignments(normalizedName, {
-    letterCount: eventConfig.ringConfigX,
-    numberCount: eventConfig.ringConfigY
-  });
-  fs.writeFileSync(ACTIVE_EVENT_FILE, JSON.stringify({ activeEvent: normalizedName }, null, 2));
-
-  return { ok: true, eventName: normalizedName, activeEvent: normalizedName };
-}
 
 app.use('/api', createRingRouter({
   readAssignmentsState: ringStateService.readAssignmentsState,

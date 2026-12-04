@@ -26,6 +26,7 @@ test('activation primes the named cache before atomically publishing and preserv
       eventsRoot: 'mock-events',
       activeEventFile: 'mock-active',
       defaultJudgeDatabase: 'mock-judges',
+      eventService: { getEventPaths: (name) => ({ eventDir: path.join('mock-events', name) }) },
       readAssignmentState: (name) => calls.push(['assignments', name]),
       readEventConfig: () => ({ date: '2027-01-09' }),
       getTournamentReadinessSnapshot: async () => ({
@@ -76,6 +77,7 @@ test('red Judge DB size blocks activation while yellow size allows proceeding', 
       eventsRoot: 'mock-events',
       activeEventFile: 'mock-active',
       defaultJudgeDatabase: 'mock-judges',
+      eventService: { getEventPaths: (name) => ({ eventDir: path.join('mock-events', name) }) },
       readAssignmentState: (name) => calls.push(['assignments', name]),
       readEventConfig: () => ({ date: '2027-01-09' }),
       getTournamentReadinessSnapshot: async () => ({
