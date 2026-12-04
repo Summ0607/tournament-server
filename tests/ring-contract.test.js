@@ -7,12 +7,34 @@ const express = require('express');
 
 const { createRingRouter } = require('../backend/ringRoutes');
 const { createResultPacketStore } = require('../backend/resultPacket');
+const { createEventConfigStore, hasOperationalUse } = require('../backend/eventConfig');
+const { writeJsonAtomicSync } = require('../backend/atomicJsonFile');
+const { createRingStateService } = require('../modules/ring-status/status.service');
+
+const rootDir = path.join(__dirname, '..');
+const eventsRoot = path.join(rootDir, 'events');
+const assignmentsPath = path.join(rootDir, 'ring-assignments.json');
+const activeEventPath = path.join(eventsRoot, 'active.json');
+const eventConfigStore = createEventConfigStore(eventsRoot);
+const ringStateService = createRingStateService({
+  rootAssignmentsFile: assignmentsPath,
+  eventsRoot,
+  readActiveEvent: () => {
+    if (!fs.existsSync(activeEventPath)) return '';
+    const raw = JSON.parse(fs.readFileSync(activeEventPath, 'utf8'));
+    return String(raw && raw.activeEvent ? raw.activeEvent : '').trim();
+  },
+  readAssignmentState: eventConfigStore.readAssignmentState,
+  hasOperationalUse,
+  writeJsonAtomicSync,
+  loadGroup: () => null
+});
 const {
   readAssignmentsState,
   writeAssignmentsState,
   normalizeRingState,
   buildRingResponse
-} = require('../modules/ring-status/status.service');
+} = ringStateService;
 
 function makeRingState(overrides) {
   return Object.assign({
@@ -136,8 +158,6 @@ function requestJson(server, method, pathName, body) {
 }
 
 async function main() {
-  const assignmentsPath = path.join(__dirname, '..', 'ring-assignments.json');
-  const activeEventPath = path.join(__dirname, '..', 'events', 'active.json');
   const originalAssignments = fs.existsSync(assignmentsPath)
     ? fs.readFileSync(assignmentsPath, 'utf8')
     : null;

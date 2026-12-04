@@ -24,8 +24,7 @@ const { createJudgeAssignmentRouter } = require('./backend/judgeAssignmentRoutes
 const { createVolunteerRouter } = require('./backend/volunteerRoutes');
 const { createRingRouter } = require('./backend/ringRoutes');
 const { createDivisionPackageRouter } = require('./backend/divisionPackage');
-const { divisionDurationMs } = require('./backend/ringEstimates');
-const { estimateDivisionTiming } = require('./backend/simulatorTiming');
+const { createRingStateService } = require('./modules/ring-status/status.service');
 const { createResultPacketStore } = require('./backend/resultPacket');
 const { createSimulatorRunStore } = require('./backend/simulatorRunStore');
 const { createSimulatorRunRouter } = require('./backend/simulatorRunRoutes');
@@ -41,7 +40,12 @@ const { createServerStatusRouter } = require('./backend/serverStatusRoutes');
 const { createResultReadRouter } = require('./backend/resultReadRoutes');
 const { createCompetitorLookupRouter } = require('./backend/competitorLookupRoutes');
 const { createEventManagementRouter } = require('./backend/eventManagementRoutes');
-const { createEventConfigStore, normalizeEventRingConfig, normalizeTournamentScope, hasOperationalUse } = require('./backend/eventConfig');
+const {
+  createEventConfigStore,
+  normalizeEventRingConfig,
+  normalizeTournamentScope,
+  hasOperationalUse
+} = require('./backend/eventConfig');
 const {
   getTournamentReadinessSnapshot
 } = require('./backend/eventPreparation');
@@ -84,12 +88,8 @@ const simulationWorkspaceRouter = createSimulationWorkspaceRouter({
 });
 const CONTROL_BOARD_DIR = path.join(ROOT_DIR, 'head-table');
 const DISCONNECT_AFTER_MS = 90 * 1000;
-const MAX_LETTERS = 26;
-const MAX_NUMBERS = 50;
-const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const RESULTS_DIR = path.join(ROOT_DIR, 'Results');
 const RING_ASSIGNMENTS_FILE = path.join(ROOT_DIR, 'ring-assignments.json');
-const EVENTS_RING_ASSIGNMENTS_FILE = (eventName) => path.join(EVENTS_ROOT, eventName, 'ring-assignments.json');
 const DEFAULT_TOURNAMENT_DB_PATH = path.join(ROOT_DIR, 'db', 'tournament.db');
 const TOURNAMENT_DB_PATH = DEFAULT_TOURNAMENT_DB_PATH;
 const EVENTS_ROOT = path.join(ROOT_DIR, 'events');
@@ -127,6 +127,15 @@ const resultPacketStore = createResultPacketStore({
 // ─────────────────────────────────────────────
 const competitorStore = createCompetitorStore(TOURNAMENT_DB_PATH);
 const { currentGroupStore, groupStore } = createEventGroupStoreRegistry({ readActiveEvent });
+const ringStateService = createRingStateService({
+  rootAssignmentsFile: RING_ASSIGNMENTS_FILE,
+  eventsRoot: EVENTS_ROOT,
+  readActiveEvent,
+  readAssignmentState,
+  hasOperationalUse,
+  writeJsonAtomicSync,
+  loadGroup: groupStore.loadGroup
+});
 
 async function primeGroupCacheFromDatabase(eventName = readActiveEvent()) {
   const activeDbPath = resolveEventDbPath(eventName, { strict: !!eventName });
@@ -168,12 +177,6 @@ registerCoreMiddleware(app, {
   })
 });
 
-function clampInt(value, fallback, min, max) {
-  const parsed = Number.parseInt(value, 10);
-  if (!Number.isFinite(parsed)) return fallback;
-  return Math.min(max, Math.max(min, parsed));
-}
-
 function readActiveEvent() {
   try {
     if (!fs.existsSync(ACTIVE_EVENT_FILE)) {
@@ -186,538 +189,13 @@ function readActiveEvent() {
   }
 }
 
-function resolveRingAssignmentsFile(eventName = readActiveEvent()) {
-  const normalizedEventName = String(eventName || '').trim();
-  if (!normalizedEventName) {
-    return RING_ASSIGNMENTS_FILE;
-  }
-  return EVENTS_RING_ASSIGNMENTS_FILE(normalizedEventName);
-}
-
-function ensureAssignmentsFile(filePath) {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-}
-
 function getEventPaths(eventName) {
   const eventDir = path.join(EVENTS_ROOT, eventName);
   return {
     eventDir,
     dbPath: path.join(eventDir, 'tournament.db'),
-    resultsDir: path.join(eventDir, 'results'),
-    ringAssignmentsFile: path.join(eventDir, 'ring-assignments.json')
+    resultsDir: path.join(eventDir, 'results')
   };
-}
-
-function buildRingId(letter, number) {
-  return `ring-${letter.toLowerCase()}-${number}`;
-}
-
-function buildRingLabel(letter, number) {
-  return `${letter}${number}`;
-}
-
-function createEmptyRingState(ringLabel) {
-  return {
-    ringLabel,
-    groupDivisionNumber: '',
-    queuedGroupDivisionNumbers: [],
-    completedGroupDivisionNumbers: [],
-    currentGroupId: '',
-    queuedGroupIds: [],
-    completedGroupIds: [],
-    assignmentStartedAt: '',
-    checkInCount: 0,
-    checkInTotal: 0,
-    phaseCompletedCount: 0,
-    phaseTotalCount: 0,
-    phaseProgress: 0,
-    assistanceType: '',
-    assistanceRequestedAt: '',
-    tabletLabel: '',
-    lastHeartbeatAt: '',
-    phaseStartedAt: '',
-    currentPhaseStartTime: '',
-    currentPhaseEndTime: null,
-    phaseHistory: [],
-    phase: 'idle'
-  };
-}
-
-function stripLegacyRingAliases(ringState) {
-  if (!ringState || typeof ringState !== 'object') {
-    return ringState;
-  }
-  const {
-    currentGroupId,
-    currentGroupDivisionNumber,
-    phaseHistory,
-    queuedGroupIds,
-    completedGroupIds,
-    ...rest
-  } = ringState;
-  return rest;
-}
-
-function normalizeRingState(ringState, ringLabel) {
-  const normalized = createEmptyRingState(ringLabel);
-  if (!ringState || typeof ringState !== 'object') {
-    return normalized;
-  }
-  normalized.ringLabel = ringState.ringLabel || ringLabel;
-  const groupDivisionNumber = String(ringState.groupDivisionNumber || ringState.currentGroupId || '').trim();
-  const queuedGroupDivisionNumbers = Array.isArray(ringState.queuedGroupDivisionNumbers) && ringState.queuedGroupDivisionNumbers.length
-    ? ringState.queuedGroupDivisionNumbers
-    : (Array.isArray(ringState.queuedGroupIds) ? ringState.queuedGroupIds : []);
-  const completedGroupDivisionNumbers = Array.isArray(ringState.completedGroupDivisionNumbers) && ringState.completedGroupDivisionNumbers.length
-    ? ringState.completedGroupDivisionNumbers
-    : (Array.isArray(ringState.completedGroupIds) ? ringState.completedGroupIds : []);
-  normalized.groupDivisionNumber = groupDivisionNumber;
-  normalized.queuedGroupDivisionNumbers = queuedGroupDivisionNumbers;
-  normalized.completedGroupDivisionNumbers = completedGroupDivisionNumbers;
-  normalized.currentGroupId = groupDivisionNumber;
-  normalized.queuedGroupIds = queuedGroupDivisionNumbers;
-  normalized.completedGroupIds = completedGroupDivisionNumbers;
-  normalized.assignmentStartedAt = groupDivisionNumber
-    ? (ringState.assignmentStartedAt || ringState.phaseStartedAt || ringState.lastHeartbeatAt || '')
-    : '';
-  normalized.checkInCount = clampInt(ringState.checkInCount, 0, 0, 9999);
-  normalized.checkInTotal = clampInt(ringState.checkInTotal, 0, 0, 9999);
-  normalized.phaseCompletedCount = clampInt(ringState.phaseCompletedCount, 0, 0, 9999);
-  normalized.phaseTotalCount = clampInt(ringState.phaseTotalCount, 0, 0, 9999);
-  normalized.phaseProgress = clampInt(ringState.phaseProgress, 0, 0, 100);
-  normalized.assistanceType = ringState.assistanceType || '';
-  normalized.assistanceRequestedAt = ringState.assistanceRequestedAt || '';
-  normalized.tabletLabel = ringState.tabletLabel || '';
-  normalized.lastHeartbeatAt = ringState.lastHeartbeatAt || '';
-  normalized.phase = normalizePhaseName(ringState.phase);
-  normalized.phaseStartedAt = ringState.phaseStartedAt || (normalized.phase !== 'idle' ? normalized.lastHeartbeatAt || '' : '');
-  normalized.currentPhaseStartTime = ringState.currentPhaseStartTime || normalized.phaseStartedAt || '';
-  normalized.currentPhaseEndTime = typeof ringState.currentPhaseEndTime === 'string' ? ringState.currentPhaseEndTime : null;
-  normalized.phaseHistory = Array.isArray(ringState.phaseHistory)
-    ? ringState.phaseHistory.map((entry) => ({
-      name: normalizePhaseName(entry && entry.name),
-      startTime: String(entry && entry.startTime ? entry.startTime : '').trim(),
-      endTime: entry && entry.endTime ? String(entry.endTime).trim() : null,
-      elapsed: String(entry && entry.elapsed ? entry.elapsed : '').trim(),
-      estimated: String(entry && entry.estimated ? entry.estimated : '').trim()
-    })).filter((entry) => entry.name && entry.startTime)
-    : [];
-  return normalized;
-}
-
-function normalizeConfig(rawConfig) {
-  const defaults = { letterCount: 1, numberCount: 2 };
-  if (!rawConfig || typeof rawConfig !== 'object') return defaults;
-  return {
-    letterCount: clampInt(rawConfig.letterCount, defaults.letterCount, 0, MAX_LETTERS),
-    numberCount: clampInt(rawConfig.numberCount, defaults.numberCount, 0, MAX_NUMBERS)
-  };
-}
-
-function generateRings(config, existingRings = {}) {
-  const rings = {};
-  for (let letterIndex = 0; letterIndex < config.letterCount; letterIndex += 1) {
-    const letter = LETTERS[letterIndex];
-    for (let number = 1; number <= config.numberCount; number += 1) {
-      const ringId = buildRingId(letter, number);
-      const ringLabel = buildRingLabel(letter, number);
-      rings[ringId] = normalizeRingState(existingRings[ringId], ringLabel);
-    }
-  }
-  return rings;
-}
-
-function createDefaultAssignments() {
-  const config = { letterCount: 1, numberCount: 2 };
-  return {
-    config,
-    eventStartedAt: '',
-    rings: generateRings(config)
-  };
-}
-
-function ensureStateStructure(rawState) {
-  const state = rawState && typeof rawState === 'object' ? rawState : {};
-  const config = normalizeConfig(state.config);
-  const rings = generateRings(config, state.rings || {});
-  // Start time is recorded explicitly when a named tablet connects; it is never inferred from stale ring timestamps.
-  return {
-    config,
-    configLockedAt: state.configLockedAt || (hasOperationalUse(state) ? new Date().toISOString() : ''),
-    eventStartedAt: String(state.eventStartedAt || '').trim(),
-    day2StartedAt: String(state.day2StartedAt || '').trim(),
-    rings
-  };
-}
-
-function readAssignmentsState(eventName = readActiveEvent()) {
-  if (eventName) {
-    const normalized = ensureStateStructure(readAssignmentState(eventName));
-    writeAssignmentsState(normalized, eventName);
-    return normalized;
-  }
-  const ringAssignmentsFile = resolveRingAssignmentsFile();
-  if (!fs.existsSync(ringAssignmentsFile)) {
-    const defaults = createDefaultAssignments();
-    ensureAssignmentsFile(ringAssignmentsFile);
-
-    if (ringAssignmentsFile !== RING_ASSIGNMENTS_FILE && fs.existsSync(RING_ASSIGNMENTS_FILE)) {
-      const legacyRaw = JSON.parse(fs.readFileSync(RING_ASSIGNMENTS_FILE, 'utf8'));
-      const normalizedLegacy = ensureStateStructure(legacyRaw);
-      fs.writeFileSync(ringAssignmentsFile, JSON.stringify(normalizedLegacy, null, 2));
-      return normalizedLegacy;
-    }
-
-    fs.writeFileSync(ringAssignmentsFile, JSON.stringify(defaults, null, 2));
-    return defaults;
-  }
-  const raw = JSON.parse(fs.readFileSync(ringAssignmentsFile, 'utf8'));
-  const normalized = ensureStateStructure(raw);
-  fs.writeFileSync(ringAssignmentsFile, JSON.stringify({
-    ...normalized,
-    rings: Object.fromEntries(
-      Object.entries(normalized.rings).map(([ringId, ringState]) => [ringId, stripLegacyRingAliases(ringState)])
-    )
-  }, null, 2));
-  return normalized;
-}
-
-function writeAssignmentsState(state, eventName = readActiveEvent()) {
-  const ringAssignmentsFile = resolveRingAssignmentsFile(eventName);
-  ensureAssignmentsFile(ringAssignmentsFile);
-  if (hasOperationalUse(state) && !state.configLockedAt) state.configLockedAt = new Date().toISOString();
-  writeJsonAtomicSync(ringAssignmentsFile, {
-    ...state,
-    rings: Object.fromEntries(
-      Object.entries(state.rings || {}).map(([ringId, ringState]) => [ringId, stripLegacyRingAliases(ringState)])
-    )
-  });
-}
-
-function getRingState(state, ringId) {
-  return state.rings[ringId] || null;
-}
-
-function listAllowedRingLabels(state) {
-  return Object.values(state.rings).map((ring) => ring.ringLabel);
-}
-
-function serverBaseUrlForRequest(req) {
-  return `${req.protocol}://${req.get('host')}`;
-}
-
-function normalizePhaseName(phase) {
-  const normalized = String(phase || 'idle').trim().toLowerCase();
-  if (!normalized) return 'idle';
-  if (normalized === 'check-in') return 'setup';
-  return normalized || 'idle';
-}
-
-function formatDurationMs(ms) {
-  const duration = Math.max(0, Math.floor(Number(ms) || 0));
-  const totalSeconds = Math.floor(duration / 1000);
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  if (hours > 0) {
-    return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-  }
-  return `${minutes}:${String(seconds).padStart(2, '0')}`;
-}
-
-function parseDurationMs(value) {
-  const parsed = Number.parseFloat(value);
-  if (!Number.isFinite(parsed) || parsed < 0) return 0;
-  if (parsed <= 1) return Math.round(parsed * 1000);
-  return Math.round(parsed);
-}
-
-function getRingStartTime(ringState, state = {}) {
-  const candidates = [
-    ringState.assignmentStartedAt,
-    ringState.currentPhaseStartTime,
-    ringState.phaseStartedAt,
-    ringState.lastHeartbeatAt,
-    state.eventStartedAt
-  ].filter(Boolean);
-  for (const candidate of candidates) {
-    const parsed = Date.parse(candidate);
-    if (Number.isFinite(parsed)) {
-      return new Date(parsed).toISOString();
-    }
-  }
-  return '';
-}
-
-function buildPhaseEstimateMs(phaseName, ringState, currentGroup) {
-  const phase = normalizePhaseName(phaseName);
-  return estimateDivisionTiming(currentGroup).phaseDurationsMs[phase] || 0;
-}
-
-function buildRingEstimateMs(currentGroup) {
-  return divisionDurationMs(currentGroup) || 0;
-}
-
-function buildSparkringMetrics(ringState, currentGroup) {
-  const timing = estimateDivisionTiming(currentGroup);
-  const sparringByeCount = timing.sparringByeCount;
-  const sparringActualBoutCount = timing.sparringBoutCount;
-  const sparringCompletedBoutCount = normalizePhaseName(ringState.phase) === 'sparring'
-    ? Math.max(0, Number.parseInt(ringState.phaseCompletedCount, 10) || 0)
-    : 0;
-  return {
-    sparringByeCount,
-    sparringActualBoutCount,
-    sparringCompletedBoutCount
-  };
-}
-
-function buildPhaseHistory(ringState, currentGroup) {
-  const now = Date.now();
-  const currentPhaseName = normalizePhaseName(ringState.phase);
-  const phaseHistory = Array.isArray(ringState.phaseHistory) ? ringState.phaseHistory : [];
-  const sanitized = phaseHistory
-    .map((entry) => ({
-      name: normalizePhaseName(entry && entry.name),
-      startTime: String(entry && entry.startTime ? entry.startTime : '').trim(),
-      endTime: entry && entry.endTime ? String(entry.endTime).trim() : null,
-      elapsed: String(entry && entry.elapsed ? entry.elapsed : '').trim(),
-      estimated: String(entry && entry.estimated ? entry.estimated : '').trim()
-    }))
-    .filter((entry) => entry.name && entry.startTime);
-
-  if (currentPhaseName !== 'idle') {
-    const currentStart = ringState.currentPhaseStartTime || ringState.phaseStartedAt || ringState.lastHeartbeatAt || '';
-    const estimatedMs = buildPhaseEstimateMs(currentPhaseName, ringState, currentGroup);
-    const elapsedMs = currentStart && Number.isFinite(Date.parse(currentStart))
-      ? Math.max(0, now - Date.parse(currentStart))
-      : 0;
-    const currentEntry = {
-      name: currentPhaseName,
-      startTime: currentStart,
-      endTime: ringState.currentPhaseEndTime || null,
-      elapsed: formatDurationMs(elapsedMs),
-      estimated: formatDurationMs(estimatedMs)
-    };
-    if (currentEntry.startTime) {
-      const last = sanitized[sanitized.length - 1];
-      if (!last || last.name !== currentEntry.name || last.startTime !== currentEntry.startTime) {
-        sanitized.push(currentEntry);
-      } else {
-        sanitized[sanitized.length - 1] = currentEntry;
-      }
-    }
-  }
-
-  return sanitized;
-}
-
-function buildRingTimingData(ringState, state = {}, currentGroup) {
-  const currentPhaseName = normalizePhaseName(ringState.phase);
-  const currentPhaseStartTime = currentPhaseName === 'idle'
-    ? ''
-    : (ringState.currentPhaseStartTime || ringState.phaseStartedAt || ringState.lastHeartbeatAt || '');
-  const currentPhaseEndTime = currentPhaseName === 'idle'
-    ? (ringState.currentPhaseEndTime || null)
-    : null;
-  const currentPhaseElapsed = currentPhaseStartTime && Number.isFinite(Date.parse(currentPhaseStartTime))
-    ? formatDurationMs(Date.now() - Date.parse(currentPhaseStartTime))
-    : '0:00';
-  const currentPhaseEstimatedMs = buildPhaseEstimateMs(currentPhaseName, ringState, currentGroup);
-  const currentPhaseEstimated = formatDurationMs(currentPhaseEstimatedMs);
-  const currentPhaseCompletedCount = Math.max(0, Number.parseInt(
-    currentPhaseName === 'setup' ? (ringState.checkInCount ?? ringState.phaseCompletedCount) : ringState.phaseCompletedCount,
-    10
-  ) || 0);
-  const currentPhaseTotalCount = Math.max(0, Number.parseInt(
-    currentPhaseName === 'setup' ? (ringState.checkInTotal ?? ringState.phaseTotalCount) : ringState.phaseTotalCount,
-    10
-  ) || 0);
-  const sparringMetrics = buildSparkringMetrics(ringState, currentGroup);
-  const ringStartTime = getRingStartTime(ringState, state);
-  const ringStartMs = ringStartTime && Number.isFinite(Date.parse(ringStartTime)) ? Date.parse(ringStartTime) : 0;
-  const ringElapsedMs = ringStartMs > 0 ? Math.max(0, Date.now() - ringStartMs) : 0;
-  const ringElapsed = formatDurationMs(ringElapsedMs);
-  const ringEstimatedMs = buildRingEstimateMs(currentGroup);
-  const ringEstimated = formatDurationMs(ringEstimatedMs);
-  const ringPacePercent = ringStartMs > 0 && ringEstimatedMs > 0
-    ? Math.round(((ringElapsedMs - ringEstimatedMs) / ringEstimatedMs) * 100)
-    : 0;
-
-  return {
-    currentPhaseName,
-    currentPhaseStartTime,
-    currentPhaseEndTime,
-    currentPhaseElapsed,
-    currentPhaseEstimated,
-    currentPhaseCompletedCount,
-    currentPhaseTotalCount,
-    sparringByeCount: sparringMetrics.sparringByeCount,
-    sparringActualBoutCount: sparringMetrics.sparringActualBoutCount,
-    sparringCompletedBoutCount: sparringMetrics.sparringCompletedBoutCount,
-    ringElapsed,
-    ringEstimated,
-    ringPacePercent,
-    phaseHistory: buildPhaseHistory(ringState, currentGroup)
-  };
-}
-
-function buildRingResponse(req, ringId, ringState, state = {}) {
-  const normalizedRingState = normalizeRingState(ringState, ringState && ringState.ringLabel ? ringState.ringLabel : ringId);
-  const queuedGroupDivisionNumbers = Array.isArray(normalizedRingState.queuedGroupDivisionNumbers) ? normalizedRingState.queuedGroupDivisionNumbers : [];
-  const completedGroupDivisionNumbers = Array.isArray(normalizedRingState.completedGroupDivisionNumbers) ? normalizedRingState.completedGroupDivisionNumbers : [];
-  const groupDivisionNumber = String(normalizedRingState.groupDivisionNumber || normalizedRingState.currentGroupId || '').trim();
-  const currentGroup = groupStore.loadGroup(groupDivisionNumber);
-  const timingData = buildRingTimingData(normalizedRingState, state, currentGroup);
-  return {
-    ringId,
-    ringLabel: normalizedRingState.ringLabel,
-    serverBaseUrl: serverBaseUrlForRequest(req),
-    eventStartedAt: state.eventStartedAt || '',
-    groupDivisionNumber,
-    queuedGroupDivisionNumbers,
-    completedGroupDivisionNumbers,
-    assignmentStartedAt: normalizedRingState.assignmentStartedAt,
-    checkInCount: normalizedRingState.checkInCount,
-    checkInTotal: normalizedRingState.checkInTotal,
-    phaseCompletedCount: normalizedRingState.phaseCompletedCount,
-    phaseTotalCount: normalizedRingState.phaseTotalCount,
-    phaseProgress: normalizedRingState.phaseProgress,
-    assistanceType: normalizedRingState.assistanceType,
-    assistanceRequestedAt: normalizedRingState.assistanceRequestedAt,
-    tabletLabel: normalizedRingState.tabletLabel,
-    lastHeartbeatAt: normalizedRingState.lastHeartbeatAt,
-    phaseStartedAt: normalizedRingState.phaseStartedAt,
-    phase: normalizedRingState.phase,
-    currentGroup,
-    currentPhaseName: timingData.currentPhaseName,
-    currentPhaseStartTime: timingData.currentPhaseStartTime,
-    currentPhaseEndTime: timingData.currentPhaseEndTime,
-    currentPhaseElapsed: timingData.currentPhaseElapsed,
-    currentPhaseEstimated: timingData.currentPhaseEstimated,
-    currentPhaseCompletedCount: timingData.currentPhaseCompletedCount,
-    currentPhaseTotalCount: timingData.currentPhaseTotalCount,
-    sparringByeCount: timingData.sparringByeCount,
-    sparringActualBoutCount: timingData.sparringActualBoutCount,
-    sparringCompletedBoutCount: timingData.sparringCompletedBoutCount,
-    ringElapsed: timingData.ringElapsed,
-    ringEstimated: timingData.ringEstimated,
-    ringPacePercent: timingData.ringPacePercent,
-    phaseHistory: timingData.phaseHistory
-  };
-}
-
-function touchHeartbeat(ringState) {
-  ringState.lastHeartbeatAt = new Date().toISOString();
-}
-
-function setRingPhase(ringState, phase) {
-  const nextPhase = phase || 'idle';
-  const now = new Date().toISOString();
-  const currentPhase = normalizePhaseName(ringState.phase);
-  const nextPhaseName = normalizePhaseName(nextPhase);
-
-  if (currentPhase !== 'idle' && currentPhase !== nextPhaseName && ringState.currentPhaseStartTime) {
-    const history = Array.isArray(ringState.phaseHistory) ? ringState.phaseHistory.slice() : [];
-    const lastEntry = history.length ? history[history.length - 1] : null;
-    if (lastEntry && normalizePhaseName(lastEntry.name) === currentPhase && !lastEntry.endTime) {
-      const elapsed = Date.parse(now) - Date.parse(lastEntry.startTime);
-      lastEntry.endTime = now;
-      lastEntry.elapsed = formatDurationMs(Number.isFinite(elapsed) ? elapsed : 0);
-      history[history.length - 1] = lastEntry;
-    }
-    ringState.phaseHistory = history;
-    ringState.currentPhaseEndTime = now;
-  }
-
-  ringState.phase = nextPhaseName;
-  if (nextPhaseName === 'idle') {
-    ringState.phaseStartedAt = '';
-    ringState.currentPhaseStartTime = '';
-    ringState.currentPhaseEndTime = ringState.currentPhaseEndTime || null;
-    return;
-  }
-
-  if (!ringState.currentPhaseStartTime || currentPhase !== nextPhaseName) {
-    ringState.currentPhaseStartTime = now;
-    ringState.currentPhaseEndTime = null;
-    ringState.phaseStartedAt = now;
-    const history = Array.isArray(ringState.phaseHistory) ? ringState.phaseHistory.slice() : [];
-    history.push({
-      name: nextPhaseName,
-      startTime: now,
-      endTime: null,
-      elapsed: '0:00',
-      estimated: formatDurationMs(buildPhaseEstimateMs(nextPhaseName, ringState, groupStore.loadGroup(ringState.groupDivisionNumber || ringState.currentGroupId)))
-    });
-    ringState.phaseHistory = history;
-    return;
-  }
-
-  ringState.phaseStartedAt = ringState.currentPhaseStartTime;
-}
-
-function resetRingToScratch(ringState) {
-  ringState.groupDivisionNumber = '';
-  ringState.queuedGroupDivisionNumbers = [];
-  ringState.completedGroupDivisionNumbers = [];
-  ringState.currentGroupId = '';
-  ringState.queuedGroupIds = [];
-  ringState.completedGroupIds = [];
-  ringState.assignmentStartedAt = '';
-  ringState.checkInCount = 0;
-  ringState.checkInTotal = 0;
-  ringState.phaseCompletedCount = 0;
-  ringState.phaseTotalCount = 0;
-  ringState.phaseProgress = 0;
-  ringState.assistanceType = '';
-  ringState.assistanceRequestedAt = '';
-  ringState.tabletLabel = '';
-  ringState.lastHeartbeatAt = '';
-  ringState.phaseStartedAt = '';
-  ringState.currentPhaseStartTime = '';
-  ringState.currentPhaseEndTime = null;
-  ringState.phaseHistory = [];
-  ringState.phase = 'idle';
-}
-
-function applyHeartbeatPolicy() {
-  return false;
-}
-
-function resetAssignments(state) {
-  state.rings = generateRings(state.config);
-  state.eventStartedAt = '';
-  state.day2StartedAt = '';
-}
-
-function setRingConfig(state, letterCount, numberCount) {
-  state.config = normalizeConfig({ letterCount, numberCount });
-  state.rings = generateRings(state.config);
-  state.eventStartedAt = '';
-  state.day2StartedAt = '';
-}
-
-function findGroupUsageAcrossRings(state, targetGroupId, excludedRingId = '') {
-  if (!targetGroupId) return null;
-  const normalizedTarget = Number.isFinite(Number.parseInt(targetGroupId, 10))
-    ? String(Number.parseInt(targetGroupId, 10))
-    : String(targetGroupId).trim();
-  const rings = state.rings || {};
-  for (const [ringId, ringState] of Object.entries(rings)) {
-    if (ringId === excludedRingId) continue;
-    const queue = Array.isArray(ringState.queuedGroupDivisionNumbers)
-      ? ringState.queuedGroupDivisionNumbers
-      : (Array.isArray(ringState.queuedGroupIds) ? ringState.queuedGroupIds : []);
-    const currentGroupId = String(ringState.currentGroupDivisionNumber || ringState.currentGroupId || '').trim();
-    if (currentGroupId === normalizedTarget || queue.map((value) => String(value).trim()).includes(normalizedTarget)) {
-      return {
-        ringId,
-        ringLabel: ringState.ringLabel || ringId
-      };
-    }
-  }
-  return null;
 }
 
 function ensureResultsDir() {
@@ -775,9 +253,9 @@ app.use('/api', createDivisionRouter({
 }));
 
 app.use('/api', createDivisionPackageRouter({
-  readAssignmentsState,
-  getRingState,
-  listAllowedRingLabels,
+  readAssignmentsState: ringStateService.readAssignmentsState,
+  getRingState: ringStateService.getRingState,
+  listAllowedRingLabels: ringStateService.listAllowedRingLabels,
   loadGroup: groupStore.loadGroup,
   loadSavedGroups: primeGroupCacheFromDatabase,
   readActiveEvent
@@ -812,7 +290,7 @@ async function resetEvent(eventName) {
     throw new Error('eventName is required or no active event is set');
   }
 
-  const { eventDir, dbPath, resultsDir, ringAssignmentsFile } = getEventPaths(normalizedName);
+  const { eventDir, dbPath, resultsDir } = getEventPaths(normalizedName);
   if (!fs.existsSync(eventDir)) {
     const err = new Error(`Event folder not found: ${normalizedName}`);
     err.statusCode = 404;
@@ -827,9 +305,7 @@ async function resetEvent(eventName) {
     fs.rmSync(resultsDir, { recursive: true, force: true });
   }
 
-  if (fs.existsSync(ringAssignmentsFile)) {
-    fs.unlinkSync(ringAssignmentsFile);
-  }
+  ringStateService.removeAssignmentsFile(normalizedName);
 
   currentGroupStore(normalizedName).clearGroups();
 
@@ -838,35 +314,34 @@ async function resetEvent(eventName) {
   const initializeDatabase = require('./db/init');
   await initializeDatabase(dbPath);
 
-  const defaultAssignments = {
-    config: { letterCount: readEventConfig(normalizedName).ringConfigX, numberCount: readEventConfig(normalizedName).ringConfigY },
-    eventStartedAt: '',
-    rings: {},
-  };
-  fs.writeFileSync(ringAssignmentsFile, JSON.stringify(defaultAssignments, null, 2));
+  const eventConfig = readEventConfig(normalizedName);
+  ringStateService.writeDefaultAssignments(normalizedName, {
+    letterCount: eventConfig.ringConfigX,
+    numberCount: eventConfig.ringConfigY
+  });
   fs.writeFileSync(ACTIVE_EVENT_FILE, JSON.stringify({ activeEvent: normalizedName }, null, 2));
 
   return { ok: true, eventName: normalizedName, activeEvent: normalizedName };
 }
 
 app.use('/api', createRingRouter({
-  readAssignmentsState,
-  writeAssignmentsState,
-  applyHeartbeatPolicy,
-  setRingConfig,
-  getRingState,
-  listAllowedRingLabels,
-  buildRingResponse,
-  touchHeartbeat,
-  setRingPhase,
-  resetRingToScratch,
-  resetAssignments,
+  readAssignmentsState: ringStateService.readAssignmentsState,
+  writeAssignmentsState: ringStateService.writeAssignmentsState,
+  applyHeartbeatPolicy: ringStateService.applyHeartbeatPolicy,
+  setRingConfig: ringStateService.setRingConfig,
+  getRingState: ringStateService.getRingState,
+  listAllowedRingLabels: ringStateService.listAllowedRingLabels,
+  buildRingResponse: ringStateService.buildRingResponse,
+  touchHeartbeat: ringStateService.touchHeartbeat,
+  setRingPhase: ringStateService.setRingPhase,
+  resetRingToScratch: ringStateService.resetRingToScratch,
+  resetAssignments: ringStateService.resetAssignments,
   groupExists: groupStore.groupExists,
-  findGroupUsageAcrossRings,
+  findGroupUsageAcrossRings: ringStateService.findGroupUsageAcrossRings,
   loadGroup: groupStore.loadGroup,
   loadGroups: groupStore.loadGroups,
   loadSavedGroups: primeGroupCacheFromDatabase,
-  serverBaseUrlForRequest,
+  serverBaseUrlForRequest: ringStateService.serverBaseUrlForRequest,
   DISCONNECT_AFTER_MS,
   saveUploadedDivisionPacket,
   resultPacketStore,
@@ -889,7 +364,7 @@ const serverLifecycle = createServerLifecycle({
   createAccountWeb,
   getTabletContext: () => {
     const event = readActiveEvent();
-    return { event, rings: event ? readAssignmentsState(event).rings : {} };
+    return { event, rings: event ? ringStateService.readAssignmentsState(event).rings : {} };
   },
   primeGroupCacheFromDatabase,
   simulatorRouter,

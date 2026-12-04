@@ -470,18 +470,18 @@ test('ring config API preserves identical running layouts and rejects independen
   assert.equal(writes, 0);
 });
 
-test('ring status normalization preserves lifecycle locks across assignment resets', () => {
+test('ring status normalization retains lifecycle locks and clears run timestamps on assignment reset', () => {
   const { ensureStateStructure, resetAssignments } = require('../modules/ring-status/status.service');
   const state = ensureStateStructure({
     config: { letterCount: 1, numberCount: 1 }, eventStartedAt: '2026-01-01',
     day2StartedAt: '2026-01-02', rings: { 'ring-a-1': { tabletLabel: 'Tablet' } }
-  });
+  }, hasOperationalUse);
   assert.ok(state.configLockedAt);
   resetAssignments(state);
   assert.equal(hasOperationalUse(state), true);
-  assert.equal(ensureStateStructure(state).configLockedAt, state.configLockedAt);
-  assert.equal(ensureStateStructure(state).day2StartedAt, '2026-01-02');
-  assert.deepEqual(ensureStateStructure({ config: { letterCount: 0, numberCount: 0 } }).rings, {});
+  assert.equal(ensureStateStructure(state, hasOperationalUse).configLockedAt, state.configLockedAt);
+  assert.equal(ensureStateStructure(state, hasOperationalUse).day2StartedAt, '');
+  assert.deepEqual(ensureStateStructure({ config: { letterCount: 0, numberCount: 0 } }, hasOperationalUse).rings, {});
 });
 
 test('event APIs synchronize an active event, lock every field, and archive/reset without losing saved divisions', async (t) => {
