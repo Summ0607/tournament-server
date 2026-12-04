@@ -2388,6 +2388,24 @@ default to zero). Creating or modifying an event saves both dimensions. Older
 `ringConfig` strings such as `"2 x 3"` are read for compatibility and converted to
 numeric fields on the next save.
 
+## Server composition
+
+Each server process starts through `group-server.js`, which creates the primary
+Express application and composes its middleware and routers.
+`backend/coreMiddleware.js` keeps the shutdown/account guards, parser, early API
+routers, and malformed-JSON handler in order. Page routes and static-file rules
+remain together in `backend/pages.js`; domain API routes are mounted from their
+backend modules.
+Route factories receive the services and state they need from the composition
+root rather than importing it.
+
+`backend/eventConfig.js` owns event configuration persistence, and
+`backend/eventGroupStoreRegistry.js` owns the in-memory group cache by event.
+`backend/serverLifecycle.js` starts the configured HTTPS listener and coordinates
+shutdown of the listener, simulator resources, database, and account/tablet
+stores. Surface processes use the same composition path with their own configured
+surface.
+
 ## Group storage cleanup
 
 The server now treats the database and in-memory store as the active source of

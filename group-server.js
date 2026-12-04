@@ -1,7 +1,6 @@
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
-const os = require('os');
 const https = require('node:https');
 const { loadHttpsConfig, HTTPS_PORTS, httpsOrigins } = require('./backend/httpsConfig');
 const httpsConfig = loadHttpsConfig(process.env.TOURNAMENT_HTTPS_CONFIG);
