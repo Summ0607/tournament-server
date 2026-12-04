@@ -75,7 +75,6 @@ function createServerLifecycle({
           server.closeIdleConnections();
         })));
       await Promise.all([drained, simulatorRouter.shutdown(), simulationWorkspaceRouter.closeSimulationApps()]);
-      await simulatorRouter.shutdown();
       await new Promise((resolve, reject) => db.close((error) => error ? reject(error) : resolve()));
       if (state.tabletStore) await state.tabletStore.close();
       if (state.accountStore) await state.accountStore.close();

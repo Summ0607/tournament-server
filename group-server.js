@@ -12,7 +12,7 @@ require('./db/init');
 const importCSV = require('./db/import-csv');
 const { buildGroups, buildGroupsWithReview } = require('./backend/groupBuilder');
 const { createCompetitorStore } = require('./backend/competitorStore');
-const { createGroupStore } = require('./backend/groupStore');
+const { createEventGroupStoreRegistry } = require('./backend/eventGroupStoreRegistry');
 const { createDivisionRouter } = require('./backend/divisionRoutes');
 const { createTeamRouter } = require('./backend/teamRoutes');
 const { createVisualDefinitionRouter } = require('./backend/visualDefinitionRoutes');
@@ -127,31 +127,7 @@ const resultPacketStore = createResultPacketStore({
 // STORES (IN-MEMORY BY EVENT)
 // ─────────────────────────────────────────────
 const competitorStore = createCompetitorStore(TOURNAMENT_DB_PATH);
-const groupStoresByEvent = new Map();
-function currentGroupStore(eventName = readActiveEvent()) {
-  const cacheKey = String(eventName || '').trim().toLowerCase() || '__default__';
-  if (!groupStoresByEvent.has(cacheKey)) {
-    groupStoresByEvent.set(cacheKey, createGroupStore());
-  }
-  return groupStoresByEvent.get(cacheKey);
-}
-const groupStore = {
-  saveGroups(groups, eventName) {
-    return currentGroupStore(eventName).saveGroups(groups);
-  },
-  loadGroups(eventName) {
-    return currentGroupStore(eventName).loadGroups();
-  },
-  loadGroup(groupId, eventName) {
-    return currentGroupStore(eventName).loadGroup(groupId);
-  },
-  groupExists(groupId, eventName) {
-    return currentGroupStore(eventName).groupExists(groupId);
-  },
-  clearGroups(eventName) {
-    return currentGroupStore(eventName).clearGroups();
-  }
-};
+const { currentGroupStore, groupStore } = createEventGroupStoreRegistry({ readActiveEvent });
 
 async function primeGroupCacheFromDatabase(eventName = readActiveEvent()) {
   const activeDbPath = resolveEventDbPath(eventName, { strict: !!eventName });
