@@ -38,6 +38,10 @@ const { registerPageRoutes } = require('./backend/pages');
 const { createServerControl } = require('./backend/serverControl');
 const { createServerLifecycle } = require('./backend/serverLifecycle');
 const { registerCoreMiddleware } = require('./backend/coreMiddleware');
+const { createServerStatusRouter } = require('./backend/serverStatusRoutes');
+const { createResultReadRouter } = require('./backend/resultReadRoutes');
+const { createCompetitorLookupRouter } = require('./backend/competitorLookupRoutes');
+const { createEventManagementRouter } = require('./backend/eventManagementRoutes');
 const { createEventConfigStore, normalizeEventRingConfig, normalizeTournamentScope, hasOperationalUse } = require('./backend/eventConfig');
 const {
   getTournamentReadinessSnapshot
@@ -766,26 +770,7 @@ function saveUploadedDivisionPacket(ringId, packet) {
 app.use(createAppReleaseRouter());
 app.use('/app-releases', (_req, res) => res.status(404).json({ error: 'Use the app update endpoints.' }));
 registerPageRoutes(app, ROOT_DIR, CONTROL_BOARD_DIR, ACTIVE_SURFACE);
-
-app.get('/api/health', (req, res) => {
-  res.json({ ok: true, message: 'Group server is running' });
-});
-
-app.get('/api/events/active', (req, res) => {
-  try {
-    const activeEvent = readActiveEvent();
-    const dbPath = activeEvent ? path.join(EVENTS_ROOT, activeEvent, 'tournament.db') : '';
-    return res.json({
-      activeEvent,
-      dbExists: !!(activeEvent && fs.existsSync(dbPath))
-    });
-  } catch (err) {
-    console.error('Failed to read active event:', err);
-    return res.status(500).json({
-      error: 'Failed to read active event'
-    });
-  }
-});
+app.use(createServerStatusRouter({ eventsRoot: EVENTS_ROOT, readActiveEvent }));
 
 const simulatorRouter = createSimulatorRunRouter({
   eventsRoot: EVENTS_ROOT,
@@ -794,134 +779,8 @@ const simulatorRouter = createSimulatorRunRouter({
   createRunClient: createSimulatorRunClient
 });
 app.use('/api', simulatorRouter);
-
-app.get('/api/results', (req, res) => {
-  try {
-    return res.json(resultPacketStore.listSummaries());
-  } catch (err) {
-    console.error('Failed to list result records:', err);
-    return res.status(500).json({ error: 'Failed to list result records' });
-  }
-});
-
-app.get('/api/results/group/:groupId', (req, res) => {
-  try {
-    const records = resultPacketStore.findByGroupId(String(req.params.groupId || '').trim());
-    if (!records.length) {
-      return res.status(404).json({ error: `Result not found for group: ${req.params.groupId}` });
-    }
-    return res.json(records);
-  } catch (err) {
-    console.error('Failed to load group result history:', err);
-    return res.status(500).json({ error: 'Failed to load group result history' });
-  }
-});
-
-app.get('/api/results/:serverRecordId', (req, res) => {
-  try {
-    const record = resultPacketStore.get(String(req.params.serverRecordId || '').trim());
-    if (!record) {
-      return res.status(404).json({ error: `Result not found: ${req.params.serverRecordId}` });
-    }
-    return res.json(record);
-  } catch (err) {
-    console.error('Failed to load result record:', err);
-    return res.status(500).json({ error: 'Failed to load result record' });
-  }
-});
-
-app.get('/api/competitors', async (req, res) => {
-  try {
-    const requestedEventName = String((req.query || {}).eventName || '').trim();
-    const activeDbPath = resolveEventDbPath(requestedEventName, { strict: !!requestedEventName });
-    const activeCompetitorStore = createCompetitorStore(activeDbPath);
-    const competitors = await activeCompetitorStore.loadCompetitors();
-    res.json(competitors);
-  } catch (err) {
-    console.error('Error loading competitors:', err);
-    res.status(500).json({ error: 'Failed to load competitors' });
-  }
-});
-
-app.get('/api/competitors/table', (req, res) => {
-  const requestedEventName = String((req.query || {}).eventName || '').trim();
-  const activeDbPath = resolveEventDbPath(requestedEventName, { strict: !!requestedEventName });
-  const activeDb = new sqlite3.Database(activeDbPath, sqlite3.OPEN_READONLY, (openErr) => {
-    if (openErr) {
-      console.error(openErr);
-      return res.status(500).json({ error: 'Database error' });
-    }
-  });
-
-  activeDb.all('SELECT * FROM competitors', [], (err, rows) => {
-    activeDb.close();
-
-    if (err) {
-      console.error(err);
-      return res.status(500).json({ error: 'Database error' });
-    }
-
-    const headers = rows.length > 0 ? Object.keys(rows[0]) : [];
-    return res.json({ headers, rows });
-  });
-});
-
-app.get('/search', (req, res) => {
-  const firstName = String(req.query.firstName || req.query.name || '').trim();
-  const lastName = String(req.query.lastName || '').trim();
-  const associationNumber = String(req.query.associationNumber || '').trim();
-  const groupDivisionNumber = String(req.query.groupDivisionNumber || '').trim();
-  const rank = String(req.query.rank || '').trim();
-  const requestedEventName = String(req.query.eventName || '').trim();
-  const activeDbPath = resolveEventDbPath(requestedEventName, { strict: !!requestedEventName });
-  const activeDb = new sqlite3.Database(activeDbPath, sqlite3.OPEN_READONLY, (openErr) => {
-   if (openErr) {
-     console.error(openErr);
-     return res.status(500).json({ error: 'Database search failed.' });
-   }
-  });
-
-  const clauses = [];
-  const params = [];
-
-  if (firstName) {
-   clauses.push('firstName LIKE ?');
-   params.push(`${firstName}%`);
-  }
-  if (lastName) {
-   clauses.push('lastName LIKE ?');
-   params.push(`${lastName}%`);
-  }
-  if (associationNumber) {
-   clauses.push('associationNumber = ?');
-   params.push(associationNumber);
-  }
-  if (groupDivisionNumber) {
-   const parsedGroupDivision = Number.parseInt(groupDivisionNumber, 10);
-   if (Number.isFinite(parsedGroupDivision)) {
-     clauses.push('groupDivisionNumber = ?');
-     params.push(parsedGroupDivision);
-   }
-  }
-  if (rank) {
-   clauses.push('rank = ?');
-   params.push(rank);
-  }
-
-  const sql = clauses.length
-   ? `SELECT * FROM competitors WHERE ${clauses.join(' AND ')} ORDER BY lastName ASC, firstName ASC, id ASC`
-   : 'SELECT * FROM competitors ORDER BY lastName ASC, firstName ASC, id ASC LIMIT 0';
-
-  activeDb.all(sql, params, (err, rows) => {
-   activeDb.close();
-
-   if (err) {
-     console.error('Search error:', err);
-     return res.status(500).json({ error: 'Database search failed.' });
-    }
-    return res.json(rows);
-  });
-});
+app.use(createResultReadRouter({ resultPacketStore }));
+app.use(createCompetitorLookupRouter({ createCompetitorStore, resolveEventDbPath }));
 
 app.use('/api', createTeamRouter({ eventsRoot: EVENTS_ROOT, configurationStatus }));
 app.use('/api', createVisualDefinitionRouter(path.join(ROOT_DIR, 'visual-definitions.json')));
@@ -949,292 +808,28 @@ app.use('/api', createDivisionPackageRouter({
   readActiveEvent
 }));
 
-app.get('/api/events/readiness', async (req, res) => {
-  try {
-    const eventName = String((req.query || {}).eventName || '').trim();
-    const snapshot = await getTournamentReadinessSnapshot({
-      eventsRoot: EVENTS_ROOT, eventName, judgeFile: DEFAULT_JUDGE_DATABASE, readEventConfig
-    });
-    return res.json({ ok: true, eventName, ...snapshot });
-  } catch (err) {
-    console.error('Failed to read tournament readiness:', err);
-    return res.status(err.statusCode || 500).json({
-      error: err.statusCode ? err.message : 'Failed to read tournament readiness'
-    });
-  }
-});
-
-app.post('/api/events/activate', async (req, res) => {
-  const body = req.body || {};
-  const eventName = String(body.eventName || '').trim();
-  if (!eventName) {
-    return res.status(400).json({ error: 'eventName is required' });
-  }
-
-  if (!fs.existsSync(EVENTS_ROOT)) {
-    fs.mkdirSync(EVENTS_ROOT, { recursive: true });
-  }
-
-  const eventDir = path.join(EVENTS_ROOT, eventName);
-  if (!fs.existsSync(eventDir)) {
-    return res.status(404).json({ error: `Event folder not found: ${eventName}` });
-  }
-
-  try {
-    readAssignmentState(eventName);
-    const snapshot = await getTournamentReadinessSnapshot({
-      eventsRoot: EVENTS_ROOT, eventName, judgeFile: DEFAULT_JUDGE_DATABASE, readEventConfig
-    });
-    const readiness = snapshot.readiness;
-    const missing = readiness.filter((check) => !check.ready);
-    if (!snapshot.judgeDatabaseAssessment.activationAllowed) {
-      const databaseCheck = {
-        key: 'judge-database',
-        label: snapshot.judgeDatabaseAssessment.message,
-        ready: false
-      };
-      missing.push(databaseCheck);
-      readiness.push(databaseCheck);
-    }
-    if (missing.length) {
-      const requirements = missing.map((check) => check.label.toLowerCase());
-      return res.status(409).json({
-        error: `Tournament is not ready for activation: ${requirements.join('; ')}.`,
-        readiness
-      });
-    }
-    await primeGroupCacheFromDatabase(eventName);
-    writeJsonAtomicSync(ACTIVE_EVENT_FILE, { activeEvent: eventName });
-    return res.json({ ok: true, activeEvent: eventName, dbPath: path.join(eventDir, 'tournament.db') });
-  } catch (err) {
-    console.error('Failed to activate event:', err);
-    return res.status(500).json({ error: 'Failed to activate event' });
-  }
-});
-
-app.post('/api/events/import-csv', async (req, res) => {
-  let tempCsvPath = '';
-  try {
-    const body = req.body || {};
-    const csvFilePath = String(body.csvPath || '').trim();
-    const csvText = typeof body.csvText === 'string' ? body.csvText : '';
-    const csvName = path.basename(String(body.csvName || 'uploaded.csv').trim() || 'uploaded.csv').replace(/[<>:"/\\|?*\x00-\x1F]/g, '_');
-    const eventName = String(body.eventName || readActiveEvent() || '').trim();
-    let importPath = csvFilePath;
-
-    if (!csvFilePath && !csvText) {
-      return res.status(400).json({ error: 'csvPath is required' });
-    }
-
-    if (csvText) {
-      tempCsvPath = path.join(os.tmpdir(), `tournament-import-${Date.now()}-${csvName}`);
-      fs.writeFileSync(tempCsvPath, csvText, 'utf8');
-      importPath = tempCsvPath;
-    }
-
-    if (!fs.existsSync(importPath)) {
-      if (tempCsvPath && fs.existsSync(tempCsvPath)) {
-        fs.unlinkSync(tempCsvPath);
-      }
-      return res.status(404).json({ error: `CSV not found: ${csvFilePath}` });
-    }
-
-    const targetEventName = eventName || readActiveEvent();
-    const targetDbPath = targetEventName
-      ? path.join(EVENTS_ROOT, targetEventName, 'tournament.db')
-      : TOURNAMENT_DB_PATH;
-
-    if (targetEventName && !fs.existsSync(path.dirname(targetDbPath))) {
-      return res.status(404).json({ error: `Event folder not found: ${targetEventName}` });
-    }
-
-    if (!fs.existsSync(targetDbPath)) {
-      const initializeDatabase = require('./db/init');
-      await initializeDatabase(targetDbPath);
-    }
-    const tournamentDate = targetEventName ? readEventConfig(targetEventName).date : body.tournamentDate;
-    const result = await importCSV(importPath, targetDbPath, { clearExisting: true, tournamentDate });
-    currentGroupStore(targetEventName).clearGroups();
-    return res.json({ ok: true, eventName: targetEventName || 'default', dbPath: targetDbPath, ...result });
-  } catch (err) {
-    console.error('Failed to import CSV for active event:', err);
-    return res.status(err.statusCode || 500).json({ error: err.message || 'Failed to import CSV' });
-  } finally {
-    if (tempCsvPath && fs.existsSync(tempCsvPath)) {
-      try {
-        fs.unlinkSync(tempCsvPath);
-      } catch (cleanupErr) {
-        console.error('Failed to clean up temporary CSV:', cleanupErr);
-      }
-    }
-  }
-});
-
-app.get(['/api/events/list', '/api/live-events/list'], (req, res) => {
-  try {
-    if (!fs.existsSync(EVENTS_ROOT)) {
-      fs.mkdirSync(EVENTS_ROOT, { recursive: true });
-      return res.json({ events: [] });
-    }
-
-    const items = fs.readdirSync(EVENTS_ROOT, { withFileTypes: true });
-    const events = items
-      .filter(dirent => dirent.isDirectory())
-      .map(dirent => dirent.name)
-      .sort((a, b) => a.localeCompare(b));
-
-    return res.json({ events });
-  } catch (err) {
-    console.error('Failed to list events:', err);
-    return res.status(500).json({ error: 'Failed to list events' });
-  }
-});
-
-app.post('/api/events/create', (req, res) => {
-  const body = req.body || {};
-  const eventName = String(body.eventName || '').trim();
-  const eventConfig = {
-    scope: body.scope,
-    name: String(body.name || body.eventName || '').trim(),
-    location: String(body.location || '').trim(),
-    date: String(body.date || '').trim(),
-    tournamentDays: body.tournamentDays,
-    ringConfigX: body.ringConfigX,
-    ringConfigY: body.ringConfigY
-  };
-
-  if (!eventName) {
-    return res.status(400).json({ error: 'eventName is required' });
-  }
-
-  const { eventDir, dbPath, resultsDir } = getEventPaths(eventName);
-
-  try {
-    if (fs.existsSync(eventDir)) {
-      return res.status(409).json({ error: `Event already exists: ${eventName}` });
-    }
-
-    Object.assign(eventConfig, normalizeEventRingConfig(eventConfig));
-    eventConfig.tournamentDays = normalizeTournamentDays(eventConfig.tournamentDays);
-    eventConfig.scope = normalizeTournamentScope(eventConfig.scope);
-    fs.mkdirSync(eventDir, { recursive: true });
-    fs.mkdirSync(resultsDir, { recursive: true });
-    currentGroupStore(eventName).clearGroups();
-    writeEventConfig(eventName, {
-      ...eventConfig,
-      name: eventConfig.name || eventName
-    });
-
-    const initializeDatabase = require('./db/init');
-    initializeDatabase(dbPath)
-      .then(() => {
-        readAssignmentState(eventName);
-        return res.json({
-          ok: true,
-          eventName,
-          dbPath,
-          eventConfig: readEventConfig(eventName)
-        });
-      })
-      .catch((err) => {
-        console.error('Failed to create event database:', err);
-        return res.status(500).json({ error: 'Failed to initialize event database' });
-      });
-
-    return;
-  } catch (err) {
-    console.error('Failed to create event:', err);
-    return res.status(err.statusCode || 500).json({ error: err.statusCode === 400 ? err.message : 'Failed to create event' });
-  }
-});
-
-app.get('/api/events/config', (req, res) => {
-  try {
-    const eventName = String((req.query || {}).eventName || '').trim();
-    if (!eventName) {
-      return res.status(400).json({ error: 'eventName is required' });
-    }
-
-    const { eventDir } = getEventPaths(eventName);
-    if (!fs.existsSync(eventDir)) {
-      return res.status(404).json({ error: `Event folder not found: ${eventName}` });
-    }
-
-    const dbPath = path.join(eventDir, 'tournament.db');
-    return res.json({
-      ok: true,
-      eventConfig: readEventConfig(eventName),
-      ...configurationStatus(eventName),
-      dbExists: fs.existsSync(dbPath)
-    });
-  } catch (err) {
-    console.error('Failed to read event config:', err);
-    return res.status(500).json({ error: 'Failed to read event config' });
-  }
-});
-
-app.post('/api/events/modify', (req, res) => {
-  const body = req.body || {};
-  const eventName = String(body.eventName || '').trim();
-
-  if (!eventName) {
-    return res.status(400).json({ error: 'eventName is required' });
-  }
-
-  const { eventDir } = getEventPaths(eventName);
-  if (!fs.existsSync(eventDir)) {
-    return res.status(404).json({ error: `Event folder not found: ${eventName}` });
-  }
-
-  try {
-    const currentConfig = readEventConfig(eventName);
-    const updatedConfig = writeEventConfig(eventName, {
-      scope: Object.hasOwn(body, 'scope') ? normalizeTournamentScope(body.scope) : currentConfig.scope,
-      name: String(body.name ?? currentConfig.name ?? eventName).trim() || eventName,
-      location: String(body.location ?? currentConfig.location ?? '').trim(),
-      date: String(body.date ?? currentConfig.date ?? '').trim(),
-      tournamentDays: body.tournamentDays ?? currentConfig.tournamentDays,
-      ringConfigX: body.ringConfigX ?? currentConfig.ringConfigX,
-      ringConfigY: body.ringConfigY ?? currentConfig.ringConfigY,
-      createdAt: currentConfig.createdAt || ''
-    });
-    return res.json({ ok: true, eventName, eventConfig: updatedConfig });
-  } catch (err) {
-    console.error('Failed to modify event:', err);
-    return res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : 'Failed to modify event' });
-  }
-});
-
-app.post('/api/events/delete', (req, res) => {
-  const body = req.body || {};
-  const eventName = String(body.eventName || '').trim();
-
-  if (!eventName) {
-    return res.status(400).json({ error: 'eventName is required' });
-  }
-
-  const { eventDir } = getEventPaths(eventName);
-
-  try {
-    if (!fs.existsSync(eventDir)) {
-      return res.status(404).json({ error: `Event folder not found: ${eventName}` });
-    }
-
-    fs.rmSync(eventDir, { recursive: true, force: true });
-
-    if (readActiveEvent().toLowerCase() === eventName.toLowerCase()) {
-      if (fs.existsSync(ACTIVE_EVENT_FILE)) {
-        fs.unlinkSync(ACTIVE_EVENT_FILE);
-      }
-      currentGroupStore().clearGroups();
-    }
-
-    return res.json({ ok: true, eventName });
-  } catch (err) {
-    console.error('Failed to delete event:', err);
-    return res.status(500).json({ error: 'Failed to delete event' });
-  }
-});
+app.use(createEventManagementRouter({
+  eventsRoot: EVENTS_ROOT,
+  activeEventFile: ACTIVE_EVENT_FILE,
+  tournamentDbPath: TOURNAMENT_DB_PATH,
+  defaultJudgeDatabase: DEFAULT_JUDGE_DATABASE,
+  readActiveEvent,
+  getEventPaths,
+  readAssignmentState,
+  getTournamentReadinessSnapshot,
+  readEventConfig,
+  primeGroupCacheFromDatabase,
+  writeJsonAtomicSync,
+  importCSV,
+  currentGroupStore,
+  normalizeEventRingConfig,
+  normalizeTournamentDays,
+  normalizeTournamentScope,
+  writeEventConfig,
+  configurationStatus,
+  resetEvent,
+  resetRun
+}));
 
 async function resetEvent(eventName) {
   const normalizedName = String(eventName || '').trim() || readActiveEvent();
@@ -1278,34 +873,6 @@ async function resetEvent(eventName) {
 
   return { ok: true, eventName: normalizedName, activeEvent: normalizedName };
 }
-
-app.post('/api/events/reset', async (req, res) => {
-  const body = req.body || {};
-  try {
-    const result = await resetEvent(body.eventName);
-    return res.json(result);
-  } catch (err) {
-    const statusCode = err.statusCode || 500;
-    console.error('Failed to reset event:', err);
-    return res.status(statusCode).json({ error: err.message || 'Failed to reset event' });
-  }
-});
-
-app.post('/api/events/reset-run', (req, res) => {
-  const eventName = String(req.body?.eventName || '').trim();
-  if (!eventName || req.body?.confirm !== true) {
-    return res.status(400).json({ error: 'eventName and confirm: true are required. Stop tablet activity before resetting a run.' });
-  }
-  if (!fs.existsSync(getEventPaths(eventName).eventDir)) {
-    return res.status(404).json({ error: `Event folder not found: ${eventName}` });
-  }
-  try {
-    return res.json({ ok: true, eventName, ...resetRun(eventName) });
-  } catch (error) {
-    console.error('Failed to reset event run:', error);
-    return res.status(500).json({ error: 'Failed to reset event run. Check the server log before retrying.' });
-  }
-});
 
 app.use('/api', createRingRouter({
   readAssignmentsState,

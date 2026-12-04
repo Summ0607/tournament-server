@@ -9,8 +9,8 @@ const DivisionRules = require('../assets/division-rules');
 const { normalizeTournamentDays, scheduleState, isDayBlocked } = require('../backend/tournamentSchedule');
 
 test('activation primes the named cache before atomically publishing and preserves the active pointer on failure', async () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', 'group-server.js'), 'utf8');
-  const endpoint = source.match(/app\.post\('\/api\/events\/activate',[\s\S]*?\n\}\);/)[0];
+  const source = fs.readFileSync(path.join(__dirname, '..', 'backend', 'eventManagementRoutes.js'), 'utf8');
+  const endpoint = source.match(/router\.post\('\/api\/events\/activate',[\s\S]*?\n  \}\);/)[0];
   for (const failure of ['', 'database', 'pointer']) {
     let handler;
     let active = 'Previous Event';
@@ -20,12 +20,12 @@ test('activation primes the named cache before atomically publishing and preserv
     let release;
     const priming = new Promise((resolve) => { release = resolve; });
     vm.runInNewContext(endpoint, {
-      app: { post: (_route, callback) => { handler = callback; } },
+      router: { post: (_route, callback) => { handler = callback; } },
       fs: { existsSync: () => true },
       path,
-      EVENTS_ROOT: 'mock-events',
-      ACTIVE_EVENT_FILE: 'mock-active',
-      DEFAULT_JUDGE_DATABASE: 'mock-judges',
+      eventsRoot: 'mock-events',
+      activeEventFile: 'mock-active',
+      defaultJudgeDatabase: 'mock-judges',
       readAssignmentState: (name) => calls.push(['assignments', name]),
       readEventConfig: () => ({ date: '2027-01-09' }),
       getTournamentReadinessSnapshot: async () => ({
@@ -63,19 +63,19 @@ test('activation primes the named cache before atomically publishing and preserv
 });
 
 test('red Judge DB size blocks activation while yellow size allows proceeding', async () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', 'group-server.js'), 'utf8');
-  const endpoint = source.match(/app\.post\('\/api\/events\/activate',[\s\S]*?\n\}\);/)[0];
+  const source = fs.readFileSync(path.join(__dirname, '..', 'backend', 'eventManagementRoutes.js'), 'utf8');
+  const endpoint = source.match(/router\.post\('\/api\/events\/activate',[\s\S]*?\n  \}\);/)[0];
   for (const state of ['red', 'yellow']) {
     let handler;
     let active = 'Previous Event';
     const calls = [];
     vm.runInNewContext(endpoint, {
-      app: { post: (_route, callback) => { handler = callback; } },
+      router: { post: (_route, callback) => { handler = callback; } },
       fs: { existsSync: () => true },
       path,
-      EVENTS_ROOT: 'mock-events',
-      ACTIVE_EVENT_FILE: 'mock-active',
-      DEFAULT_JUDGE_DATABASE: 'mock-judges',
+      eventsRoot: 'mock-events',
+      activeEventFile: 'mock-active',
+      defaultJudgeDatabase: 'mock-judges',
       readAssignmentState: (name) => calls.push(['assignments', name]),
       readEventConfig: () => ({ date: '2027-01-09' }),
       getTournamentReadinessSnapshot: async () => ({
@@ -102,17 +102,17 @@ test('red Judge DB size blocks activation while yellow size allows proceeding', 
 });
 
 test('readiness endpoint returns the named tournament checklist and Judge DB status', async () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', 'group-server.js'), 'utf8');
-  const endpoint = source.match(/app\.get\('\/api\/events\/readiness',[\s\S]*?\n\}\);/)[0];
+  const source = fs.readFileSync(path.join(__dirname, '..', 'backend', 'eventManagementRoutes.js'), 'utf8');
+  const endpoint = source.match(/router\.get\('\/api\/events\/readiness',[\s\S]*?\n  \}\);/)[0];
   let handler;
   const snapshot = {
     readiness: [{ key: 'competitors', ready: false }],
     judgeDatabase: { exists: false, available: false, message: 'No Live Judge DB was found in the Event Management System.' }
   };
   vm.runInNewContext(endpoint, {
-    app: { get: (_route, callback) => { handler = callback; } },
-    EVENTS_ROOT: 'mock-events',
-    DEFAULT_JUDGE_DATABASE: 'mock-judges',
+    router: { get: (_route, callback) => { handler = callback; } },
+    eventsRoot: 'mock-events',
+    defaultJudgeDatabase: 'mock-judges',
     getTournamentReadinessSnapshot: async (options) => {
       assert.equal(options.eventName, 'Example Tournament');
       return snapshot;
