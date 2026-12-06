@@ -141,7 +141,7 @@ function createServerLifecycle({
         await rollbackStartup();
       } catch (cleanupError) {
         throw new AggregateError([error, cleanupError], 'Server startup failed and cleanup was incomplete', {
-          cause: error
+          cause: cleanupError
         });
       }
       throw error;

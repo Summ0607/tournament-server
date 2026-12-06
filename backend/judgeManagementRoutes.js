@@ -298,9 +298,7 @@ function createJudgeManagementRouter({
   allowManualJudgeEntryForRequest = () => allowManualJudgeEntry,
   databaseLabel = allowSimulation ? 'Isolated simulation database' : 'Live Judge Management database',
   databaseLabelForRequest = () => databaseLabel,
-  servicePacketStore,
-  readActiveEvent,
-  readEventConfig
+  servicePacketStore
 }) {
   const router = express.Router();
   async function handle(req, res, operation, write = false) {

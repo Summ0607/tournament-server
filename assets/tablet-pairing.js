@@ -1,4 +1,3 @@
-/* global window, document, fetch */
 (async () => {
   const ring = document.getElementById('ring'), status = document.getElementById('status');
   const display = document.getElementById('display'), code = document.getElementById('code');

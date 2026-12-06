@@ -414,7 +414,6 @@ test('simulation reset removes only selected judges for one event and allows the
   assert.equal(reset.status, 200);
   assert.equal(reset.data.removed, firstRun.selectedCount + 1);
   assert.equal(reset.data.judgeCount, firstRun.selectedCount);
-  state = reset.data;
   const remaining = (await request('')).data.experience.filter((item) => item.eventId === firstRun.eventId);
   assert.deepEqual(remaining.map((item) => item.judgeId), [otherJudge.id]);
 

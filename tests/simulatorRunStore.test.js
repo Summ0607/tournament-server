@@ -34,7 +34,7 @@ function requestJson(server, method, routePath, body) {
         let result;
         try {
           result = raw ? JSON.parse(raw) : null;
-        } catch (error) {
+        } catch {
           reject(new Error(`Invalid JSON response: ${raw}`));
           return;
         }

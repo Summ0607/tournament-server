@@ -455,7 +455,7 @@ test('concurrency and logout policies control the expected sessions', async (t) 
   const second = await p.store.login({ userId: 'coordinator', password });
   assert.equal(await p.store.resolveSession(first.token), null);
   assert.ok(await p.store.resolveSession(second.token));
-  saved = await p.store.changePolicy({ revision: saved.revision, actor: 'admin',
+  await p.store.changePolicy({ revision: saved.revision, actor: 'admin',
     policy: { ...saved.policy, allowConcurrentSessions: true, logoutAllSessions: true } });
   const third = await p.store.login({ userId: 'coordinator', password });
   const fourth = await p.store.login({ userId: 'coordinator', password });

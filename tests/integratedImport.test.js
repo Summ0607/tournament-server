@@ -1113,7 +1113,6 @@ test('deleting a tournament keeps Events manager in tournament mode', async () =
 test('Events retains simulation creation and non-admin visibility behavior', async () => {
   const views = new Set(['event-setup', 'groups', 'simulation-setup']);
   const workspaceId = '123e4567-e89b-12d3-a456-426614174000';
-  const simulations = [{ id: workspaceId, name: 'Regional Simulation' }];
   const createOptions = {
     search: '?view=event-setup',
     browserSession: { ready: Promise.resolve(), canView: (view) => views.has(view) },
@@ -3330,7 +3329,7 @@ test('competitor search matches names and association IDs literally and safely',
 
 test('competitor table keeps nine columns and accessible column filters with a responsive detail panel', () => {
   assert.match(html, /<colgroup><col><col><col><col><col><col><col><col><col><\/colgroup>/);
-  for (const heading of ['TSD ID', 'Competitor', 'Age', 'Gender', 'Rank', 'Studio \/ School', 'Division', 'Contact name', 'Contact phone']) {
+  for (const heading of ['TSD ID', 'Competitor', 'Age', 'Gender', 'Rank', 'Studio / School', 'Division', 'Contact name', 'Contact phone']) {
     assert.ok(html.includes(heading), heading);
   }
   assert.match(html, /cl-division-link/);

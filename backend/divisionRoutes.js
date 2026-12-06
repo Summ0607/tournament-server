@@ -1,5 +1,4 @@
 const express = require('express');
-const { normalizeGroups } = require('./groupContract');
 const { assignDivisionNumbers, appendDivisionTrace, summarizeGroupDivisionNumbers } = require('./groupDivisionAssignments');
 
 function createDivisionRouter(deps) {

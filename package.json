@@ -7,6 +7,7 @@
     "test:judge-simulation": "node --test tests/judgeSimulation.test.js tests/simulationWorkspace.test.js tests/simulationSetupUi.test.js tests/judgeExperienceApi.test.js tests/judgeManagementDatabase.test.js tests/judgeManagementRoutes.test.js tests/judgeManagementUi.test.js",
     "accounts": "node backend/accountCommands.js",
     "publish:app": "node backend/publishApp.js",
+    "lint": "eslint .",
     "test:app-release": "node --test tests/appRelease.test.js",
     "test:services": "node --test tests/serviceGroup.test.js tests/serverControl.test.js tests/pageRoutes.test.js",
     "test:tablets": "node --test tests/tabletAuthorization.test.js tests/tabletPairingUi.test.js tests/https.test.js",
@@ -21,5 +22,10 @@
     "express": "^5.2.1",
     "qrcode": "^1.5.4",
     "sqlite3": "^6.0.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0"
   }
 }

@@ -84,10 +84,6 @@ function demographicMacroAgeBracketForAge(age) {
   return 'unassigned';
 }
 
-function demographicMacroAgeBracketFor(competitor) {
-  return demographicMacroAgeBracketForAge(normalizeAge(competitor));
-}
-
 function createAgeBracketBucket() {
   return {
     headcount: 0,
@@ -98,7 +94,6 @@ function createAgeBracketBucket() {
 const DEMOGRAPHIC_GENDER_ORDER = ['Male', 'Female', 'Unknown'];
 const DEMOGRAPHIC_RANK_TIER_ORDER = ['TTLD', 'G10-G5', 'G4-CDB', 'D1-D3_D4', 'unassigned'];
 const DEMOGRAPHIC_AGE_BRACKET_ORDER = Array.from({ length: 96 }, (_, index) => String(index + 4)).concat('unassigned');
-const DEMOGRAPHIC_MACRO_AGE_BRACKET_ORDER = ['6-9', '10-13', '14-17', '18-35', '36+', 'unassigned'];
 const DEMOGRAPHIC_TARGET_GROUP_SIZE = 8;
 const DEMOGRAPHIC_SOFT_MIN_GROUP_SIZE = 6;
 const DEMOGRAPHIC_SOFT_MAX_GROUP_SIZE = 10;
@@ -168,19 +163,8 @@ function buildDemographicBuckets(competitors) {
   return buckets;
 }
 
-function demographicRankTierOrderIndex(value) {
-  return DEMOGRAPHIC_RANK_TIER_ORDER.indexOf(value);
-}
-
 function demographicAgeBracketOrderIndex(value) {
   return DEMOGRAPHIC_AGE_BRACKET_ORDER.indexOf(value);
-}
-
-function demographicRankDistance(leftTier, rightTier) {
-  const leftIndex = demographicRankTierOrderIndex(leftTier);
-  const rightIndex = demographicRankTierOrderIndex(rightTier);
-  if (leftIndex < 0 || rightIndex < 0) return Number.POSITIVE_INFINITY;
-  return Math.abs(leftIndex - rightIndex);
 }
 
 function demographicAgeDistance(leftBracket, rightBracket) {
@@ -208,13 +192,6 @@ function demographicWindowCompatible(clusterCells, windowCells) {
   }
 
   return true;
-}
-
-function demographicBucketHeadcount(bucket) {
-  if (!bucket) return 0;
-  if (Array.isArray(bucket.competitors)) return bucket.competitors.length;
-  if (Number.isFinite(Number(bucket.headcount))) return Number(bucket.headcount);
-  return 0;
 }
 
 function demographicCollectCellsFromGenderBucket(gender, genderBucket) {
@@ -517,30 +494,6 @@ function clusterBucketsToGroups(demographicBuckets) {
   }
 
   return groups;
-}
-
-function normalizeGroupsForContract(groups, params = {}) {
-  const sourceGroups = Array.isArray(groups) ? groups : [];
-  const minGroupSize = Number(params.minGroupSize ?? params.minSize ?? 4);
-  const maxGroupSize = Number(params.maxGroupSize ?? params.maxSize ?? 6);
-
-  return assignDivisionNumbers(
-    sourceGroups.map((group, index) => {
-      const value = group && typeof group === 'object' ? group : {};
-      const competitors = Array.isArray(value.competitors) ? value.competitors : [];
-      return {
-        groupId: String(value.groupId || value.id || `group-${index + 1}`),
-        name: String(value.name || value.groupId || value.id || `Group ${index + 1}`),
-        competitors,
-        minGroupSize: Number.isFinite(minGroupSize) ? minGroupSize : 4,
-        maxGroupSize: Number.isFinite(maxGroupSize) ? maxGroupSize : 6,
-        gender: value.gender || 'Unknown',
-        rankTier: value.rankTier || '',
-        ageBracket: value.ageBracket || ''
-      };
-    }),
-    params.startingDivisionNumber ?? 20
-  );
 }
 
 function ageBucketFor(competitor) {

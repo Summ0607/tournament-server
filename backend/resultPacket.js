@@ -85,14 +85,6 @@ function sanitizePhaseHistory(phaseHistory) {
   }).filter(Boolean);
 }
 
-function resolvePhaseHistory(packet) {
-  const source = packet && typeof packet === 'object' ? packet : {};
-  const snapshotSource = source.completionSnapshot && typeof source.completionSnapshot === 'object'
-    ? source.completionSnapshot
-    : source;
-  return sanitizePhaseHistory(snapshotSource.phaseHistory);
-}
-
 function resolveCompletionSnapshot(packet) {
   const source = packet && typeof packet === 'object' ? packet : {};
   const snapshotSource = source.completionSnapshot && typeof source.completionSnapshot === 'object'

@@ -350,10 +350,10 @@ test('current roles apply when role-change revocation is disabled, and restartin
   const { tlsServer, store, restartAuthorization } = await setup(t);
   const saved = await store.getPolicy();
   await store.changePolicy({ revision: saved.revision, policy: { ...saved.policy, revokeOnRoleChange: false }, actor: 'test' });
-  let user = await store.createAccount({ userId: 'changing-role', password: 'A long administrator test phrase1!',
+  const user = await store.createAccount({ userId: 'changing-role', password: 'A long administrator test phrase1!',
     roles: ['event-coordinator'], actor: 'test' });
   const headers = await roleLogin(tlsServer, user.userId);
-  user = await store.changeAccount({ userId: user.userId, revision: user.revision, roles: ['viewer'], actor: 'test' });
+  await store.changeAccount({ userId: user.userId, revision: user.revision, roles: ['viewer'], actor: 'test' });
   assert.equal((await request(tlsServer, { pathname: '/api/events/create', method: 'POST', body: {}, headers })).status, 403);
   assert.equal((await request(tlsServer, { pathname: '/api/rings/monitor', headers })).status, 200);
   const admin = await roleLogin(tlsServer, 'admin');

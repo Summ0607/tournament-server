@@ -1,5 +1,4 @@
 const fs = require('fs');
-const path = require('path');
 const sqlite3 = require('sqlite3').verbose();
 const { assignDivisionNumbers, rebalanceGroupsToSoftMax } = require('./groupDivisionAssignments');
 const { validateSpecialNeedsGroups } = require('../assets/division-rules');
