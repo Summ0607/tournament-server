@@ -1,6 +1,5 @@
 const crypto = require('crypto');
 const express = require('express');
-const fs = require('fs');
 const {
   appendDivisionTrace: defaultAppendDivisionTrace,
   summarizeGroupDivisionNumbers
@@ -35,10 +34,10 @@ function resolveRequestCorrelationId(req, packet) {
   return crypto.randomUUID();
 }
 
-function logResultPacketEvent(stage, details) {
+function logResultPacketEvent(_stage, _details) {
 }
 
-function logCompletionDiagnostics(stage, details) {
+function logCompletionDiagnostics(_stage, _details) {
 }
 
 function historyKey(entry) {
@@ -212,7 +211,7 @@ function buildRejectionResponse(payload) {
   });
 }
 
-function appendHeartbeatTrace(ringId, snapshot) {
+function appendHeartbeatTrace(_ringId, _snapshot) {
 }
 
 function createRingRouter(deps) {
@@ -235,7 +234,6 @@ function createRingRouter(deps) {
     loadGroups,
     serverBaseUrlForRequest,
     DISCONNECT_AFTER_MS,
-    saveUploadedDivisionPacket,
     resultPacketStore,
     servicePacketStore,
     readActiveEvent,
@@ -337,11 +335,6 @@ function createRingRouter(deps) {
     } else if (Number.isFinite(incoming.phaseProgress)) {
       ringState.phaseProgress = Math.max(0, Math.min(100, incoming.phaseProgress > 1 ? incoming.phaseProgress : incoming.phaseProgress * 100));
     }
-  }
-
-  function phaseOrder(key) {
-    const order = { setup: 0, weapons: 1, hyungs: 2, sparring: 3, awards: 4 };
-    return Object.prototype.hasOwnProperty.call(order, key) ? order[key] : 99;
   }
 
   function normalizeProgressValue(value) {

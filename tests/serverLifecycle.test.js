@@ -8,7 +8,12 @@ const { createServerLifecycle } = require('../backend/serverLifecycle');
 function createStartupHarness(failurePoint) {
   const calls = new Map();
   const record = (name) => calls.set(name, (calls.get(name) || 0) + 1);
-  const accountStore = { close: async () => record('accountStore.close') };
+  const accountStore = {
+    close: async () => {
+      record('accountStore.close');
+      if (failurePoint === 'startup-and-cleanup') throw new Error('account store cleanup failed');
+    }
+  };
   const tabletStore = { close: async () => record('tabletStore.close') };
   const httpsServer = new EventEmitter();
   httpsServer.listening = false;
@@ -45,7 +50,9 @@ function createStartupHarness(failurePoint) {
     },
     createTabletStore: async () => {
       record('createTabletStore');
-      if (failurePoint === 'tablet-store') throw new Error('tablet store initialization failed');
+      if (failurePoint === 'tablet-store' || failurePoint === 'startup-and-cleanup') {
+        throw new Error('tablet store initialization failed');
+      }
       return tabletStore;
     },
     createAccountWeb: () => ({ accountWeb: true }),
@@ -141,6 +148,20 @@ test('startup rollback closes only resources created before tablet-store failure
   assert.equal(calls.get('simulationWorkspaceRouter.closeSimulationApps'), 1);
   assert.equal(calls.get('db.close'), 1);
   assert.equal(calls.has('httpsServer.listen'), false);
+});
+
+test('startup failure includes cleanup failure as cause and retains both errors', async () => {
+  const { lifecycle } = createStartupHarness('startup-and-cleanup');
+
+  await assert.rejects(lifecycle.startServer(), (error) => {
+    assert.ok(error instanceof AggregateError);
+    assert.equal(error.message, 'Server startup failed and cleanup was incomplete');
+    assert.equal(error.errors.length, 2);
+    assert.match(error.errors[0].message, /tablet store initialization failed/);
+    assert.match(error.errors[1].errors[0].message, /account store cleanup failed/);
+    assert.equal(error.cause, error.errors[1]);
+    return true;
+  });
 });
 
 test('startup rollback closes a listening server and shared resources exactly once', async () => {

@@ -84,7 +84,6 @@ async function runAccountCommand(args, { input = process.stdin, output = process
   }
   const actor = `local:${os.userInfo().username}`;
   const store = await createAccountSessions({ file: options.file });
-  let password, confirmation;
   try {
     const accounts = await store.listAccounts();
     const selected = accounts.find((account) => account.userId === options.userId);
@@ -95,8 +94,8 @@ async function runAccountCommand(args, { input = process.stdin, output = process
     output.write(`${options.command === 'create' ? 'Creating account' : 'Recovering administrator'}: ${options.userId}\n`);
     const { policy } = await store.getPolicy();
     output.write(`Password: ${policy.passwordMinLength}-${policy.passwordMaxLength} characters with uppercase (A-Z), lowercase (a-z), number (0-9), and a special character. Spaces do not count as special characters.\n`);
-    password = await readPassword('New password (hidden): ');
-    confirmation = await readPassword('Confirm password (hidden): ');
+    const password = await readPassword('New password (hidden): ');
+    const confirmation = await readPassword('Confirm password (hidden): ');
     if (password !== confirmation) throw new Error('Passwords do not match. No account changes were made.');
     if (options.command === 'create') {
       await store.createAccount({ userId: options.userId, roles: options.roles, password, actor });
@@ -106,7 +105,6 @@ async function runAccountCommand(args, { input = process.stdin, output = process
       output.write('Administrator reset and enabled; sessions revoked, login cooldown cleared, and recovery audited.\n');
     }
   } finally {
-    password = confirmation = undefined;
     await store.close();
   }
 }
