@@ -126,7 +126,6 @@ const resultPacketStore = createResultPacketStore({
 // ─────────────────────────────────────────────
 // STORES (IN-MEMORY BY EVENT)
 // ─────────────────────────────────────────────
-const competitorStore = createCompetitorStore(TOURNAMENT_DB_PATH);
 const { currentGroupStore, groupStore } = createEventGroupStoreRegistry({ readActiveEvent });
 const ringStateService = createRingStateService({
   rootAssignmentsFile: RING_ASSIGNMENTS_FILE,
@@ -194,7 +193,7 @@ function readActiveEvent() {
     }
     const raw = JSON.parse(fs.readFileSync(ACTIVE_EVENT_FILE, 'utf8'));
     return String(raw && raw.activeEvent ? raw.activeEvent : '').trim();
-  } catch (err) {
+  } catch {
     return '';
   }
 }

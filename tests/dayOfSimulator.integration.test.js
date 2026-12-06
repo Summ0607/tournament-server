@@ -62,7 +62,7 @@ function requestJson(server, method, routePath, body) {
         let parsed;
         try {
           parsed = raw ? JSON.parse(raw) : null;
-        } catch (error) {
+        } catch {
           reject(new Error(`Invalid JSON from ${method} ${routePath}: ${raw}`));
           return;
         }
@@ -219,7 +219,7 @@ async function createFixture(t, ringDefinitions, groups) {
     fs.rmSync(temporaryRoot, { recursive: true, force: true });
   });
 
-  function createClient({ runId, eventName, ringId, ringLabel, failAfterQueue = false }) {
+  function createClient({ runId, eventName, ringId, failAfterQueue = false }) {
     let shouldFailAfterQueue = failAfterQueue;
     const route = `/api/rings/${encodeURIComponent(ringId)}`;
     async function send(method, endpoint, body) {
@@ -282,7 +282,6 @@ async function createFixture(t, ringDefinitions, groups) {
       createRingClient(args) {
         return createClient({
           ...args,
-          ringLabel: rings.find((ring) => ring.ringId === args.ringId).ringLabel,
           failAfterQueue: args.ringId === failAfterQueueRing
         });
       },

@@ -327,7 +327,6 @@ async function createAccountSessions({ file, now = Date.now }) {
         const { policy } = await readPolicy();
         const failureWindowMs = policy.failureWindowMinutes * 60 * 1000;
         const cooldownMs = policy.cooldownMinutes * 60 * 1000;
-        const idleMs = policy.idleTimeoutMinutes * 60 * 1000;
         const absoluteMs = policy.absoluteTimeoutHours * 60 * 60 * 1000;
         const validInput = typeof userId === 'string' && typeof password === 'string' &&
           password.length <= 512 && /^[a-zA-Z0-9][a-zA-Z0-9._-]{2,63}$/.test(userId);

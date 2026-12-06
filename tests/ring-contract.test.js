@@ -143,7 +143,7 @@ function requestJson(server, method, pathName, body) {
         if (raw) {
           try {
             parsed = JSON.parse(raw);
-          } catch (error) {
+          } catch {
             reject(new Error(`Invalid JSON response for ${method} ${pathName}: ${raw}`));
             return;
           }

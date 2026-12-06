@@ -444,7 +444,7 @@ test('simulation setup page is served by its standalone route', async () => {
 
 test('simulator selector displays the saved run speed rather than the markup default', async () => {
   const response = await requestPath('pre', `/simulator/?embedded=1&simulationWorkspaceId=${simulationWorkspaceId}`);
-  const source = response.body.match(/    function syncRunSpeed\(speed\) \{[\s\S]*?\n    \}/);
+  const source = response.body.match(/ {4}function syncRunSpeed\(speed\) \{[\s\S]*?\n {4}\}/);
   assert.ok(source);
   const select = {
     value: '20',

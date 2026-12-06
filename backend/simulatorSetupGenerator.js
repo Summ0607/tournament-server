@@ -261,11 +261,6 @@ function priorExperienceFor(judges, eventDate, seed, random, percentage) {
   });
 }
 
-function judgeExperienceRole(certification) {
-  return certification === 'SK_TK' ? 'SK_TK'
-    : certification === 'CORNER' ? 'CORNER_JUDGE' : 'CENTER_JUDGE';
-}
-
 function judgeDatabaseRecord(person, certification) {
   return {
     associationId: person.associationId,

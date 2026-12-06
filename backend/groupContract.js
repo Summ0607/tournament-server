@@ -1,4 +1,4 @@
-function normalizeCompetitor(competitor, fallbackId) {
+function normalizeCompetitor(competitor) {
   return {
     ...competitor,
     id: String(competitor.id),

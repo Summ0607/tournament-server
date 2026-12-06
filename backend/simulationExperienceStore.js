@@ -15,11 +15,6 @@ function run(db, sql, params = []) {
   }));
 }
 
-function get(db, sql, params = []) {
-  return new Promise((resolve, reject) => db.get(sql, params, (error, row) =>
-    error ? reject(error) : resolve(row)));
-}
-
 function all(db, sql, params = []) {
   return new Promise((resolve, reject) => db.all(sql, params, (error, rows) =>
     error ? reject(error) : resolve(rows)));

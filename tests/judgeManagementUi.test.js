@@ -531,7 +531,7 @@ test('simulation reset selects pending, verified and rejected entries for one ev
   await workspace.load();
   assert.equal(node('jmExperienceResetSimulation').hidden, false);
   assert.match(node('jmExperienceBody').innerHTML, /data-jm-simulation-reset="21"/);
-  for (const [id, judgeId] of [[21, 1], [22, 2], [23, 1]]) {
+  for (const id of [21, 22, 23]) {
     const checkbox = { checked: true, getAttribute: (name) =>
       ({ 'data-jm-simulation-reset': String(id) })[name] };
     await node('jmExperienceBody').handlers.change({ target: {

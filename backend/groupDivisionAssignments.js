@@ -206,7 +206,7 @@ function rebalanceGroupsToSoftMax(groups, options = {}) {
 }
 
 function absorbLoneCdbIntoBlackBelts(groups, maxGroupSize = 11) {
-  return groups.reduce((acc, currentGroup, index, arr) => {
+  return groups.reduce((acc, currentGroup) => {
     const isCdbGroup = currentGroup.rankCategory === 'CDB' && currentGroup.competitors.length <= 3 &&
       !currentGroup.competitors.some(isSpecialNeeds);
 

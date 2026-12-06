@@ -180,7 +180,7 @@ test('workspace deletion removes stopped simulation history but rejects active r
   }
 });
 
-test('configured Simulation Judge DB size carries into event generation and reports staffing shortfalls', async (t) => {
+test('configured Simulation Judge DB size carries into event generation and reports staffing shortfalls', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'simulation-workspaces-'));
   const sharedJudgeFile = path.join(root, 'shared-judge-db', 'judges.db');
   const router = createSimulationWorkspaceRouter({ root, judgeDatabaseFile: sharedJudgeFile });
