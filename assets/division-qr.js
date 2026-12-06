@@ -1,4 +1,3 @@
-/* global window, document, fetch, DivisionRules */
 (async () => {
   const division = document.getElementById('division'), status = document.getElementById('status');
   const display = document.getElementById('display'), code = document.getElementById('code');
