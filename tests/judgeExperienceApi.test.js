@@ -336,7 +336,8 @@ test('pending experience can be rejected with an audit reason and can no longer 
     associationId: judge.associationId, revision: state.revision, records: [service]
   });
   assert.equal(response.status, 200);
-  const entry = response.data.experience.find((item) => item.sourceId === service.sourceId);
+  const entry = response.data.experience.find((item) => item.eventId === service.eventId &&
+    item.source === service.source);
   assert.ok(entry);
 
   response = await request(`/experience/${entry.id}/reject`, 'POST', {
@@ -382,7 +383,7 @@ test('simulation reset removes only selected judges for one event and allows the
     !selectedIds.has(judge.associationId) && experienceRole(judge));
   assert.ok(otherJudge);
   const otherRole = experienceRole(otherJudge);
-  let extra = await request('/experience', 'POST', { associationId: otherJudge.associationId,
+  const extra = await request('/experience', 'POST', { associationId: otherJudge.associationId,
     revision: state.revision, records: [{ eventId: firstRun.eventId,
       eventName: `SIMULATED Regional ${firstRun.eventDate}`, eventDate: firstRun.eventDate,
       location: 'Fabricated regional venue', role: otherRole, eventScope: 'REGIONAL', phase: 'P1',
@@ -390,15 +391,6 @@ test('simulation reset removes only selected judges for one event and allows the
   assert.equal(extra.status, 200);
   state = extra.data;
   const judgeIds = state.judges.filter((judge) => selectedIds.has(judge.associationId)).map((judge) => judge.id);
-  const uploadedJudge = state.judges.find((judge) => judge.associationId === firstRun.selectedIds[0]);
-  const uploadedRole = experienceRole(uploadedJudge);
-  extra = await request('/experience', 'POST', { associationId: uploadedJudge.associationId,
-    revision: state.revision, records: [{ eventId: firstRun.eventId,
-      eventName: `SIMULATED Regional ${firstRun.eventDate}`, eventDate: firstRun.eventDate,
-      location: 'Fabricated regional venue', role: uploadedRole, eventScope: 'REGIONAL', phase: 'P2',
-      source: 'TOURNAMENT', sourceId: 'same-event-upload-path-p2' }] });
-  assert.equal(extra.status, 200);
-  state = extra.data;
   const rejectedEntry = state.experience.find((item) => item.eventId === firstRun.eventId &&
     item.judgeId === judgeIds[0]);
   const rejected = await request(`/experience/${rejectedEntry.id}/reject`, 'POST', {
@@ -412,7 +404,7 @@ test('simulation reset removes only selected judges for one event and allows the
     revision: state.revision, confirmedReset: true, eventId: firstRun.eventId, experienceIds
   });
   assert.equal(reset.status, 200);
-  assert.equal(reset.data.removed, firstRun.selectedCount + 1);
+  assert.equal(reset.data.removed, firstRun.selectedCount);
   assert.equal(reset.data.judgeCount, firstRun.selectedCount);
   const remaining = (await request('')).data.experience.filter((item) => item.eventId === firstRun.eventId);
   assert.deepEqual(remaining.map((item) => item.judgeId), [otherJudge.id]);

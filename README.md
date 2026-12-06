@@ -1,6 +1,22 @@
 # tournament-server
 Tournament Management Server Source
 
+## Development runtime
+
+The supported runtime for this server is Node.js 26.x. Install dependencies and
+run the local checks from PowerShell:
+
+```powershell
+npm ci
+npm audit
+npm run lint
+npm test
+```
+
+Node.js 24 is not a supported project runtime. The Android tablet app is a
+separate Gradle/Kotlin project and does not depend on the server's Node.js
+version.
+
 ## Generate a simulation setup
 
 An **Administrator** must first open **Judge Management**, select **Simulation**,
