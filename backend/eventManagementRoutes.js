@@ -9,7 +9,8 @@ function createEventManagementRouter({
   tournamentDbPath,
   defaultJudgeDatabase,
   readActiveEvent,
-  getEventPaths,
+  eventService,
+  initializeDatabase,
   readAssignmentState,
   getTournamentReadinessSnapshot,
   readEventConfig,
@@ -22,7 +23,6 @@ function createEventManagementRouter({
   normalizeTournamentScope,
   writeEventConfig,
   configurationStatus,
-  resetEvent,
   resetRun
 }) {
   const router = express.Router();
@@ -53,7 +53,7 @@ function createEventManagementRouter({
       fs.mkdirSync(eventsRoot, { recursive: true });
     }
 
-    const eventDir = path.join(eventsRoot, eventName);
+    const { eventDir, dbPath } = eventService.getEventPaths(eventName);
     if (!fs.existsSync(eventDir)) {
       return res.status(404).json({ error: `Event folder not found: ${eventName}` });
     }
@@ -83,7 +83,7 @@ function createEventManagementRouter({
       }
       await primeGroupCacheFromDatabase(eventName);
       writeJsonAtomicSync(activeEventFile, { activeEvent: eventName });
-      return res.json({ ok: true, activeEvent: eventName, dbPath: path.join(eventDir, 'tournament.db') });
+      return res.json({ ok: true, activeEvent: eventName, dbPath });
     } catch (err) {
       console.error('Failed to activate event:', err);
       return res.status(500).json({ error: 'Failed to activate event' });
@@ -119,7 +119,7 @@ function createEventManagementRouter({
 
       const targetEventName = eventName || readActiveEvent();
       const targetDbPath = targetEventName
-        ? path.join(eventsRoot, targetEventName, 'tournament.db')
+        ? eventService.getEventPaths(targetEventName).dbPath
         : tournamentDbPath;
 
       if (targetEventName && !fs.existsSync(path.dirname(targetDbPath))) {
@@ -127,7 +127,6 @@ function createEventManagementRouter({
       }
 
       if (!fs.existsSync(targetDbPath)) {
-        const initializeDatabase = require('../db/init');
         await initializeDatabase(targetDbPath);
       }
       const tournamentDate = targetEventName ? readEventConfig(targetEventName).date : body.tournamentDate;
@@ -185,7 +184,7 @@ function createEventManagementRouter({
       return res.status(400).json({ error: 'eventName is required' });
     }
 
-    const { eventDir, dbPath, resultsDir } = getEventPaths(eventName);
+    const { eventDir, dbPath, resultsDir } = eventService.getEventPaths(eventName);
 
     try {
       if (fs.existsSync(eventDir)) {
@@ -203,7 +202,6 @@ function createEventManagementRouter({
         name: eventConfig.name || eventName
       });
 
-      const initializeDatabase = require('../db/init');
       initializeDatabase(dbPath)
         .then(() => {
           readAssignmentState(eventName);
@@ -233,12 +231,11 @@ function createEventManagementRouter({
         return res.status(400).json({ error: 'eventName is required' });
       }
 
-      const { eventDir } = getEventPaths(eventName);
+      const { eventDir, dbPath } = eventService.getEventPaths(eventName);
       if (!fs.existsSync(eventDir)) {
         return res.status(404).json({ error: `Event folder not found: ${eventName}` });
       }
 
-      const dbPath = path.join(eventDir, 'tournament.db');
       return res.json({
         ok: true,
         eventConfig: readEventConfig(eventName),
@@ -259,7 +256,7 @@ function createEventManagementRouter({
       return res.status(400).json({ error: 'eventName is required' });
     }
 
-    const { eventDir } = getEventPaths(eventName);
+    const { eventDir } = eventService.getEventPaths(eventName);
     if (!fs.existsSync(eventDir)) {
       return res.status(404).json({ error: `Event folder not found: ${eventName}` });
     }
@@ -291,7 +288,7 @@ function createEventManagementRouter({
       return res.status(400).json({ error: 'eventName is required' });
     }
 
-    const { eventDir } = getEventPaths(eventName);
+    const { eventDir } = eventService.getEventPaths(eventName);
 
     try {
       if (!fs.existsSync(eventDir)) {
@@ -317,7 +314,7 @@ function createEventManagementRouter({
   router.post('/api/events/reset', async (req, res) => {
     const body = req.body || {};
     try {
-      const result = await resetEvent(body.eventName);
+      const result = await eventService.resetEvent(body.eventName);
       return res.json(result);
     } catch (err) {
       const statusCode = err.statusCode || 500;
@@ -331,7 +328,7 @@ function createEventManagementRouter({
     if (!eventName || req.body?.confirm !== true) {
       return res.status(400).json({ error: 'eventName and confirm: true are required. Stop tablet activity before resetting a run.' });
     }
-    if (!fs.existsSync(getEventPaths(eventName).eventDir)) {
+    if (!fs.existsSync(eventService.getEventPaths(eventName).eventDir)) {
       return res.status(404).json({ error: `Event folder not found: ${eventName}` });
     }
     try {

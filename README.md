@@ -2401,10 +2401,15 @@ root rather than importing it.
 
 `backend/eventConfig.js` owns event configuration persistence, and
 `backend/eventGroupStoreRegistry.js` owns the in-memory group cache by event.
-`backend/serverLifecycle.js` starts the configured HTTPS listener and coordinates
-shutdown of the listener, simulator resources, database, and account/tablet
-stores. Surface processes use the same composition path with their own configured
-surface.
+`backend/eventService.js` owns event path resolution and event reset operations;
+`group-server.js` composes it and injects it into event-management routes.
+`modules/ring-status/status.service.js` owns ring-assignment persistence,
+normalization, timing, and state transitions; `group-server.js` injects its
+operations into the ring and division-package routers.
+`backend/serverLifecycle.js` owns the configured HTTPS startup, startup-failure
+rollback, and normal shutdown of the listener, simulator resources, database, and
+account/tablet stores. Surface processes use the same composition path with their
+own configured surface.
 
 ## Group storage cleanup
 

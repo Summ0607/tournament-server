@@ -3,6 +3,7 @@ const { test } = require('node:test');
 const { buildEstimates, divisionDurationMs } = require('../backend/ringEstimates');
 const express = require('express');
 const { createRingRouter } = require('../backend/ringRoutes');
+const { setRingConfig } = require('../modules/ring-status/status.service');
 
 const now = Date.parse('2026-10-25T16:00:00Z');
 const minute = 60000;
@@ -125,9 +126,17 @@ test('event completion is explicit when blocked, finished or without an active e
 });
 
 test('applying a ring layout clears the recorded event start', () => {
-  const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'group-server.js'), 'utf8');
-  const body = source.match(/function setRingConfig\([^)]*\) \{([\s\S]*?)\n\}/)[1];
-  assert.match(body, /state\.eventStartedAt = '';/);
+  const state = {
+    config: { letterCount: 1, numberCount: 1 },
+    eventStartedAt: '2026-01-01T10:00:00.000Z',
+    day2StartedAt: '2026-01-02T10:00:00.000Z',
+    rings: {}
+  };
+  setRingConfig(state, 2, 3);
+  assert.deepEqual(state.config, { letterCount: 2, numberCount: 3 });
+  assert.equal(state.eventStartedAt, '');
+  assert.equal(state.day2StartedAt, '');
+  assert.equal(Object.keys(state.rings).length, 6);
 });
 
 test('unassigned projections accumulate workloads and exclude running queued or completed divisions', () => {
@@ -245,7 +254,11 @@ test('two-day live schedule blocks early assignment and forecasts and requires c
     { ...group('3'), competitors: [{ id: 'tt', rank: 'TTLD', age: 5 }] },
     { ...group('4'), competitors: [{ id: 'gup', rank: 'G1', age: 7 }] }
   ];
-  const state = { rings: { 'ring-a-1': online({ tabletLabel: '', completedGroupDivisionNumbers: [] }) } };
+  const state = { rings: { 'ring-a-1': online({
+    tabletLabel: 'Tablet',
+    lastHeartbeatAt: new Date().toISOString(),
+    completedGroupDivisionNumbers: []
+  }) } };
   const app = express();
   app.use(express.json());
   app.use('/api', createRingRouter({
@@ -254,6 +267,7 @@ test('two-day live schedule blocks early assignment and forecasts and requires c
     readAssignmentsState: () => state,
     writeAssignmentsState() {},
     applyHeartbeatPolicy: () => false,
+    setRingPhase: (ringState, phase) => { ringState.phase = phase; },
     buildRingResponse: (_req, ringId, ring) => ({ ...ring, ringId }),
     loadGroup: (id) => groups.find((entry) => entry.groupDivisionNumber === id),
     loadGroups: () => groups,
@@ -286,7 +300,8 @@ test('two-day live schedule blocks early assignment and forecasts and requires c
     assert.ok(state.day2StartedAt);
     assert.equal((await post('/schedule/day2')).status, 409);
     assert.equal((await post('/ring-a-1/queue', { groupDivisionNumber: '3' })).status, 200);
-    assert.deepEqual(state.rings['ring-a-1'].queuedGroupDivisionNumbers, ['3']);
+    assert.equal(state.rings['ring-a-1'].currentGroupId, '3');
+    assert.deepEqual(state.rings['ring-a-1'].queuedGroupDivisionNumbers, []);
   } finally { await new Promise((resolve) => server.close(resolve)); }
 });
 

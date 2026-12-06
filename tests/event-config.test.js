@@ -26,6 +26,7 @@ test('activation primes the named cache before atomically publishing and preserv
       eventsRoot: 'mock-events',
       activeEventFile: 'mock-active',
       defaultJudgeDatabase: 'mock-judges',
+      eventService: { getEventPaths: (name) => ({ eventDir: path.join('mock-events', name) }) },
       readAssignmentState: (name) => calls.push(['assignments', name]),
       readEventConfig: () => ({ date: '2027-01-09' }),
       getTournamentReadinessSnapshot: async () => ({
@@ -76,6 +77,7 @@ test('red Judge DB size blocks activation while yellow size allows proceeding', 
       eventsRoot: 'mock-events',
       activeEventFile: 'mock-active',
       defaultJudgeDatabase: 'mock-judges',
+      eventService: { getEventPaths: (name) => ({ eventDir: path.join('mock-events', name) }) },
       readAssignmentState: (name) => calls.push(['assignments', name]),
       readEventConfig: () => ({ date: '2027-01-09' }),
       getTournamentReadinessSnapshot: async () => ({
@@ -470,18 +472,18 @@ test('ring config API preserves identical running layouts and rejects independen
   assert.equal(writes, 0);
 });
 
-test('ring status normalization preserves lifecycle locks across assignment resets', () => {
+test('ring status normalization retains lifecycle locks and clears run timestamps on assignment reset', () => {
   const { ensureStateStructure, resetAssignments } = require('../modules/ring-status/status.service');
   const state = ensureStateStructure({
     config: { letterCount: 1, numberCount: 1 }, eventStartedAt: '2026-01-01',
     day2StartedAt: '2026-01-02', rings: { 'ring-a-1': { tabletLabel: 'Tablet' } }
-  });
+  }, hasOperationalUse);
   assert.ok(state.configLockedAt);
   resetAssignments(state);
   assert.equal(hasOperationalUse(state), true);
-  assert.equal(ensureStateStructure(state).configLockedAt, state.configLockedAt);
-  assert.equal(ensureStateStructure(state).day2StartedAt, '2026-01-02');
-  assert.deepEqual(ensureStateStructure({ config: { letterCount: 0, numberCount: 0 } }).rings, {});
+  assert.equal(ensureStateStructure(state, hasOperationalUse).configLockedAt, state.configLockedAt);
+  assert.equal(ensureStateStructure(state, hasOperationalUse).day2StartedAt, '');
+  assert.deepEqual(ensureStateStructure({ config: { letterCount: 0, numberCount: 0 } }, hasOperationalUse).rings, {});
 });
 
 test('event APIs synchronize an active event, lock every field, and archive/reset without losing saved divisions', async (t) => {
@@ -499,7 +501,7 @@ test('event APIs synchronize an active event, lock every field, and archive/rese
   const accounts = await require('../backend/accountSessions').createAccountSessions({ file: config.accountDatabase });
   await accounts.createAccount({ userId: 'admin', password: 'A long isolated test password1!', roles: ['administrator', 'judging-coordinator'], actor: 'test' });
   // Run the real routes against an isolated event root without starting fixed-port listeners.
-  const source = fs.readFileSync(filename, 'utf8').replace(/\nstartServer\(\)\.catch\(async \(error\) => \{[\s\S]*?\n\}\);/, '') +
+  const source = fs.readFileSync(filename, 'utf8').replace(/\nstartServer\(\)\.catch\((?:async )?\(error\) => \{[\s\S]*?\n\}\);/, '') +
     '\nreturn { app, db, simulatorRouter, authorize: (store, config) => { serverRuntimeState.accountWeb = createAccountWeb({store, config, surface: "pre"}); } };';
   const loadServer = vm.compileFunction(source, ['require', '__dirname', 'console', 'process'], { filename });
   const serverRequire = createRequire(filename);
