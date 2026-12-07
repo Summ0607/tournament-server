@@ -75,7 +75,7 @@ function readRoster(file) {
     });
   });
 }
-function createRingJudgeRouter({ eventsRoot, configurationStatus, judgeFile }) {
+function createRingJudgeRouter({ eventsRoot, configurationStatus, judgeFile, inHouseFeatureStore }) {
   const router = express.Router();
   const judgeAgeEligible = (rank, age, scope) => /^D[1-8]$/.test(rank) && age >= (scope === 'in-house' ? 15 : 18);
   async function volunteerDirectory(dir) {
@@ -156,8 +156,10 @@ function createRingJudgeRouter({ eventsRoot, configurationStatus, judgeFile }) {
         const config = JSON.parse(fs.readFileSync(path.join(dir, 'event-config.json'), 'utf8'));
         const eventJudgeFile = typeof judgeFile === 'function' ? judgeFile(name, config) : judgeFile;
         if (config.scope === 'in-house' && config.judgeDatabaseEnvironment !== 'simulation') {
+          const featureStatus = inHouseFeatureStore?.get() || { enabled: true, approvalRequired: false };
+          if (!featureStatus.enabled) fail('In-House functionality is disabled by an Administrator.', 409);
           if (!eventJudgeFile) fail('The In-House Judge DB is required for this event.', 409);
-          await requireCurrentInHouseJudgeDbApproval(eventJudgeFile);
+          await requireCurrentInHouseJudgeDbApproval(eventJudgeFile, featureStatus);
         }
         const writable = () => {
           const status = configurationStatus(name);

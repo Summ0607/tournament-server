@@ -64,6 +64,8 @@ rule('GET PUT', /^\/api\/judge-assignments$/, JUDGING);
 rule('POST', /^\/api\/judge-assignments\/auto$/, JUDGING);
 rule('GET', /^\/api\/judge-management\/status$/, EVENT);
 rule('GET POST PUT', /^\/api\/judge-management(?:\/[^/]+(?:\/award)?|-settings|-import)?$/, ['administrator', 'judging-coordinator']);
+rule('GET', /^\/api\/in-house-judge-feature$/, JUDGING);
+rule('PUT', /^\/api\/in-house-judge-feature$/, ['administrator']);
 rule('GET', /^\/api\/judge-management\/service-packets$/, ['administrator', 'judging-coordinator']);
 rule('PUT', /^\/api\/judge-management\/service-packets\/[a-f0-9-]{36}\/replacement-reviews$/, ['administrator', 'judging-coordinator']);
 rule('POST', /^\/api\/judge-management\/service-packets\/[a-f0-9-]{36}\/import$/, ['administrator', 'judging-coordinator']);

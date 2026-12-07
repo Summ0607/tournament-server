@@ -12,6 +12,7 @@ const {
 } = require('../db/judgeManagement');
 const { createEventConfigStore } = require('../backend/eventConfig');
 const { approveInHouseJudgeDb } = require('../backend/inHouseJudgeDbApproval');
+const { createInHouseJudgeFeatureStore } = require('../backend/inHouseJudgeFeature');
 const { createRingJudgeRouter } = require('../backend/ringJudgeRoutes');
 const {
   assessJudgeDatabaseReadiness,
@@ -299,6 +300,25 @@ test('one shared In-House roster approval covers all events and becomes stale af
   assert.equal(secondEventAfterChange.judgeDatabaseApproval.approved, false);
 });
 
+test('In-House readiness blocks a persisted roster while functionality is disabled', async (t) => {
+  const fixture = await createEventFixture(t);
+  fixture.config.writeEventConfig('Event', {
+    ...fixture.config.readEventConfig('Event'), scope: 'in-house'
+  });
+  const judgeFile = path.join(fixture.root, 'in-house-judges.db');
+  await initializeJudgeDatabase(judgeFile);
+  const inHouseFeatureStore = createInHouseJudgeFeatureStore(path.join(fixture.root, 'in-house-feature.json'));
+  const result = await getTournamentReadinessSnapshot({
+    eventsRoot: fixture.eventsRoot, eventName: 'Event', judgeFile,
+    readEventConfig: fixture.config.readEventConfig, inHouseFeatureStore
+  });
+  assert.equal(result.inHouseFeature.enabled, false);
+  assert.equal(result.judgeDatabaseApproval.approved, false);
+  assert.equal(result.readiness.find((check) =>
+    check.key === 'in-house-functionality-enabled').ready, false);
+  assert.match(result.judgeDatabaseApproval.message, /disabled by an Administrator/);
+});
+
 test('In-House assignments use the approved local roster and exclude uncertified entries', async (t) => {
   const fixture = await createEventFixture(t);
   fixture.config.writeEventConfig('Event', {
@@ -306,6 +326,8 @@ test('In-House assignments use the approved local roster and exclude uncertified
   });
   const liveFile = path.join(fixture.root, 'live-judges.db');
   const inHouseFile = path.join(fixture.root, 'in-house-judge-management-data', 'judges.db');
+  const featureStore = createInHouseJudgeFeatureStore(path.join(fixture.root, 'in-house-feature.json'));
+  featureStore.setEnabled(true, featureStore.get().revision, 'test-admin');
   await Promise.all([initializeJudgeDatabase(liveFile), initializeJudgeDatabase(inHouseFile)]);
   const eventDb = new sqlite3.Database(fixture.eventFile);
   await run(eventDb, `INSERT INTO competitors
@@ -330,11 +352,13 @@ test('In-House assignments use the approved local roster and exclude uncertified
   app.use('/api', createRingJudgeRouter({
     eventsRoot: fixture.eventsRoot,
     configurationStatus: () => ({ configurationLocked: false }),
-    judgeFile: (_name, config) => config.judgeDatabaseEnvironment === 'in-house' ? inHouseFile : liveFile
+    judgeFile: (_name, config) => config.judgeDatabaseEnvironment === 'in-house' ? inHouseFile : liveFile,
+    inHouseFeatureStore: featureStore
   }));
   app.use('/api', createJudgeAssignmentRouter({
     eventsRoot: fixture.eventsRoot,
-    judgeFile: (_name, config) => config.judgeDatabaseEnvironment === 'in-house' ? inHouseFile : liveFile
+    judgeFile: (_name, config) => config.judgeDatabaseEnvironment === 'in-house' ? inHouseFile : liveFile,
+    inHouseFeatureStore: featureStore
   }));
   const server = app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
@@ -347,6 +371,7 @@ test('In-House assignments use the approved local roster and exclude uncertified
   assert.equal(response.status, 409);
 
   await approveInHouseJudgeDb(inHouseFile, 'studio-coordinator', await getJudgeDatabaseRevision(inHouseFile));
+  featureStore.markApproved(featureStore.get().revision, 'studio-coordinator');
   response = await fetch(ringUrl);
   assert.equal(response.status, 200);
   response = await fetch(url);
@@ -354,6 +379,17 @@ test('In-House assignments use the approved local roster and exclude uncertified
   const candidates = (await response.json()).judges;
   assert.deepEqual(candidates.map((judge) => judge.associationId), ['HOUSE-1']);
   assert.equal(candidates[0].roles.center, true);
+
+  featureStore.setEnabled(false, featureStore.get().revision, 'test-admin');
+  assert.equal((await fetch(ringUrl)).status, 409);
+  assert.equal((await fetch(url)).status, 409);
+  featureStore.setEnabled(true, featureStore.get().revision, 'test-admin');
+  assert.equal((await fetch(ringUrl)).status, 409);
+  assert.equal((await fetch(url)).status, 409);
+  await approveInHouseJudgeDb(inHouseFile, 'studio-coordinator', await getJudgeDatabaseRevision(inHouseFile));
+  featureStore.markApproved(featureStore.get().revision, 'studio-coordinator');
+  assert.equal((await fetch(ringUrl)).status, 200);
+  assert.equal((await fetch(url)).status, 200);
 });
 
 test('Judge DB assessment applies competitor-size bands and red, yellow, and green thresholds', () => {

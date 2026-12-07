@@ -36,7 +36,8 @@ function isWorkspaceApiPath(pathname) {
 function createSimulationWorkspaceRouter({
   root,
   judgeDatabaseFile = DEFAULT_SIMULATION_JUDGE_DATABASE,
-  inHouseJudgeDatabaseFile = DEFAULT_IN_HOUSE_JUDGE_DATABASE
+  inHouseJudgeDatabaseFile = DEFAULT_IN_HOUSE_JUDGE_DATABASE,
+  inHouseFeatureStore
 }) {
   const router = express.Router();
   const workspaceRoot = path.resolve(root);
@@ -222,10 +223,19 @@ function createSimulationWorkspaceRouter({
   });
 
       router.get('/judge-management-environment', (_req, res) => {
-        res.json({
-          simulationConfigured: fs.existsSync(sharedJudgeFile),
-          inHouseConfigured: fs.existsSync(inHouseJudgeFile)
-        });
+        try {
+          const status = {
+            simulationConfigured: fs.existsSync(sharedJudgeFile),
+            inHouseConfigured: fs.existsSync(inHouseJudgeFile)
+          };
+          if (inHouseFeatureStore) status.inHouseFeature = inHouseFeatureStore.get();
+          return res.json(status);
+        } catch (error) {
+          console.error('Unable to read Judge Management environment status:', error);
+          return res.status(error.statusCode || 500).json({
+            error: error.statusCode ? error.message : 'Unable to read Judge Management environment status.'
+          });
+        }
       });
 
       router.post('/judge-management-environment/simulation', async (req, res) => {

@@ -14,7 +14,8 @@
     const pretty = (value) => ['SKTK', 'SCOREKEEPER', 'TIMEKEEPER'].includes(
       String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
     ) ? 'SK/TK' : String(value || '').replaceAll('_', ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
-    let data = null, busy = false, token = 0, editing = false, editId = null, baseline = '', aliasesBaseline = '', origin = 'judge-management';
+    let data = null, featureStatus = null, environmentStatus = null, busy = false, token = 0,
+      editing = false, editId = null, baseline = '', aliasesBaseline = '', origin = 'judge-management';
     const judgePanels = ['jmJudges', 'jmTesting', 'jmEligibility', 'jmExperience', 'jmCsvSettings', 'jmAdd', 'jmImport'];
     let hiddenPanelsBeforeSimulationSetup = null;
     let servicePackets = [];
@@ -229,6 +230,13 @@
         const environmentStatus = await request('/api/judge-management-environment');
         if (current !== token) return;
         updateEnvironmentControls(environmentStatus);
+        if (selectedEnvironment() === 'in-house' && !featureStatus.enabled) {
+          data = null;
+          hiddenPanelsBeforeSimulationSetup = new Set(judgePanels.filter((section) => !node(section).hidden));
+          for (const section of judgePanels) node(section).hidden = true;
+          notice('In-House functionality is disabled by an Administrator.', 'warn');
+          return false;
+        }
         if (selectedEnvironment() === 'simulation' && !environmentStatus.simulationConfigured) {
           data = null;
           hiddenPanelsBeforeSimulationSetup = new Set(judgePanels.filter((section) => !node(section).hidden));
@@ -262,6 +270,32 @@
       }
       setEnvironmentInUrl(node('jmEnvironment').value);
       return load();
+    });
+    node('jmInHouseFeatureToggle').addEventListener('click', async () => {
+      if (!featureStatus || !isAdministrator() || busy) return;
+      const enabled = !featureStatus.enabled;
+      const question = enabled
+        ? 'Enable In-House functionality? The shared roster must be reviewed and approved before it can be used.'
+        : 'Disable In-House functionality? Existing data will be preserved, and re-enabling will require a fresh roster approval.';
+      if (!confirm(question)) return;
+      busy = true;
+      updateEnvironmentControls(environmentStatus);
+      try {
+        const result = await request('/api/in-house-judge-feature', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled, revision: featureStatus.revision })
+        });
+        await load();
+        notice(result.enabled
+          ? 'In-House functionality is enabled. Approve the current roster before using it.'
+          : 'In-House functionality is disabled. Existing data has been preserved.', 'success');
+      } catch (error) {
+        notice(error.message, 'error');
+      } finally {
+        busy = false;
+        if (environmentStatus && featureStatus) updateEnvironmentControls(environmentStatus);
+      }
     });
     node('jmApproveInHouseDb').addEventListener('click', async () => {
       if (!data || selectedEnvironment() !== 'in-house' || !canManageJudges() || busy) return;
@@ -429,6 +463,8 @@
     function updateEnvironmentControls(status) {
       const administrator = isAdministrator(), manager = canManageJudges();
       const environment = selectedEnvironment();
+      environmentStatus = status;
+      featureStatus = status.inHouseFeature || { enabled: true, approvalRequired: false, revision: 0 };
       node('jmEnvironmentControls').hidden = !manager;
       node('jmEnvironment').value = environment;
       node('jmSimulationDateLabel').hidden = !administrator || environment !== 'simulation' || status.simulationConfigured;
@@ -436,6 +472,15 @@
       node('jmSimulationSetup').hidden = !administrator || environment !== 'simulation' || status.simulationConfigured;
       node('jmSimulationDelete').hidden = !administrator || environment !== 'simulation' || !status.simulationConfigured;
       node('jmSimulationDelete').disabled = busy;
+      node('jmInHouseFeatureControls').hidden = !administrator;
+      node('jmInHouseFeatureStatus').textContent = !featureStatus.enabled
+        ? 'In-House functionality is disabled. Enabling it requires a fresh roster approval.'
+        : featureStatus.approvalRequired
+          ? 'In-House functionality is enabled, but the roster must be approved before use.'
+          : 'In-House functionality is enabled. Disabling it will require a fresh roster approval before reuse.';
+      node('jmInHouseFeatureToggle').textContent = featureStatus.enabled
+        ? 'Disable In-House Functionality' : 'Enable In-House Functionality';
+      node('jmInHouseFeatureToggle').disabled = busy;
       if (!node('jmSimulationDate').value) node('jmSimulationDate').value = new Date().toISOString().slice(0, 10);
       if (!node('jmSimulationJudgeCount').value) node('jmSimulationJudgeCount').value = '180';
     }

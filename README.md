@@ -1646,7 +1646,11 @@ Simulation Judge DB, and is shared by production In-House events rather than
 created per event. Startup initializes its schema without adding sample judges.
 Administrators and Judging Coordinators can manually add, edit, and CSV-import
 the roster. Association IDs are required, as in the other Judge Management
-environments.
+environments. In-House functionality is disabled by default; an Administrator
+can enable or disable it from Judge Management, and the setting persists across
+restarts. When disabled, production In-House DB access and use are blocked while
+existing event and roster data are preserved. Re-enabling requires a fresh
+shared-roster approval before production use.
 
 Only an Administrator or Judging Coordinator may assign or change a judge's
 certification in this environment, and each change is recorded in its
@@ -1663,8 +1667,9 @@ makes the single approval stale; reapprove the roster once for all events. Each
 In-House tournament checklist checks this shared approval in addition to its
 normal registration, volunteer, ring-staffing, and assignment-approval checks.
 The approval record is stored alongside the shared In-House Judge DB; include it
-when backing up that environment. If the restored database revision differs from
-the recorded approval, reapprove the roster.
+and `in-house-judge-management-data/feature.json` when backing up that
+environment. If the restored database revision differs from the recorded
+approval, reapprove the roster.
 Simulation workspaces remain on the Simulation Judge DB even when their event
 scope is In-House, so they do not use this production approval gate.
 
@@ -1764,6 +1769,10 @@ endpoints:
 - `POST /api/judge-management/approval` with the In-House environment selected
   approves the current shared roster revision. The Judge Management response
   includes `inHouseApproval` with its current approval status.
+- `GET /api/judge-management-environment` includes the persisted
+  `inHouseFeature` status. `PUT /api/in-house-judge-feature` is Administrator-only
+  and accepts `{enabled, revision}`; changing the setting requires a new roster
+  approval before production In-House use.
 - Tournament setup assesses the Live DB count against the registered competitor
   total: 1-100 competitors uses red below 15, yellow at 15-24, and green at 25+;
   101-300 uses red below 42, yellow at 42-55, and green at 56+; 301-500 uses

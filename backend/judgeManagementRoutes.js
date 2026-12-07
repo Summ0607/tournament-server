@@ -314,13 +314,22 @@ function createJudgeManagementRouter({
   allowManualJudgeEntryForRequest = () => allowManualJudgeEntry,
   databaseLabel = allowSimulation ? 'Isolated simulation database' : 'Live Judge Management database',
   databaseLabelForRequest = () => databaseLabel,
-  servicePacketStore
+  servicePacketStore,
+  inHouseFeatureStore
 }) {
   const router = express.Router();
+  const featureStatus = () => inHouseFeatureStore?.get() || {
+    enabled: true, approvalRequired: false, revision: 0
+  };
   async function handle(req, res, operation, write = false) {
     let db;
     try {
       const today = date(currentDate(), 'Current date');
+      const judgeEnvironment = req.get('x-judge-environment') || 'live';
+      const currentFeatureStatus = featureStatus();
+      if (judgeEnvironment === 'in-house' && !currentFeatureStatus.enabled) {
+        throw invalid('In-House functionality is disabled by an Administrator.', 409);
+      }
       const requestFile = fileForRequest(req);
       if (typeof requestFile !== 'string' || !path.isAbsolute(requestFile)) {
         throw new Error('An absolute Judge Management database path is required.');
@@ -369,9 +378,8 @@ function createJudgeManagementRouter({
         });
         const eligibility = judges.map((judge) => evaluateEligibility(judge, tests, experience, today));
         const publicJudges = judges.map(({ dateOfBirth, ...judge }) => judge);
-        const judgeEnvironment = req.get('x-judge-environment') || 'live';
         const inHouseApproval = judgeEnvironment === 'in-house'
-          ? await inHouseJudgeDbApproval(requestFile, next.revision) : null;
+          ? await inHouseJudgeDbApproval(requestFile, next.revision, featureStatus()) : null;
         if (write) {
           await run(db, 'COMMIT');
           committed = true;
@@ -409,6 +417,9 @@ function createJudgeManagementRouter({
     (db, aliases, today) => operation(req, db, aliases, today, res.locals.accountSession?.account), write);
   router.get('/judge-management/status', async (req, res) => {
     try {
+      if (req.get('x-judge-environment') === 'in-house' && !featureStatus().enabled) {
+        throw invalid('In-House functionality is disabled by an Administrator.', 409);
+      }
       const requestFile = fileForRequest(req);
       if (typeof requestFile !== 'string' || !path.isAbsolute(requestFile)) {
         throw new Error('An absolute Judge Management database path is required.');
@@ -426,6 +437,10 @@ function createJudgeManagementRouter({
       if (req.get('x-judge-environment') !== 'in-house') {
         return res.status(400).json({ error: 'Select the In-House Judge DB before approving its roster.' });
       }
+      const currentFeatureStatus = featureStatus();
+      if (!currentFeatureStatus.enabled) {
+        return res.status(409).json({ error: 'Enable In-House functionality before approving its roster.' });
+      }
       const account = res.locals.accountSession?.account;
       const roles = account?.roles || [];
       if (!roles.some((role) => ['administrator', 'judging-coordinator'].includes(role))) {
@@ -440,11 +455,39 @@ function createJudgeManagementRouter({
         return res.status(403).json({ error: 'The authenticated account has no auditable user ID.' });
       }
       const approval = await approveInHouseJudgeDb(requestFile, approvedBy, req.body?.revision);
+      if (inHouseFeatureStore) inHouseFeatureStore.markApproved(currentFeatureStatus.revision, approvedBy);
       return res.json({ approved: true, ...approval });
     } catch (error) {
       if (!error.statusCode) console.error('Unable to approve the In-House Judge DB roster:', error);
       return res.status(error.statusCode || 500).json({
         error: error.statusCode ? error.message : 'Unable to approve the In-House Judge DB roster. Check the server log.'
+      });
+    }
+  });
+  router.get('/in-house-judge-feature', (_req, res) => {
+    try {
+      if (!inHouseFeatureStore) throw new Error('In-House feature settings are not configured.');
+      return res.json(featureStatus());
+    } catch (error) {
+      console.error('Unable to read In-House feature settings:', error);
+      return res.status(error.statusCode || 500).json({
+        error: error.statusCode ? error.message : 'Unable to read In-House feature settings.'
+      });
+    }
+  });
+  router.put('/in-house-judge-feature', (req, res) => {
+    try {
+      if (!inHouseFeatureStore) throw new Error('In-House feature settings are not configured.');
+      const account = res.locals.accountSession?.account;
+      if (!account?.roles?.includes('administrator')) {
+        return res.status(403).json({ error: 'Only Administrators may enable or disable In-House functionality.' });
+      }
+      const changedBy = String(account.userId || account.username || '').trim();
+      return res.json(inHouseFeatureStore.setEnabled(req.body?.enabled, req.body?.revision, changedBy));
+    } catch (error) {
+      if (!error.statusCode) console.error('Unable to update In-House feature settings:', error);
+      return res.status(error.statusCode || 500).json({
+        error: error.statusCode ? error.message : 'Unable to update In-House feature settings.'
       });
     }
   });

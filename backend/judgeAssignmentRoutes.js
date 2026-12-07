@@ -107,7 +107,7 @@ function validatePhase(phase, rings, judges, requireCompleteGup = false, phaseNa
 }
 function createJudgeAssignmentRouter({
   eventsRoot, judgeFile = DEFAULT_JUDGE_DATABASE, readActiveEvent = () => '', requireApproval = true,
-  judgeDatabaseEnvironment = 'live'
+  judgeDatabaseEnvironment = 'live', inHouseFeatureStore
 }) {
   const router = express.Router();
   const { readEventConfig, configurationStatus } = createEventConfigStore(eventsRoot, { judgeDatabaseEnvironment });
@@ -118,8 +118,10 @@ function createJudgeAssignmentRouter({
     const config = readEventConfig(name);
     const eventJudgeFile = typeof judgeFile === 'function' ? judgeFile(name, config) : judgeFile;
     if (config.scope === 'in-house' && config.judgeDatabaseEnvironment !== 'simulation') {
+      const featureStatus = inHouseFeatureStore?.get() || { enabled: true, approvalRequired: false };
+      if (!featureStatus.enabled) fail('In-House functionality is disabled by an Administrator.', 409);
       if (!eventJudgeFile) fail('The In-House Judge DB is required for this event.', 409);
-      await requireCurrentInHouseJudgeDbApproval(eventJudgeFile);
+      await requireCurrentInHouseJudgeDbApproval(eventJudgeFile, featureStatus);
     }
     const candidates = await assignmentCandidates({ eventFile, judgeFile: eventJudgeFile, config });
     const sourceRevision = crypto.createHash('sha256').update(JSON.stringify([config, candidates.judgeRevision,

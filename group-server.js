@@ -63,6 +63,7 @@ const {
 } = require('./db/judgeManagement');
 const { createJudgeManagementRouter } = require('./backend/judgeManagementRoutes');
 const { createJudgeServicePacketStore } = require('./backend/judgeServicePacket');
+const { createInHouseJudgeFeatureStore } = require('./backend/inHouseJudgeFeature');
 
 const app = express();
 const serverRuntimeState = {
@@ -83,13 +84,17 @@ const SURFACE_ENTRY_PATH = ACTIVE_SURFACE === 'adminProgress'
 // BASE CONSTANTS
 // ─────────────────────────────────────────────
 const ROOT_DIR = __dirname;
+const inHouseFeatureStore = createInHouseJudgeFeatureStore(
+  path.join(ROOT_DIR, 'in-house-judge-management-data', 'feature.json')
+);
 const judgeServicePacketStore = createJudgeServicePacketStore({
   root: path.join(ROOT_DIR, 'judge-management-data', 'service-packets')
 });
 const simulationWorkspaceRouter = createSimulationWorkspaceRouter({
   root: path.join(ROOT_DIR, 'simulation-workspaces'),
   judgeDatabaseFile: path.join(ROOT_DIR, 'simulation-judge-management-data', 'judges.db'),
-  inHouseJudgeDatabaseFile: IN_HOUSE_JUDGE_DATABASE
+  inHouseJudgeDatabaseFile: IN_HOUSE_JUDGE_DATABASE,
+  inHouseFeatureStore
 });
 const CONTROL_BOARD_DIR = path.join(ROOT_DIR, 'head-table');
 const DISCONNECT_AFTER_MS = 90 * 1000;
@@ -193,6 +198,7 @@ registerCoreMiddleware(app, {
       simulation: 'Simulation Judge Management (simulation-judge-management-data\\judges.db)',
       'in-house': 'In-House Judge Management (in-house-judge-management-data\\judges.db)'
     }[req.get('x-judge-environment')] || 'Live Judge Management (judge-management-data\\judges.db)'),
+    inHouseFeatureStore,
     servicePacketStore: judgeServicePacketStore,
     readActiveEvent,
     readEventConfig
@@ -265,8 +271,12 @@ app.use('/api', createSchoolRouter(path.join(ROOT_DIR, 'schools.json')));
 app.use('/api', createRankRouter(path.join(ROOT_DIR, 'ranks.json')));
 app.use('/api', createCompetitionSettingRouter({ eventsRoot: EVENTS_ROOT, configurationStatus }));
 app.use('/api', createTournamentResultRouter({ eventsRoot: EVENTS_ROOT, runsRoot: path.join(ROOT_DIR, 'simulator-runs') }));
-app.use('/api', createRingJudgeRouter({ eventsRoot: EVENTS_ROOT, configurationStatus, judgeFile: judgeDatabaseFileForEvent }));
-app.use('/api', createJudgeAssignmentRouter({ eventsRoot: EVENTS_ROOT, readActiveEvent, judgeFile: judgeDatabaseFileForEvent }));
+app.use('/api', createRingJudgeRouter({
+  eventsRoot: EVENTS_ROOT, configurationStatus, judgeFile: judgeDatabaseFileForEvent, inHouseFeatureStore
+}));
+app.use('/api', createJudgeAssignmentRouter({
+  eventsRoot: EVENTS_ROOT, readActiveEvent, judgeFile: judgeDatabaseFileForEvent, inHouseFeatureStore
+}));
 app.use('/api', createVolunteerRouter({ eventsRoot: EVENTS_ROOT, configurationStatus }));
 app.use('/api', createDivisionRouter({
   competitorStore: (eventName) => createCompetitorStore(resolveEventDbPath(eventName, { strict: !!String(eventName || '').trim() })),
@@ -306,7 +316,8 @@ app.use(createEventManagementRouter({
   normalizeTournamentScope,
   writeEventConfig,
   configurationStatus,
-  resetRun
+  resetRun,
+  inHouseFeatureStore
 }));
 
 app.use('/api', createRingRouter({

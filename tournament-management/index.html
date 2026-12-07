@@ -1686,6 +1686,7 @@
     #judgeManagementView .jm-environment-toolbar > [hidden] { display: none; }
     #judgeManagementView .jm-environment-toolbar > #jmSimulationSetup,
     #judgeManagementView .jm-environment-toolbar > #jmSimulationDelete { align-self: center; }
+    #judgeManagementView #jmInHouseFeatureControls { flex-basis: 100%; }
     #judgeAssignmentsView .actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 12px 0; }
     #judgeAssignmentsView .ja-plan-context { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding: 12px; border: 1px solid #748196; border-radius: 8px; background: #eef2f7; }
     #judgeAssignmentsView .ja-plan-context label { display: grid; gap: 4px; margin: 0; font-weight: 700; }
@@ -2377,6 +2378,10 @@
                 <label id="jmSimulationJudgeCountLabel" hidden>Simulation judge count<input id="jmSimulationJudgeCount" type="number" min="1" max="250" step="1" value="180"><small>1-250 judges; default 180</small></label>
                 <button type="button" id="jmSimulationSetup" hidden>Set Up Simulation Judge Pool</button>
                 <button type="button" id="jmSimulationDelete" class="danger" hidden>Delete Simulation Judge Pool</button>
+                <div id="jmInHouseFeatureControls" class="jm-panel" hidden>
+                  <p id="jmInHouseFeatureStatus" class="jm-note" role="status"></p>
+                  <button type="button" id="jmInHouseFeatureToggle"></button>
+                </div>
               </div>
               <section id="jmJudges" hidden>
                 <div class="jm-toolbar"><button type="button" id="jmImportJudges" class="db-import-primary" data-help="Open the focused Judge CSV import panel.">Import Judges</button><button type="button" id="jmAddJudge" class="db-secondary-action">Add Judge</button></div>

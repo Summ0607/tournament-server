@@ -5,6 +5,7 @@ const path = require('node:path');
 const { test } = require('node:test');
 const express = require('express');
 const { createSimulationWorkspaceRouter } = require('../backend/simulationWorkspaceRoutes');
+const { createInHouseJudgeFeatureStore } = require('../backend/inHouseJudgeFeature');
 
 async function serve(router) {
   const app = express();
@@ -32,6 +33,32 @@ async function setUpSimulationJudgeDatabase(base, date = '2040-01-15', judgeCoun
     date, ...(judgeCount === undefined ? {} : { judgeCount })
   });
 }
+
+test('Judge Management environment status exposes persisted In-House availability', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'judge-environment-status-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const featureStore = createInHouseJudgeFeatureStore(path.join(root, 'in-house-feature.json'));
+  const router = createSimulationWorkspaceRouter({
+    root: path.join(root, 'workspaces'),
+    judgeDatabaseFile: path.join(root, 'simulation', 'judges.db'),
+    inHouseJudgeDatabaseFile: path.join(root, 'in-house', 'judges.db'),
+    inHouseFeatureStore: featureStore
+  });
+  let service;
+  try {
+    service = await serve(router);
+    let status = await call(service.base, '/api/judge-management-environment');
+    assert.equal(status.data.inHouseFeature.enabled, false);
+    assert.equal(status.data.inHouseFeature.approvalRequired, true);
+    featureStore.setEnabled(true, status.data.inHouseFeature.revision, 'test-admin');
+    status = await call(service.base, '/api/judge-management-environment');
+    assert.equal(status.data.inHouseFeature.enabled, true);
+    assert.equal(status.data.inHouseFeature.approvalRequired, true);
+  } finally {
+    await router.closeSimulationServers();
+    if (service?.server.listening) await new Promise((resolve) => service.server.close(resolve));
+  }
+});
 
 test('simulated tournament location is saved in both workspace and event metadata', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'simulation-workspaces-'));

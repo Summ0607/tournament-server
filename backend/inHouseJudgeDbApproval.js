@@ -12,7 +12,9 @@ function approvalPath(judgeFile) {
   return path.join(path.dirname(judgeFile), APPROVAL_FILE);
 }
 
-async function inHouseJudgeDbApproval(judgeFile, databaseRevision) {
+async function inHouseJudgeDbApproval(judgeFile, databaseRevision, featureStatus = {}) {
+  const featureEnabled = featureStatus.enabled !== false;
+  const approvalRequired = featureStatus.approvalRequired === true;
   const validJudgeFile = typeof judgeFile === 'string' && path.isAbsolute(judgeFile);
   const file = validJudgeFile ? approvalPath(judgeFile) : '';
   const approval = file && fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
@@ -25,9 +27,13 @@ async function inHouseJudgeDbApproval(judgeFile, databaseRevision) {
   const currentDatabaseRevision = Number.isSafeInteger(databaseRevision)
     ? databaseRevision : validJudgeFile && fs.existsSync(judgeFile)
       ? await getJudgeDatabaseRevision(judgeFile) : null;
-  const approved = Boolean(approval && currentDatabaseRevision !== null &&
+  const approved = Boolean(featureEnabled && !approvalRequired && approval && currentDatabaseRevision !== null &&
     approval.judgeDatabaseRevision === currentDatabaseRevision);
-  const message = approved
+  const message = !featureEnabled
+    ? 'In-House functionality is disabled by an Administrator.'
+    : approvalRequired
+      ? 'An Administrator has enabled In-House functionality. A Judging Coordinator or Administrator must approve the current roster before it can be used.'
+      : approved
     ? `Approved by ${approval.approvedBy} on ${approval.approvedAt}.`
     : approval
       ? 'The shared In-House Judge DB changed after approval. An Administrator or Judging Coordinator must approve the current list again.'
@@ -61,8 +67,8 @@ async function approveInHouseJudgeDb(judgeFile, approvedBy, expectedRevision) {
   return approval;
 }
 
-async function requireCurrentInHouseJudgeDbApproval(judgeFile) {
-  const status = await inHouseJudgeDbApproval(judgeFile);
+async function requireCurrentInHouseJudgeDbApproval(judgeFile, featureStatus) {
+  const status = await inHouseJudgeDbApproval(judgeFile, undefined, featureStatus);
   if (!status.approved) {
     throw Object.assign(new Error(status.message), { statusCode: 409 });
   }

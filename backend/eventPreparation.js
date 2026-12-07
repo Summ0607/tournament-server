@@ -164,7 +164,7 @@ function assessJudgeDatabaseReadiness(competitorCount, judgeDatabase, environmen
 }
 
 async function buildTournamentReadiness({
-  eventsRoot, eventName, judgeFile, readEventConfig, judgeDatabaseStatus
+  eventsRoot, eventName, judgeFile, readEventConfig, judgeDatabaseStatus, inHouseFeatureStore
 }) {
   if (!validEventName(eventName)) fail('An explicit valid eventName is required.');
   const eventDir = path.join(eventsRoot, eventName);
@@ -185,13 +185,17 @@ async function buildTournamentReadiness({
   const environment = config.judgeDatabaseEnvironment || 'live';
   const database = judgeDatabaseStatus ?? (await getJudgeDatabaseStatus(judgeFile, environment));
   const inHouseProductionEvent = config.scope === 'in-house' && environment !== 'simulation';
+  const inHouseFeature = inHouseProductionEvent
+    ? inHouseFeatureStore?.get() || { enabled: true, approvalRequired: false }
+    : null;
   const inHouseApproval = inHouseProductionEvent
-    ? await inHouseJudgeDbApproval(database.available ? judgeFile : '')
+    ? await inHouseJudgeDbApproval(database.available ? judgeFile : '', undefined, inHouseFeature)
     : null;
   const databaseAvailable = database.available;
   let candidates = null;
   let judgeSourceRevision = '';
-  if (databaseAvailable && validDate(config.date)) {
+  if (databaseAvailable && validDate(config.date) &&
+      (!inHouseProductionEvent || inHouseFeature.enabled)) {
     candidates = await assignmentCandidates({ eventFile, judgeFile, config });
     judgeSourceRevision = currentJudgeAssignmentSourceRevision(config, candidates);
   }
@@ -237,9 +241,15 @@ async function buildTournamentReadiness({
     ];
   if (inHouseProductionEvent) {
     readiness.splice(3, 0, {
+      key: 'in-house-functionality-enabled',
+      label: 'In-House functionality is enabled by an Administrator',
+      ready: inHouseFeature.enabled,
+      message: inHouseFeature.enabled ? '' : inHouseApproval.message
+    });
+    readiness.splice(3, 0, {
       key: 'in-house-judge-database-approval',
       label: 'Shared In-House Judge DB roster is approved',
-      ready: inHouseApproval.approved,
+      ready: inHouseFeature.enabled && inHouseApproval.approved,
       message: inHouseApproval.message
     });
   }
@@ -247,7 +257,8 @@ async function buildTournamentReadiness({
     readiness,
     competitorCount: competitors.length,
     judgeDatabaseAssessment: assessJudgeDatabaseReadiness(competitors.length, database, environment),
-    judgeDatabaseApproval: inHouseApproval
+    judgeDatabaseApproval: inHouseApproval,
+    inHouseFeature
   };
 }
 
@@ -283,11 +294,11 @@ async function getJudgeDatabaseStatus(judgeFile, environment = 'live') {
 async function getTournamentReadinessSnapshot(options) {
   const config = options.readEventConfig(options.eventName);
   const judgeDatabase = await getJudgeDatabaseStatus(options.judgeFile, config.judgeDatabaseEnvironment || 'live');
-  const { readiness, competitorCount, judgeDatabaseAssessment, judgeDatabaseApproval } = await buildTournamentReadiness({
+  const { readiness, competitorCount, judgeDatabaseAssessment, judgeDatabaseApproval, inHouseFeature } = await buildTournamentReadiness({
     ...options,
     judgeDatabaseStatus: judgeDatabase
   });
-  return { readiness, competitorCount, judgeDatabaseAssessment, judgeDatabase, judgeDatabaseApproval };
+  return { readiness, competitorCount, judgeDatabaseAssessment, judgeDatabase, judgeDatabaseApproval, inHouseFeature };
 }
 
 module.exports = {
