@@ -14,6 +14,7 @@ const VIEW_ROLES = {
   'team-management': EVENT, 'team-settings': EVENT,
   'competition-types': EVENT, 'grand-champion-categories': EVENT, 'medal-points': EVENT,
   'in-house-judge-draft': JUDGING,
+  'official-judge-import': EVENT,
   volunteers: JUDGING, 'volunteer-types': EVENT, 'ring-judges': JUDGING, 'judge-assignments': JUDGING,
   'judge-management': ['administrator', 'judging-coordinator'],
   'judge-testing': ['administrator', 'judging-coordinator'],
@@ -67,6 +68,8 @@ rule('GET', /^\/api\/judge-management\/status$/, EVENT);
 rule('GET POST PUT', /^\/api\/judge-management(?:\/[^/]+(?:\/award)?|-settings|-import)?$/, ['administrator', 'judging-coordinator']);
 rule('GET', /^\/api\/in-house-judge-feature$/, JUDGING);
 rule('PUT', /^\/api\/in-house-judge-feature$/, ['administrator']);
+rule('GET POST', /^\/api\/live-judge-import-draft$/, JUDGING);
+rule('POST', /^\/api\/live-judge-import-draft\/publish$/, ['administrator', 'judging-coordinator']);
 rule('GET POST', /^\/api\/in-house-judge-draft(?:\/(?:start|import|judges))?$/, JUDGING);
 rule('DELETE', /^\/api\/in-house-judge-draft$/, JUDGING);
 rule('PUT', /^\/api\/in-house-judge-draft\/judges\/[a-f0-9-]{36}$/, JUDGING);

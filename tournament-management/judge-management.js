@@ -65,7 +65,8 @@
         ? 'Roster approved' : 'Approve shared In-House roster';
       node('jmAddJudge').hidden = data.manualJudgeEntryAllowed === false;
       node('jmResetDatabase').disabled = busy;
-      node('jmResetDatabase').hidden = Boolean(data.simulationMode);
+      node('jmResetDatabase').hidden = Boolean(data.simulationMode) || data.manualJudgeEntryAllowed === false;
+      node('jmDelete').hidden = data.manualJudgeEntryAllowed === false;
       const text = node('jmSearch').value.trim().toLowerCase();
       const status = node('jmFilterStatus').value, school = node('jmFilterSchool').value;
       const certification = node('jmFilterCertification').value, days = node('jmFilterExpiration').value;
@@ -78,7 +79,7 @@
           (!certification || j.certification === certification) && (!days || expiry && expiry <= end);
       });
       visibleJudges = rows;
-      node('jmBody').innerHTML = rows.map((j) => `<tr><td><input type="checkbox" data-jm-select="${j.id}" aria-label="Select ${esc(j.firstName)} ${esc(j.lastName)}" ${selected.has(j.id) ? 'checked' : ''}></td><td><button type="button" data-jm-edit="${j.id}">Edit</button></td><td>${esc(j.associationId)}</td><td>${esc(j.lastName)}</td><td>${esc(j.firstName)}</td><td>${esc(j.school)}</td><td>${esc((data.ranks || []).find((rank) => rank.code === j.rank)?.label || j.rank || '')}</td><td>${esc(label(j.certification))}</td><td>${esc(j.expiration)}</td><td>${esc(j.status)}</td></tr>`).join('') || '<tr><td colspan="10">No matching judges.</td></tr>';
+      node('jmBody').innerHTML = rows.map((j) => `<tr><td><input type="checkbox" data-jm-select="${j.id}" aria-label="Select ${esc(j.firstName)} ${esc(j.lastName)}" ${selected.has(j.id) ? 'checked' : ''}></td><td>${data.manualJudgeEntryAllowed === false ? 'Import-only' : `<button type="button" data-jm-edit="${j.id}">Edit</button>`}</td><td>${esc(j.associationId)}</td><td>${esc(j.lastName)}</td><td>${esc(j.firstName)}</td><td>${esc(j.school)}</td><td>${esc((data.ranks || []).find((rank) => rank.code === j.rank)?.label || j.rank || '')}</td><td>${esc(label(j.certification))}</td><td>${esc(j.expiration)}</td><td>${esc(j.status)}</td></tr>`).join('') || '<tr><td colspan="10">No matching judges.</td></tr>';
       node('jmCount').textContent = `${rows.length} of ${data.judges.length} judges`;
       const history = (data.certificationHistory || []).filter((entry) => Number(entry.judgeId) === Number(editId));
       node('jmCertificationAudit').hidden = data.judgeEnvironment !== 'in-house' || !editing;

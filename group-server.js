@@ -65,6 +65,7 @@ const { createJudgeManagementRouter } = require('./backend/judgeManagementRoutes
 const { createJudgeServicePacketStore } = require('./backend/judgeServicePacket');
 const { createInHouseJudgeFeatureStore } = require('./backend/inHouseJudgeFeature');
 const { createInHouseJudgeDraftStore } = require('./backend/inHouseJudgeDraft');
+const { createLiveJudgeImportDraftStore } = require('./backend/liveJudgeImportDraft');
 
 const app = express();
 const serverRuntimeState = {
@@ -90,6 +91,9 @@ const inHouseFeatureStore = createInHouseJudgeFeatureStore(
 );
 const inHouseDraftStore = createInHouseJudgeDraftStore(
   path.join(ROOT_DIR, 'in-house-judge-management-data', 'draft.json')
+);
+const liveImportDraftStore = createLiveJudgeImportDraftStore(
+  path.join(ROOT_DIR, 'judge-management-data', 'live-import-draft.json')
 );
 const judgeServicePacketStore = createJudgeServicePacketStore({
   root: path.join(ROOT_DIR, 'judge-management-data', 'service-packets')
@@ -205,6 +209,7 @@ registerCoreMiddleware(app, {
     inHouseJudgeDatabaseFile: IN_HOUSE_JUDGE_DATABASE,
     inHouseFeatureStore,
     inHouseDraftStore,
+    liveImportDraftStore,
     servicePacketStore: judgeServicePacketStore,
     readActiveEvent,
     readEventConfig

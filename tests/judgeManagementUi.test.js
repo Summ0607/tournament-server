@@ -246,7 +246,7 @@ test('completed-service attestation uses the shared inline checkbox layout', () 
   assert.match(html, /coordinators must verify it separately/);
 });
 
-test('CSV import clears stale errors, returns to the refreshed list, and keeps reset feedback quiet', async () => {
+test('Live CSV import clears stale errors and keeps the judge roster import-only', async () => {
   const fs = require('node:fs'), path = require('node:path');
   const html = fs.readFileSync(path.join(__dirname, '..', 'tournament-management', 'index.html'), 'utf8');
   const importSection = html.match(/<section id="jmImport" hidden>([\s\S]*?)<\/section>/)?.[1] || '';
@@ -264,7 +264,6 @@ test('CSV import clears stale errors, returns to the refreshed list, and keeps r
   assert.match(judgeList, /class="jm-danger-actions"[\s\S]*id="jmResetDatabase"[\s\S]*<\/div>/);
 
   const nodes = new Map(), calls = [], shownPanels = [];
-  let resetPhrase = null;
   const node = (id) => {
     if (!nodes.has(id)) nodes.set(id, {
       value: '', innerHTML: '', textContent: '', handlers: {}, files: [], disabled: false,
@@ -282,7 +281,7 @@ test('CSV import clears stale errors, returns to the refreshed list, and keeps r
   const updated = { ...state, revision: 2, judges: [judge], added: 1, updated: 0 };
   const cleared = { ...state, revision: 3 };
   const workspace = create({ document: { getElementById: node }, confirm: () => true,
-    prompt: () => resetPhrase, showPanel: (...args) => shownPanels.push(args),
+    prompt: () => null, showPanel: (...args) => shownPanels.push(args),
     request: async (url, options) => {
       calls.push({ url, options });
       return url === '/api/judge-management' ? state : url === '/api/judge-management/reset' ? cleared : updated;
@@ -306,24 +305,12 @@ test('CSV import clears stale errors, returns to the refreshed list, and keeps r
   assert.equal(node('jmNotice').textContent, '', 'the refreshed list replaces the persistent success banner');
   assert.deepEqual(shownPanels.at(-1), ['jmJudges', 'Judges'], 'successful import returns to the refreshed judge list');
   assert.match(node('jmBody').innerHTML, /NEW-1/);
+  assert.match(node('jmBody').innerHTML, /Import-only/);
   assert.equal(node('jmCsv').value, '');
-  node('jmSelectAll').checked = true;
-  node('jmSelectAll').handlers.change();
-  assert.equal(node('jmSelectAll').checked, true);
-  assert.equal(node('jmDelete').disabled, false);
-  await node('jmDelete').handlers.click();
-  assert.equal(calls.at(-1).url, '/api/judge-management/delete');
-  assert.deepEqual(JSON.parse(calls.at(-1).options.body).ids, [1]);
-
-  const beforeCancel = calls.length;
-  await node('jmResetDatabase').handlers.click();
-  assert.equal(calls.length, beforeCancel, 'cancelling the confirmation must not send a reset');
-  resetPhrase = 'CLEAR ALL JUDGES';
-  await node('jmResetDatabase').handlers.click();
-  assert.equal(calls.at(-1).url, '/api/judge-management/reset');
-  assert.equal(JSON.parse(calls.at(-1).options.body).confirmation, 'CLEAR ALL JUDGES');
-  assert.equal(node('jmNotice').textContent, '', 'the empty roster reflects reset completion without a green banner');
-  assert.doesNotMatch(node('jmBody').innerHTML, /NEW-1/);
+  assert.equal(node('jmDelete').hidden, true);
+  assert.equal(node('jmResetDatabase').hidden, true);
+  assert.equal(calls.some((call) => call.url === '/api/judge-management/delete'), false);
+  assert.equal(calls.some((call) => call.url === '/api/judge-management/reset'), false);
 });
 
 test('tablet service intake imports packets only as pending experience', async () => {

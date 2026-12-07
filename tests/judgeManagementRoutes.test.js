@@ -77,6 +77,16 @@ test('Judge Management selects the requested shared database without mixing reco
   });
   assert.equal(liveCreate.status, 403);
   assert.match(liveCreate.data.error, /CSV import/);
+  for (const [endpoint, method, body] of [
+    ['/judge-management/1', 'PUT', { revision: 0, judge: {} }],
+    ['/judge-management/1/award', 'POST', { revision: 0, grantedAt: '2040-01-15' }],
+    ['/judge-management/delete', 'POST', { revision: 0, ids: [1] }],
+    ['/judge-management/reset', 'POST', { revision: 0, confirmation: 'CLEAR ALL JUDGES' }]
+  ]) {
+    const response = await request(endpoint, 'live', method, body);
+    assert.equal(response.status, 403, `${method} ${endpoint} must remain import-only`);
+    assert.match(response.data.error, /Live Judge DB is import-only/);
+  }
   const created = await request('/judge-management', 'simulation', 'POST', {
     revision: simulation.data.revision,
     judge: {
