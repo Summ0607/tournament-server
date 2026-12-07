@@ -92,6 +92,76 @@ test('Simulation judge-pool setup restores the list and deletion stays in Simula
   assert.equal(node('jmJudges').hidden, false, 'switching back to Live restores the selected panel');
 });
 
+test('In-House roster approval is managed once from Judge Management', async (t) => {
+  const previousGlobals = {
+    BrowserSession: global.BrowserSession, location: global.location, history: global.history
+  };
+  global.BrowserSession = { hasRole: (role) => role === 'judging-coordinator' };
+  global.location = { href: 'https://tournament.test/tournament-management?view=judge-management&judgeEnvironment=in-house' };
+  global.history = {
+    replaceState(_state, _title, url) {
+      global.location.href = new URL(url, global.location.href).href;
+    }
+  };
+  t.after(() => {
+    for (const [name, value] of Object.entries(previousGlobals)) {
+      if (value === undefined) delete global[name];
+      else global[name] = value;
+    }
+  });
+
+  const nodes = new Map(), calls = [];
+  const node = (id) => {
+    if (!nodes.has(id)) nodes.set(id, {
+      value: '', innerHTML: '', textContent: '', handlers: {}, hidden: false, disabled: false,
+      addEventListener(name, fn) { this.handlers[name] = fn; },
+      setAttribute() {}, querySelectorAll() { return []; }
+    });
+    return nodes.get(id);
+  };
+  for (const panel of ['jmJudges', 'jmTesting', 'jmEligibility', 'jmExperience', 'jmCsvSettings', 'jmAdd', 'jmImport']) {
+    node(panel).hidden = panel !== 'jmJudges';
+  }
+  const judge = {
+    id: 1, associationId: 'STUDIO-1', firstName: 'Studio', lastName: 'Judge',
+    school: 'Studio', rank: 'D1', certification: 'UNCERTIFIED', expiration: '', status: 'Active'
+  };
+  let approved = false;
+  const state = {
+    asOf: '2026-12-07', revision: 4, aliases: defaults, ranks: judgeRankOptions(),
+    certificationLevels: certificationLevels(), judges: [judge], tests: [], experience: [], eligibility: [],
+    simulationMode: false, judgeEnvironment: 'in-house', manualJudgeEntryAllowed: true,
+    inHouseApproval: { approved: false, message: 'Approve the shared roster before using it.' }
+  };
+  const workspace = create({
+    document: { getElementById: node }, confirm: () => true, showPanel() {},
+    request: async (url, options) => {
+      calls.push({ url, options });
+      if (url === '/api/judge-management-environment') {
+        return { simulationConfigured: false, inHouseConfigured: true };
+      }
+      if (url === '/api/judge-management/approval') {
+        approved = true;
+        return { approved: true };
+      }
+      return approved
+        ? { ...state, inHouseApproval: { approved: true, message: 'Approved by studio-coordinator.' } }
+        : state;
+    }
+  });
+  await workspace.load();
+  assert.equal(node('jmInHouseApproval').hidden, false);
+  assert.equal(node('jmInHouseApprovalStatus').textContent, 'Approve the shared roster before using it.');
+  assert.equal(node('jmApproveInHouseDb').disabled, false);
+
+  await node('jmApproveInHouseDb').handlers.click();
+  const approvalRequest = calls.find((call) => call.url === '/api/judge-management/approval');
+  assert.equal(approvalRequest.options.method, 'POST');
+  assert.deepEqual(JSON.parse(approvalRequest.options.body), { revision: 4 });
+  assert.equal(node('jmInHouseApprovalStatus').textContent, 'Approved by studio-coordinator.');
+  assert.equal(node('jmApproveInHouseDb').disabled, true);
+});
+
 test('Judge pool selector uses event-type labels and aligns its control row', () => {
   const fs = require('node:fs'), path = require('node:path');
   const html = fs.readFileSync(path.join(__dirname, '..', 'tournament-management', 'index.html'), 'utf8');

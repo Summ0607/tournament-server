@@ -157,7 +157,7 @@ function createRingJudgeRouter({ eventsRoot, configurationStatus, judgeFile }) {
         const eventJudgeFile = typeof judgeFile === 'function' ? judgeFile(name, config) : judgeFile;
         if (config.scope === 'in-house' && config.judgeDatabaseEnvironment !== 'simulation') {
           if (!eventJudgeFile) fail('The In-House Judge DB is required for this event.', 409);
-          await requireCurrentInHouseJudgeDbApproval(eventsRoot, name, eventJudgeFile);
+          await requireCurrentInHouseJudgeDbApproval(eventJudgeFile);
         }
         const writable = () => {
           const status = configurationStatus(name);

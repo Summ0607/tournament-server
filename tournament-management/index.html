@@ -304,6 +304,7 @@
     .db-danger-primary:hover { border-color: #7f0018; background: #8f1023; }
     .db-import-primary:disabled, .db-secondary-action:disabled, .db-danger-action:disabled, .db-danger-primary:disabled { opacity: .5; cursor: default; }
     #judgeManagementView .jm-panel { border: 1px solid var(--line); background: var(--panel); border-radius: 5px; padding: 16px; margin-bottom: 14px; }
+    #judgeManagementView #jmInHouseApproval[hidden] { display: none; }
     #judgeManagementView .jm-filters, #judgeManagementView .jm-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
     #judgeManagementView .jm-filters { grid-template-columns: 300px 140px 190px 220px 180px auto; justify-content: start; gap: 6px; align-items: end; }
     #judgeManagementView .jm-filters label { min-width: 0; gap: 2px; }
@@ -2380,6 +2381,11 @@
               <section id="jmJudges" hidden>
                 <div class="jm-toolbar"><button type="button" id="jmImportJudges" class="db-import-primary" data-help="Open the focused Judge CSV import panel.">Import Judges</button><button type="button" id="jmAddJudge" class="db-secondary-action">Add Judge</button></div>
                 <p id="jmDataSource" class="jm-note" role="status"></p>
+                <div id="jmInHouseApproval" class="jm-panel" hidden>
+                  <p id="jmInHouseApprovalStatus" class="jm-note" role="status"></p>
+                  <button type="button" id="jmApproveInHouseDb">Approve shared In-House roster</button>
+                  <p class="jm-note">Approval applies to all production In-House tournaments. Any roster change requires reapproval.</p>
+                </div>
                 <div class="jm-danger-actions"><span><strong>Database-wide reset</strong><br><span class="jm-note">Clears judge, testing, and service-history records; CSV import settings remain.</span></span><button type="button" id="jmResetDatabase" class="db-danger-primary">Reset Judge Database</button></div>
                 <div class="jm-panel"><div class="jm-filters">
                   <label>Search name or WTSDA ID<input id="jmSearch" type="search"></label>
@@ -3108,7 +3114,7 @@
         { key: 'validated-judging-volunteer', title: 'Judging volunteer match', detail: 'Confirm at least one Judging volunteer matches a qualified record in the Live Judge DB.', view: 'ring-judges', action: 'Review Candidates' },
         { key: 'assigned-ring-judges', title: 'Ring judge assignments', detail: 'Fully staff at least half of the configured rings in each phase, then save the current assignment plan. Complete or clear any partially staffed rings.', view: 'judge-assignments', action: 'Open Judge Assignments' },
         { key: 'judge-approval', title: 'Coordinator approval', detail: 'Submit the current ring assignment schedule for Judging Coordinator approval.', view: 'judge-assignments', action: 'Review Approval' },
-        { key: 'in-house-judge-database-approval', title: 'In-House Judge DB approval', detail: 'An Administrator or Judging Coordinator must approve the current In-House Judge DB roster for this event.', view: 'judge-management', action: 'Approve roster for this event' }
+        { key: 'in-house-judge-database-approval', title: 'In-House Judge DB approval', detail: 'Approve the shared In-House Judge DB roster once in Judge Management before using it for production In-House tournaments.', view: 'judge-management', action: 'Open Judge Management' }
       ];
 
       function renderTournamentOverview() {
@@ -3193,12 +3199,7 @@
             ? judgeDatabaseAssessment?.message || state.judgeDatabaseStatusError || item.detail
             : check?.message || item.detail;
           const canOpen = !window.BrowserSession || window.BrowserSession.canView(item.view);
-          const canApproveInHouseDb = item.key === 'in-house-judge-database-approval' &&
-            (!window.BrowserSession || window.BrowserSession.hasRole('administrator') ||
-              window.BrowserSession.hasRole('judging-coordinator'));
-          const action = canApproveInHouseDb && !ready
-            ? `<button type="button" data-approve-in-house-judge-db${state.readinessLoading ? ' disabled' : ''}>${gbEsc(check?.ready === false && readinessData?.judgeDatabaseApproval?.approved ? 'Reapprove updated roster' : item.action)}</button>`
-            : `<button type="button" data-readiness-view="${gbEsc(item.view)}"${canOpen ? '' : ' disabled'}>${gbEsc(item.action)}</button>`;
+          const action = `<button type="button" data-readiness-view="${gbEsc(item.view)}"${canOpen ? '' : ' disabled'}>${gbEsc(item.action)}</button>`;
           const title = isDatabase && isInHouseEvent ? 'In-House Judge DB' : item.title;
           return `<li class="tournament-readiness-item" data-state="${stateName}">
             <div><strong>${gbEsc(title)}</strong><p>${gbEsc(detail)}</p></div>
@@ -4095,23 +4096,7 @@
       manageSelectedEventBtn.addEventListener('click', () => {
         manageSelectedEvent().catch((error) => showNotice(error.message, 'error'));
       });
-      tournamentReadinessListEl.addEventListener('click', async (event) => {
-        const approveButton = event.target?.closest?.('[data-approve-in-house-judge-db]');
-        if (approveButton && !approveButton.disabled) {
-          approveButton.disabled = true;
-          try {
-            await fetchJson('/api/events/judge-database-approval', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ eventName: state.selectedEventName })
-            });
-            await refreshTournamentReadiness(state.selectedEventName);
-            showNotice('The In-House Judge DB roster is approved for this event.', 'success');
-          } catch (error) {
-            showNotice(error.message, 'error');
-          }
-          return;
-        }
+      tournamentReadinessListEl.addEventListener('click', (event) => {
         const button = event.target?.closest?.('[data-readiness-view]');
         if (!button || button.disabled) return;
         const view = button.getAttribute('data-readiness-view');

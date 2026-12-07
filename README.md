@@ -1656,13 +1656,15 @@ Judge DB. Unknown or Uncertified entries may remain on the roster, but are not
 eligible for ring assignment. Roster approval does not grant certification or
 approve the event's ring-judge assignment schedule.
 
-Before a production In-House tournament can be activated, an Administrator or
-Judging Coordinator must approve the current shared roster for that specific
-event. The approval records the database revision. Any later roster change
-invalidates that event's approval, requiring reapproval; other events' approvals
-are independently checked against the shared revision. This event-specific
-approval is an additional readiness requirement, alongside the normal
-registration, volunteer, ring-staffing, and assignment-approval checks.
+An Administrator or Judging Coordinator approves the shared roster once in
+**Judge Management → Judges → In-House**. That approval applies to all production
+In-House tournaments and records the database revision. Any later roster change
+makes the single approval stale; reapprove the roster once for all events. Each
+In-House tournament checklist checks this shared approval in addition to its
+normal registration, volunteer, ring-staffing, and assignment-approval checks.
+The approval record is stored alongside the shared In-House Judge DB; include it
+when backing up that environment. If the restored database revision differs from
+the recorded approval, reapprove the roster.
 Simulation workspaces remain on the Simulation Judge DB even when their event
 scope is In-House, so they do not use this production approval gate.
 
@@ -1759,14 +1761,17 @@ endpoints:
   The `x-judge-environment` header selects `simulation` or `in-house`;
   without it, the Live DB is selected. Errors verifying an existing database
   return an error response rather than reporting it as absent.
+- `POST /api/judge-management/approval` with the In-House environment selected
+  approves the current shared roster revision. The Judge Management response
+  includes `inHouseApproval` with its current approval status.
 - Tournament setup assesses the Live DB count against the registered competitor
   total: 1-100 competitors uses red below 15, yellow at 15-24, and green at 25+;
   101-300 uses red below 42, yellow at 42-55, and green at 56+; 301-500 uses
   red below 70, yellow at 70-87, and green at 88+; 501+ uses red below 120,
   yellow at 120-149, and green at 150+. Missing or empty databases and red
   counts block activation; yellow counts warn but allow it. Production In-House
-  events have no Live DB size threshold; their separate requirement is current
-  event-specific approval of the shared In-House DB roster.
+  events have no Live DB size threshold; they require a current approval of the
+  shared In-House DB roster.
 - `GET /api/judge-management/profile?associationId=...` returns
   `{asOf, revision, judge, tests, experience, eligibility}` for one member,
   case-insensitively. DOB remains private; unknown members return 404.
@@ -2210,9 +2215,10 @@ tournament opens its setup overview on the Events page. The overview checklist
 links to the existing NAV workflows for competitors, saved divisions, volunteers,
 judge candidate review, ring assignments, and coordinator approval; it also
 reports whether the applicable Judge DB is present in this Event Management
-System. Production In-House tournaments additionally require an Administrator
-or Judging Coordinator to approve the current In-House Judge DB roster for that
-event. Any shared roster edit makes that event approval stale until reapproved.
+System. Production In-House tournaments additionally require a current approval
+of the shared In-House Judge DB roster. Approve once in Judge Management; any
+shared roster edit makes that approval stale for all In-House tournaments until
+the roster is reapproved there.
 The Simulation DB is used instead for simulated workspaces, including those
 whose event scope is In-House.
 That database-presence status is separate from checking individual volunteer

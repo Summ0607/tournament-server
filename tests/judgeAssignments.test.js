@@ -7,6 +7,7 @@ const express = require('express');
 const sqlite3 = require('sqlite3');
 const initializeDatabase = require('../db/init');
 const { initializeJudgeDatabase, getJudgeDatabaseRevision } = require('../db/judgeManagement');
+const { approveInHouseJudgeDb } = require('../backend/inHouseJudgeDbApproval');
 const { createJudgeManagementRouter } = require('../backend/judgeManagementRoutes');
 const { createJudgeAssignmentRouter, canServe, validatePhase } = require('../backend/judgeAssignmentRoutes');
 const { createRingJudgeRouter } = require('../backend/ringJudgeRoutes');
@@ -17,16 +18,8 @@ const { ageOnDate } = require('../backend/tournamentAge');
 const { apiRoles, isTabletEndpoint } = require('../backend/browserPermissions');
 const run = (db, sql, args = []) => new Promise((resolve, reject) => db.run(sql, args, (error) => error ? reject(error) : resolve()));
 
-async function approveInHouseDb(eventsRoot, eventName, judgeFile) {
-  const approval = {
-    version: 1,
-    eventName,
-    judgeDatabaseRevision: await getJudgeDatabaseRevision(judgeFile),
-    approvedBy: 'test-coordinator',
-    approvedAt: new Date().toISOString()
-  };
-  fs.writeFileSync(path.join(eventsRoot, eventName, 'in-house-judge-db-approval.json'),
-    JSON.stringify(approval));
+async function approveInHouseDb(judgeFile) {
+  await approveInHouseJudgeDb(judgeFile, 'test-coordinator', await getJudgeDatabaseRevision(judgeFile));
 }
 
 async function setup(t, { requireApproval = true } = {}) {
@@ -494,7 +487,7 @@ test('Gup competitors who volunteer for SK/TK are unavailable only in Gup phases
   const configPath = path.join(eventsRoot, 'A', 'event-config.json');
   const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
   fs.writeFileSync(configPath, JSON.stringify({ ...config, scope: 'in-house' }));
-  await approveInHouseDb(eventsRoot, 'A', judgeFile);
+  await approveInHouseDb(judgeFile);
   data = (await request(url)).data;
   const inHouseGup = phase(data, [candidate.id], 'gup', 1);
   const rejectedInHouse = await request('/judge-assignments/auto?eventName=A', 'POST', {
@@ -509,7 +502,7 @@ test('In-House competitor approval adds only to Ring Judges and never assigns un
   const configFile = path.join(eventsRoot, 'A', 'event-config.json');
   const config = JSON.parse(fs.readFileSync(configFile, 'utf8'));
   fs.writeFileSync(configFile, JSON.stringify({ ...config, scope: 'in-house' }));
-  await approveInHouseDb(eventsRoot, 'A', judgeFile);
+  await approveInHouseDb(judgeFile);
   const db = new sqlite3.Database(eventFile);
   try {
     await run(db, `INSERT INTO competitors(id,firstName,lastName,associationNumber,rank,age,ageAsOf)

@@ -8,6 +8,10 @@ const { normalizeRank } = require('../db/rankNormalization');
 const { CSV_HEADER_ALIASES, createCsvHeaderMapper, inspectMappedCsvHeaders, normalizeCsvHeader } = require('../db/csvHeaderAliases');
 const { normalizeCertification, normalizeExperienceRole, certificationLevels, judgeRankOptions, JUDGE_RANKS, isJudgeRank } = require('../db/judgeCertification');
 const { getJudgeDatabasePresence } = require('../db/judgeManagement');
+const {
+  approveInHouseJudgeDb,
+  inHouseJudgeDbApproval
+} = require('./inHouseJudgeDbApproval');
 const { validDate } = require('./tournamentAge');
 const { actualServiceRoles, eventIdFor, flaggedReplacements } = require('./judgeServicePacket');
 
@@ -365,17 +369,21 @@ function createJudgeManagementRouter({
         });
         const eligibility = judges.map((judge) => evaluateEligibility(judge, tests, experience, today));
         const publicJudges = judges.map(({ dateOfBirth, ...judge }) => judge);
+        const judgeEnvironment = req.get('x-judge-environment') || 'live';
+        const inHouseApproval = judgeEnvironment === 'in-house'
+          ? await inHouseJudgeDbApproval(requestFile, next.revision) : null;
         if (write) {
           await run(db, 'COMMIT');
           committed = true;
         }
         if (afterCommit) await afterCommit();
         const payload = { asOf: today, revision: next.revision, simulationMode: simulationAllowed,
-          judgeEnvironment: req.get('x-judge-environment') || 'live',
+          judgeEnvironment,
           manualJudgeEntryAllowed: allowManualJudgeEntryForRequest(req), databaseLabel: activeDatabaseLabel,
           aliases: Object.keys(JSON.parse(next.aliases)).length ? JSON.parse(next.aliases) : defaults,
           judges: publicJudges, tests, experience, eligibility, certificationHistory,
-          certificationLevels: certificationLevels(), ranks: judgeRankOptions(), ...extra };
+          certificationLevels: certificationLevels(), ranks: judgeRankOptions(),
+          ...(inHouseApproval ? { inHouseApproval } : {}), ...extra };
         if (req.path === '/judge-management/profile') {
           const judge = publicJudges.find((row) => row.associationId.toUpperCase() === String(req.query.associationId || '').trim().toUpperCase());
           if (!judge) throw invalid('Judge not found by Association ID.', 404);
@@ -410,6 +418,33 @@ function createJudgeManagementRouter({
       console.error('Unable to verify Judge Management database status:', error);
       return res.status(error.statusCode || 500).json({
         error: error.statusCode ? error.message : 'Unable to verify Judge Management database status. Check the server log.'
+      });
+    }
+  });
+  router.post('/judge-management/approval', async (req, res) => {
+    try {
+      if (req.get('x-judge-environment') !== 'in-house') {
+        return res.status(400).json({ error: 'Select the In-House Judge DB before approving its roster.' });
+      }
+      const account = res.locals.accountSession?.account;
+      const roles = account?.roles || [];
+      if (!roles.some((role) => ['administrator', 'judging-coordinator'].includes(role))) {
+        return res.status(403).json({ error: 'Only Administrators and Judging Coordinators may approve the In-House Judge DB roster.' });
+      }
+      const requestFile = fileForRequest(req);
+      if (typeof requestFile !== 'string' || !path.isAbsolute(requestFile)) {
+        throw new Error('An absolute Judge Management database path is required.');
+      }
+      const approvedBy = String(account.userId || account.username || '').trim();
+      if (!approvedBy) {
+        return res.status(403).json({ error: 'The authenticated account has no auditable user ID.' });
+      }
+      const approval = await approveInHouseJudgeDb(requestFile, approvedBy, req.body?.revision);
+      return res.json({ approved: true, ...approval });
+    } catch (error) {
+      if (!error.statusCode) console.error('Unable to approve the In-House Judge DB roster:', error);
+      return res.status(error.statusCode || 500).json({
+        error: error.statusCode ? error.message : 'Unable to approve the In-House Judge DB roster. Check the server log.'
       });
     }
   });

@@ -186,7 +186,7 @@ async function buildTournamentReadiness({
   const database = judgeDatabaseStatus ?? (await getJudgeDatabaseStatus(judgeFile, environment));
   const inHouseProductionEvent = config.scope === 'in-house' && environment !== 'simulation';
   const inHouseApproval = inHouseProductionEvent
-    ? await inHouseJudgeDbApproval(eventsRoot, eventName, database.available ? judgeFile : '')
+    ? await inHouseJudgeDbApproval(database.available ? judgeFile : '')
     : null;
   const databaseAvailable = database.available;
   let candidates = null;
@@ -238,7 +238,7 @@ async function buildTournamentReadiness({
   if (inHouseProductionEvent) {
     readiness.splice(3, 0, {
       key: 'in-house-judge-database-approval',
-      label: 'In-House Judge DB list is approved for this event',
+      label: 'Shared In-House Judge DB roster is approved',
       ready: inHouseApproval.approved,
       message: inHouseApproval.message
     });

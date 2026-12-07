@@ -260,9 +260,6 @@ async function loadPage(options = {}) {
           activeEvent = JSON.parse(init.body).eventName;
           data = { ok: true, activeEvent };
           break;
-        case '/api/events/judge-database-approval':
-          data = { approved: true };
-          break;
         case '/api/events/config':
           if (options.failEventMetadata === name) return { ok: false, json: async () => ({ error: 'Metadata unavailable' }) };
           data = { eventConfig: configs.get(name), dbExists: name === winter ? dbExists : false,
@@ -2083,7 +2080,7 @@ test('tournament selection and creation converge on the readiness overview', asy
       { key: 'in-house-judge-database-approval', ready: false }
     ],
     judgeDatabase: { exists: true, available: true, message: 'The In-House Judge DB is available.' },
-    judgeDatabaseApproval: { approved: false, stale: false }
+    judgeDatabaseApproval: { approved: false, stale: false, message: 'Approve the shared roster in Judge Management.' }
   };
   const inHouse = await loadPage({
     selectedEvent: spring,
@@ -2097,21 +2094,21 @@ test('tournament selection and creation converge on the readiness overview', asy
     }
   });
   assert.match(inHouse.element('tournamentReadinessList').innerHTML, /In-House Judge DB/);
-  assert.match(inHouse.element('tournamentReadinessList').innerHTML, /Approve roster for this event/);
+  assert.match(inHouse.element('tournamentReadinessList').innerHTML, /Approve the shared In-House Judge DB roster once in Judge Management/);
   assert.equal(inHouse.element('activateSelectedEventBtn').disabled, true);
-  const approveButton = { disabled: false };
   await inHouse.element('tournamentReadinessList').handlers.click({
-    target: { closest: (selector) => selector === '[data-approve-in-house-judge-db]' ? approveButton : null }
+    target: {
+      closest: (selector) => selector === '[data-readiness-view]'
+        ? { disabled: false, getAttribute: () => 'judge-management' } : null
+    }
   });
-  const approvalRequest = inHouse.requests.find((request) => request.path === '/api/events/judge-database-approval');
-  assert.equal(approvalRequest.init.method, 'POST');
-  assert.deepEqual(JSON.parse(approvalRequest.init.body), { eventName: spring });
+  assert.equal(new URL(inHouse.location.href).searchParams.get('view'), 'judge-management');
+  assert.equal(inHouse.requests.some((request) => request.path === '/api/events/judge-database-approval'), false);
 
   const list = existing.element('tournamentReadinessList');
   await list.handlers.click({
     target: {
-      closest: (selector) => selector === '[data-approve-in-house-judge-db]'
-        ? null : { disabled: false, getAttribute: () => 'competitors' }
+      closest: () => ({ disabled: false, getAttribute: () => 'competitors' })
     }
   });
   assert.equal(new URL(existing.location.href).searchParams.get('view'), 'competitors');

@@ -54,6 +54,14 @@
       node('jmDataSource').textContent = `Import target: ${
         data.simulationMode ? 'Simulation' : data.judgeEnvironment === 'in-house' ? 'In-House' : 'Tournament'
       } judge pool.`;
+      const inHouseApproval = data.inHouseApproval;
+      node('jmInHouseApproval').hidden = data.judgeEnvironment !== 'in-house';
+      node('jmInHouseApprovalStatus').textContent = inHouseApproval?.message ||
+        'Approve the shared roster before using it for production In-House tournaments.';
+      node('jmApproveInHouseDb').hidden = !canManageJudges();
+      node('jmApproveInHouseDb').disabled = busy || !data.judges.length || Boolean(inHouseApproval?.approved);
+      node('jmApproveInHouseDb').textContent = inHouseApproval?.approved
+        ? 'Roster approved' : 'Approve shared In-House roster';
       node('jmAddJudge').hidden = data.manualJudgeEntryAllowed === false;
       node('jmResetDatabase').disabled = busy;
       node('jmResetDatabase').hidden = Boolean(data.simulationMode);
@@ -254,6 +262,26 @@
       }
       setEnvironmentInUrl(node('jmEnvironment').value);
       return load();
+    });
+    node('jmApproveInHouseDb').addEventListener('click', async () => {
+      if (!data || selectedEnvironment() !== 'in-house' || !canManageJudges() || busy) return;
+      busy = true;
+      render();
+      try {
+        await request('/api/judge-management/approval', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ revision: data.revision })
+        });
+        if (await load()) {
+          notice('The shared In-House Judge DB roster is approved for all production In-House tournaments.', 'success');
+        }
+      } catch (error) {
+        notice(error.message, 'error');
+      } finally {
+        busy = false;
+        render();
+      }
     });
     node('jmSimulationSetup').addEventListener('click', async () => {
       if (!isAdministrator() || busy) return;

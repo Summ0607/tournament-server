@@ -18,8 +18,10 @@ test('Judge Management selects the requested shared database without mixing reco
   await initializeJudgeDatabase(simulationFile);
   await initializeJudgeDatabase(inHouseFile);
   const app = express(); app.use(express.json());
-  app.use((_req, res, next) => {
-    res.locals.accountSession = { account: { userId: 'test-coordinator' } };
+  app.use((req, res, next) => {
+    res.locals.accountSession = {
+      account: { userId: 'test-coordinator', roles: [req.get('x-role') || 'judging-coordinator'] }
+    };
     next();
   });
   app.use('/api', createJudgeManagementRouter({
@@ -37,10 +39,13 @@ test('Judge Management selects the requested shared database without mixing reco
   await new Promise((resolve) => server.once('listening', resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const base = `http://127.0.0.1:${server.address().port}/api`;
-  const request = async (endpoint, environment = 'live', method = 'GET', body) => {
+  const request = async (endpoint, environment = 'live', method = 'GET', body, role = 'judging-coordinator') => {
     const response = await fetch(base + endpoint, {
       method,
-      headers: { 'X-Judge-Environment': environment, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      headers: {
+        'X-Judge-Environment': environment, 'X-Role': role,
+        ...(body ? { 'Content-Type': 'application/json' } : {})
+      },
       ...(body ? { body: JSON.stringify(body) } : {})
     });
     return { status: response.status, data: await response.json() };
@@ -51,6 +56,10 @@ test('Judge Management selects the requested shared database without mixing reco
   assert.deepEqual((await request('/judge-management/status')).data, { exists: true, count: 0 });
   assert.deepEqual((await request('/judge-management/status', 'simulation')).data, { exists: true, count: 0 });
   assert.deepEqual((await request('/judge-management/status', 'in-house')).data, { exists: true, count: 0 });
+  const emptyApproval = await request('/judge-management/approval', 'in-house', 'POST',
+    { revision: inHouse.data.revision });
+  assert.equal(emptyApproval.status, 409);
+  assert.match(emptyApproval.data.error, /Populate the In-House Judge DB/);
   assert.equal(live.data.databaseLabel, 'Live');
   assert.equal(live.data.manualJudgeEntryAllowed, false);
   assert.equal(simulation.data.databaseLabel, 'Simulation');
@@ -96,12 +105,26 @@ test('Judge Management selects the requested shared database without mixing reco
   assert.deepEqual(localState.certificationHistory.map((entry) => [
     entry.associationId, entry.previousCertification, entry.certification, entry.changedBy
   ]), [['LOCAL-ONLY', 'UNKNOWN', 'UNCERTIFIED', 'test-coordinator']]);
+  assert.equal((await request('/judge-management/approval', 'live', 'POST',
+    { revision: localState.revision })).status, 400);
+  const deniedApproval = await request('/judge-management/approval', 'in-house', 'POST',
+    { revision: localState.revision }, 'event-coordinator');
+  assert.equal(deniedApproval.status, 403);
+  const approval = await request('/judge-management/approval', 'in-house', 'POST',
+    { revision: localState.revision });
+  assert.equal(approval.status, 200);
+  assert.equal(approval.data.approved, true);
+  assert.equal(approval.data.approvedBy, 'test-coordinator');
+  localState = (await request('/judge-management', 'in-house')).data;
+  assert.equal(localState.inHouseApproval.approved, true);
+
   const localRecord = localState.judges[0];
   const certified = await request('/judge-management/1', 'in-house', 'PUT', {
     revision: localState.revision,
     judge: { ...localRecord, certification: 'SK_TK', expiration: '2030-01-01' }
   });
   assert.equal(certified.status, 200);
+  assert.equal(certified.data.inHouseApproval.approved, false);
   localState = (await request('/judge-management', 'in-house')).data;
   assert.deepEqual(localState.certificationHistory.slice(0, 2).map((entry) => [
     entry.previousCertification, entry.certification, entry.changedBy
@@ -144,6 +167,8 @@ test('Judge Management selects the requested shared database without mixing reco
   assert.equal(approved.data.experience.find((record) => record.eventId === 'sim-run-a').logVerified, 1);
   assert.equal(approved.data.experience.find((record) => record.eventId === 'sim-run-b').logVerified, 0);
   assert.deepEqual(apiRoles('POST', '/api/judge-management/experience/verify-simulation'), ['administrator']);
+  assert.deepEqual(apiRoles('POST', '/api/judge-management/approval').sort(),
+    ['administrator', 'judging-coordinator']);
   assert.ok(apiRoles('GET', '/api/judge-management/status').includes('event-coordinator'));
 });
 
