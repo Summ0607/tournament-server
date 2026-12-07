@@ -1652,6 +1652,15 @@ restarts. When disabled, production In-House DB access and use are blocked while
 existing event and roster data are preserved. Re-enabling requires a fresh
 shared-roster approval before production use.
 
+Event Coordinators can start a separate draft from the current shared roster,
+then import, add, and edit draft entries without changing the approved roster.
+Imported certification values are ignored, and new judges remain Unknown until
+a manager updates the published roster. Only an Administrator or Judging
+Coordinator can publish a draft. Publishing preserves existing certifications
+and service/testing records, and any roster change makes the shared approval
+stale. A draft based on an outdated shared-roster revision cannot be published;
+discard it and start again from the current roster.
+
 Only an Administrator or Judging Coordinator may assign or change a judge's
 certification in this environment, and each change is recorded in its
 certification history. These entries and their certifications are for local
@@ -1666,9 +1675,9 @@ In-House tournaments and records the database revision. Any later roster change
 makes the single approval stale; reapprove the roster once for all events. Each
 In-House tournament checklist checks this shared approval in addition to its
 normal registration, volunteer, ring-staffing, and assignment-approval checks.
-The approval record is stored alongside the shared In-House Judge DB; include it
-and `in-house-judge-management-data/feature.json` when backing up that
-environment. If the restored database revision differs from the recorded
+The approval record is stored alongside the shared In-House Judge DB; include it,
+`in-house-judge-management-data/feature.json`, and any `draft.json` when backing
+up that environment. If the restored database revision differs from the recorded
 approval, reapprove the roster.
 Simulation workspaces remain on the Simulation Judge DB even when their event
 scope is In-House, so they do not use this production approval gate.
@@ -1773,6 +1782,9 @@ endpoints:
   `inHouseFeature` status. `PUT /api/in-house-judge-feature` is Administrator-only
   and accepts `{enabled, revision}`; changing the setting requires a new roster
   approval before production In-House use.
+- `/api/in-house-judge-draft` provides Event Coordinator draft setup and edits;
+  publishing is restricted to Administrators and Judging Coordinators. Publish
+  changes the shared roster, which must then be approved again before use.
 - Tournament setup assesses the Live DB count against the registered competitor
   total: 1-100 competitors uses red below 15, yellow at 15-24, and green at 25+;
   101-300 uses red below 42, yellow at 42-55, and green at 56+; 301-500 uses

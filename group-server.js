@@ -64,6 +64,7 @@ const {
 const { createJudgeManagementRouter } = require('./backend/judgeManagementRoutes');
 const { createJudgeServicePacketStore } = require('./backend/judgeServicePacket');
 const { createInHouseJudgeFeatureStore } = require('./backend/inHouseJudgeFeature');
+const { createInHouseJudgeDraftStore } = require('./backend/inHouseJudgeDraft');
 
 const app = express();
 const serverRuntimeState = {
@@ -86,6 +87,9 @@ const SURFACE_ENTRY_PATH = ACTIVE_SURFACE === 'adminProgress'
 const ROOT_DIR = __dirname;
 const inHouseFeatureStore = createInHouseJudgeFeatureStore(
   path.join(ROOT_DIR, 'in-house-judge-management-data', 'feature.json')
+);
+const inHouseDraftStore = createInHouseJudgeDraftStore(
+  path.join(ROOT_DIR, 'in-house-judge-management-data', 'draft.json')
 );
 const judgeServicePacketStore = createJudgeServicePacketStore({
   root: path.join(ROOT_DIR, 'judge-management-data', 'service-packets')
@@ -198,7 +202,9 @@ registerCoreMiddleware(app, {
       simulation: 'Simulation Judge Management (simulation-judge-management-data\\judges.db)',
       'in-house': 'In-House Judge Management (in-house-judge-management-data\\judges.db)'
     }[req.get('x-judge-environment')] || 'Live Judge Management (judge-management-data\\judges.db)'),
+    inHouseJudgeDatabaseFile: IN_HOUSE_JUDGE_DATABASE,
     inHouseFeatureStore,
+    inHouseDraftStore,
     servicePacketStore: judgeServicePacketStore,
     readActiveEvent,
     readEventConfig
