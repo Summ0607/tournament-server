@@ -13,15 +13,25 @@ test('Judge Management selects the requested shared database without mixing reco
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const liveFile = path.join(dir, 'live.db');
   const simulationFile = path.join(dir, 'simulation.db');
+  const inHouseFile = path.join(dir, 'in-house.db');
   await initializeJudgeDatabase(liveFile);
   await initializeJudgeDatabase(simulationFile);
+  await initializeJudgeDatabase(inHouseFile);
   const app = express(); app.use(express.json());
+  app.use((_req, res, next) => {
+    res.locals.accountSession = { account: { userId: 'test-coordinator' } };
+    next();
+  });
   app.use('/api', createJudgeManagementRouter({
     file: liveFile,
-    fileForRequest: (req) => req.get('x-judge-environment') === 'simulation' ? simulationFile : liveFile,
+    fileForRequest: (req) => ({
+      simulation: simulationFile, 'in-house': inHouseFile
+    }[req.get('x-judge-environment')] || liveFile),
     allowSimulationForRequest: (req) => req.get('x-judge-environment') === 'simulation',
-    allowManualJudgeEntryForRequest: (req) => req.get('x-judge-environment') === 'simulation',
-    databaseLabelForRequest: (req) => req.get('x-judge-environment') === 'simulation' ? 'Simulation' : 'Live'
+    allowManualJudgeEntryForRequest: (req) => ['simulation', 'in-house'].includes(req.get('x-judge-environment')),
+    databaseLabelForRequest: (req) => ({
+      simulation: 'Simulation', 'in-house': 'In-House'
+    }[req.get('x-judge-environment')] || 'Live')
   }));
   const server = app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
@@ -37,12 +47,17 @@ test('Judge Management selects the requested shared database without mixing reco
   };
   const live = await request('/judge-management');
   const simulation = await request('/judge-management', 'simulation');
+  const inHouse = await request('/judge-management', 'in-house');
   assert.deepEqual((await request('/judge-management/status')).data, { exists: true, count: 0 });
   assert.deepEqual((await request('/judge-management/status', 'simulation')).data, { exists: true, count: 0 });
+  assert.deepEqual((await request('/judge-management/status', 'in-house')).data, { exists: true, count: 0 });
   assert.equal(live.data.databaseLabel, 'Live');
   assert.equal(live.data.manualJudgeEntryAllowed, false);
   assert.equal(simulation.data.databaseLabel, 'Simulation');
   assert.equal(simulation.data.manualJudgeEntryAllowed, true);
+  assert.equal(inHouse.data.databaseLabel, 'In-House');
+  assert.equal(inHouse.data.judgeEnvironment, 'in-house');
+  assert.equal(inHouse.data.manualJudgeEntryAllowed, true);
   const liveCreate = await request('/judge-management', 'live', 'POST', {
     revision: live.data.revision,
     judge: {
@@ -65,6 +80,32 @@ test('Judge Management selects the requested shared database without mixing reco
   assert.equal(created.data.simulationMode, true);
   assert.deepEqual((await request('/judge-management/status', 'simulation')).data, { exists: true, count: 1 });
   assert.deepEqual((await request('/judge-management/status')).data, { exists: true, count: 0 });
+  assert.deepEqual((await request('/judge-management/status', 'in-house')).data, { exists: true, count: 0 });
+  assert.deepEqual((await request('/judge-management')).data.judges, []);
+  const localJudge = await request('/judge-management', 'in-house', 'POST', {
+    revision: inHouse.data.revision,
+    judge: {
+      associationId: 'LOCAL-ONLY', firstName: 'Local', lastName: 'Judge',
+      school: 'School', rank: 'D1', certification: 'UNCERTIFIED',
+      expiration: '', status: 'Active', notes: ''
+    }
+  });
+  assert.equal(localJudge.status, 200);
+  assert.deepEqual((await request('/judge-management', 'in-house')).data.judges.map((judge) => judge.associationId), ['LOCAL-ONLY']);
+  let localState = (await request('/judge-management', 'in-house')).data;
+  assert.deepEqual(localState.certificationHistory.map((entry) => [
+    entry.associationId, entry.previousCertification, entry.certification, entry.changedBy
+  ]), [['LOCAL-ONLY', 'UNKNOWN', 'UNCERTIFIED', 'test-coordinator']]);
+  const localRecord = localState.judges[0];
+  const certified = await request('/judge-management/1', 'in-house', 'PUT', {
+    revision: localState.revision,
+    judge: { ...localRecord, certification: 'SK_TK', expiration: '2030-01-01' }
+  });
+  assert.equal(certified.status, 200);
+  localState = (await request('/judge-management', 'in-house')).data;
+  assert.deepEqual(localState.certificationHistory.slice(0, 2).map((entry) => [
+    entry.previousCertification, entry.certification, entry.changedBy
+  ]), [['UNCERTIFIED', 'SK_TK', 'test-coordinator'], ['UNKNOWN', 'UNCERTIFIED', 'test-coordinator']]);
   assert.deepEqual((await request('/judge-management')).data.judges, []);
   assert.equal((await request('/judge-management', 'simulation')).data.judges[0].associationId, 'SIM-ONLY');
 

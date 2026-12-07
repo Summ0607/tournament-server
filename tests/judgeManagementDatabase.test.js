@@ -34,7 +34,7 @@ test('standalone judge database initializes safely and enforces member IDs and s
   await Promise.all([initializeJudgeDatabase(file), initializeJudgeDatabase(file)]);
   const db = await open(file);
   try {
-    assert.equal((await get(db, 'PRAGMA user_version')).user_version, 8);
+    assert.equal((await get(db, 'PRAGMA user_version')).user_version, 9);
     const experienceColumns = await all(db, 'PRAGMA table_info(judge_experience)');
     assert.ok(experienceColumns.some((column) => column.name === 'rejected_at'));
     assert.ok(experienceColumns.some((column) => column.name === 'rejection_reason'));
@@ -133,7 +133,7 @@ test('version 4 experience migrates with stable identities, original verificatio
     assert.equal(row.source, 'MANUAL');
     assert.equal(row.source_id, null);
     assert.equal(row.phase, '');
-    assert.equal((await get(upgraded, 'PRAGMA user_version')).user_version, 8);
+    assert.equal((await get(upgraded, 'PRAGMA user_version')).user_version, 9);
   } finally { await close(upgraded); }
 });
 
@@ -173,7 +173,7 @@ test('version 5 databases normalize legacy simulated SK/TK records and accept th
     await assert.rejects(run(upgraded, `INSERT INTO judge_experience
       (judge_id,event_name,event_date,role,event_scope,event_id,phase)
       VALUES (1,'Invalid Role','2025-02-01','INVALID','REGIONAL','event-3','P1')`), /CHECK/);
-    assert.equal((await get(upgraded, 'PRAGMA user_version')).user_version, 8);
+    assert.equal((await get(upgraded, 'PRAGMA user_version')).user_version, 9);
   } finally { await close(upgraded); }
 });
 
@@ -211,6 +211,6 @@ test('version 7 simulation service deduplicates by judge/event and keeps the hig
     await assert.rejects(run(upgraded, `INSERT INTO judge_experience
       (judge_id,event_name,event_date,role,event_scope,event_id,phase,source,source_id)
       VALUES (1,'Simulation Championship','2026-01-01','CORNER_JUDGE','REGIONAL','event-1','P1','SIMULATION','new-duplicate')`), /UNIQUE/);
-    assert.equal((await get(upgraded, 'PRAGMA user_version')).user_version, 8);
+    assert.equal((await get(upgraded, 'PRAGMA user_version')).user_version, 9);
   } finally { await close(upgraded); }
 });

@@ -6,6 +6,7 @@ const { loadGroupsFromDatabase } = require('./savedGroupDatabase');
 const { readVolunteerDirectory } = require('./volunteerStore');
 const { assignmentCandidates } = require('./judgeAssignmentCandidates');
 const { getJudgeDatabasePresence } = require('../db/judgeManagement');
+const { inHouseJudgeDbApproval } = require('./inHouseJudgeDbApproval');
 const { roleAllowedForDiscipline, validGupRing } = require('./judgeAssignmentAlgorithm');
 
 const ASSIGNED_ROLES = ['center', 'corner', 'sktk'];
@@ -86,14 +87,16 @@ function judgeDatabaseThresholds(competitorCount) {
   return { redBelow: 120, greenAt: 150 };
 }
 
-function assessJudgeDatabaseReadiness(competitorCount, judgeDatabase) {
+function assessJudgeDatabaseReadiness(competitorCount, judgeDatabase, environment = 'live') {
+  const databaseLabel = environment === 'in-house' ? 'In-House' :
+    environment === 'simulation' ? 'Simulation' : 'Live';
   if (!judgeDatabase.exists) {
     return {
       state: 'red',
       activationAllowed: false,
       minimumCount: null,
       targetCount: null,
-      message: 'No Live Judge DB was found. The Judging Coordinator must create or import it.'
+      message: `No ${databaseLabel} Judge DB was found. The Judging Coordinator must create or import it.`
     };
   }
   if (!judgeDatabase.available || !Number.isSafeInteger(judgeDatabase.count) || judgeDatabase.count < 0) {
@@ -102,7 +105,7 @@ function assessJudgeDatabaseReadiness(competitorCount, judgeDatabase) {
       activationAllowed: false,
       minimumCount: null,
       targetCount: null,
-      message: 'The Live Judge DB could not be verified; activation is blocked until it can be checked.'
+      message: `The ${databaseLabel} Judge DB could not be verified; activation is blocked until it can be checked.`
     };
   }
   if (judgeDatabase.count === 0) {
@@ -111,7 +114,16 @@ function assessJudgeDatabaseReadiness(competitorCount, judgeDatabase) {
       activationAllowed: false,
       minimumCount: null,
       targetCount: null,
-      message: 'The Live Judge DB is present but empty (0 judges). The Judging Coordinator must populate it.'
+      message: `The ${databaseLabel} Judge DB is present but empty (0 judges). The Judging Coordinator must populate it.`
+    };
+  }
+  if (environment === 'in-house') {
+    return {
+      state: 'green',
+      activationAllowed: true,
+      minimumCount: null,
+      targetCount: null,
+      message: `${judgeDatabase.count} judges are present in the In-House Judge DB.`
     };
   }
   if (!Number.isSafeInteger(competitorCount) || competitorCount < 1) {
@@ -170,7 +182,12 @@ async function buildTournamentReadiness({
   const allCompetitorsSaved = competitors.length > 0 &&
     competitors.every((competitor) => savedCompetitorIds.has(String(competitor.id)));
 
-  const database = judgeDatabaseStatus ?? (await getJudgeDatabaseStatus(judgeFile));
+  const environment = config.judgeDatabaseEnvironment || 'live';
+  const database = judgeDatabaseStatus ?? (await getJudgeDatabaseStatus(judgeFile, environment));
+  const inHouseProductionEvent = config.scope === 'in-house' && environment !== 'simulation';
+  const inHouseApproval = inHouseProductionEvent
+    ? await inHouseJudgeDbApproval(eventsRoot, eventName, database.available ? judgeFile : '')
+    : null;
   const databaseAvailable = database.available;
   let candidates = null;
   let judgeSourceRevision = '';
@@ -210,21 +227,33 @@ async function buildTournamentReadiness({
     judgePlan.sourceRevision === judgeSourceRevision && judgePlan.approvedBy &&
     Number.isFinite(Date.parse(judgePlan.approvedAt)));
 
-  return {
-    readiness: [
+  const readiness = [
       { key: 'competitors', label: 'At least one competitor is registered', ready: competitors.length > 0 },
       { key: 'saved-divisions', label: 'Every competitor is assigned to a saved division', ready: allCompetitorsSaved },
       { key: 'volunteers', label: 'At least one volunteer is registered', ready: volunteers.volunteers.length > 0 },
       { key: 'validated-judging-volunteer', label: 'At least one Judging volunteer is validated against the Judge DB', ready: hasValidatedJudgingVolunteer },
       { key: 'assigned-ring-judges', label: 'At least half of configured rings are fully staffed in both phases', ready: allAssignedJudgesValidated, message: ringUsageMessage },
       { key: 'judge-approval', label: 'The current judge assignment schedule is approved by a Judging Coordinator', ready: approvalCurrent }
-    ],
+    ];
+  if (inHouseProductionEvent) {
+    readiness.splice(3, 0, {
+      key: 'in-house-judge-database-approval',
+      label: 'In-House Judge DB list is approved for this event',
+      ready: inHouseApproval.approved,
+      message: inHouseApproval.message
+    });
+  }
+  return {
+    readiness,
     competitorCount: competitors.length,
-    judgeDatabaseAssessment: assessJudgeDatabaseReadiness(competitors.length, database)
+    judgeDatabaseAssessment: assessJudgeDatabaseReadiness(competitors.length, database, environment),
+    judgeDatabaseApproval: inHouseApproval
   };
 }
 
-async function getJudgeDatabaseStatus(judgeFile) {
+async function getJudgeDatabaseStatus(judgeFile, environment = 'live') {
+  const databaseLabel = environment === 'in-house' ? 'In-House' :
+    environment === 'simulation' ? 'Simulation' : 'Live';
   try {
     const presence = await getJudgeDatabasePresence(judgeFile);
     if (!presence.exists) {
@@ -232,13 +261,13 @@ async function getJudgeDatabaseStatus(judgeFile) {
         exists: false,
         available: false,
         count: null,
-        message: 'The Live Judge DB was not found in the Event Management System.'
+        message: `The ${databaseLabel} Judge DB was not found in the Event Management System.`
       };
     }
     return {
       ...presence,
       available: true,
-      message: 'The Live Judge DB is present and verified in the Event Management System.'
+      message: `The ${databaseLabel} Judge DB is present and verified in the Event Management System.`
     };
   } catch (error) {
     const exists = fs.existsSync(judgeFile);
@@ -246,18 +275,19 @@ async function getJudgeDatabaseStatus(judgeFile) {
       exists,
       available: false,
       count: null,
-      message: `The Live Judge DB file is present in the Event Management System, but verification failed: ${error.message}`
+      message: `The ${databaseLabel} Judge DB file is present in the Event Management System, but verification failed: ${error.message}`
     };
   }
 }
 
 async function getTournamentReadinessSnapshot(options) {
-  const judgeDatabase = await getJudgeDatabaseStatus(options.judgeFile);
-  const { readiness, competitorCount, judgeDatabaseAssessment } = await buildTournamentReadiness({
+  const config = options.readEventConfig(options.eventName);
+  const judgeDatabase = await getJudgeDatabaseStatus(options.judgeFile, config.judgeDatabaseEnvironment || 'live');
+  const { readiness, competitorCount, judgeDatabaseAssessment, judgeDatabaseApproval } = await buildTournamentReadiness({
     ...options,
     judgeDatabaseStatus: judgeDatabase
   });
-  return { readiness, competitorCount, judgeDatabaseAssessment, judgeDatabase };
+  return { readiness, competitorCount, judgeDatabaseAssessment, judgeDatabase, judgeDatabaseApproval };
 }
 
 module.exports = {

@@ -2371,7 +2371,7 @@
             <div class="view" id="judgeManagementView" data-help-page="judge-management" data-help-title="Judge Management" hidden>
               <p id="jmNotice" class="jm-note" role="status" aria-live="polite"></p>
               <div id="jmEnvironmentControls" class="jm-toolbar jm-environment-toolbar" hidden>
-                <label>Event type<select id="jmEnvironment"><option value="live">Tournament</option><option value="simulation">Simulation</option></select></label>
+                <label>Judge DB<select id="jmEnvironment"><option value="live">Tournament</option><option value="in-house">In-House</option><option value="simulation">Simulation</option></select></label>
                 <label id="jmSimulationDateLabel" hidden>Simulation judge pool date<input id="jmSimulationDate" type="date"></label>
                 <label id="jmSimulationJudgeCountLabel" hidden>Simulation judge count<input id="jmSimulationJudgeCount" type="number" min="1" max="250" step="1" value="180"><small>1-250 judges; default 180</small></label>
                 <button type="button" id="jmSimulationSetup" hidden>Set Up Simulation Judge Pool</button>
@@ -2466,6 +2466,7 @@
                   <label>Rank<select id="jm-rank"><option value="">-- Select --</option></select></label><label>Certification Level<select id="jm-certification"></select></label>
                   <label>Certification Expiration<input id="jm-expiration" type="date"></label><label class="jm-wide">Notes<textarea id="jm-notes" rows="3" maxlength="2000"></textarea></label>
                 </div>
+                <div id="jmCertificationAudit" hidden><h3>Certification change history</h3><p class="jm-note">Certification updates are recorded with the manager account and time.</p><div id="jmCertificationHistory" class="table-wrap"></div></div>
                 <h3>Experience Records</h3><div id="jmExperienceRecords"></div><button type="button" id="jmExperienceRecordAdd">+ Add Experience Record</button>
                 <h3>Testing Records</h3><div id="jmTestRecords"></div><button type="button" id="jmTestRecordAdd">+ Add Testing Record</button>
                 <p id="jmError" role="alert"></p><div class="jm-actions"><button type="submit" id="jmSave">Save</button><button type="button" id="jmAddCancel">Cancel</button></div></form></div>
@@ -3106,7 +3107,8 @@
         { key: 'volunteers', title: 'Volunteers', detail: 'Add the event volunteers, including those serving as judges.', view: 'volunteers', action: 'Open Volunteers' },
         { key: 'validated-judging-volunteer', title: 'Judging volunteer match', detail: 'Confirm at least one Judging volunteer matches a qualified record in the Live Judge DB.', view: 'ring-judges', action: 'Review Candidates' },
         { key: 'assigned-ring-judges', title: 'Ring judge assignments', detail: 'Fully staff at least half of the configured rings in each phase, then save the current assignment plan. Complete or clear any partially staffed rings.', view: 'judge-assignments', action: 'Open Judge Assignments' },
-        { key: 'judge-approval', title: 'Coordinator approval', detail: 'Submit the current ring assignment schedule for Judging Coordinator approval.', view: 'judge-assignments', action: 'Review Approval' }
+        { key: 'judge-approval', title: 'Coordinator approval', detail: 'Submit the current ring assignment schedule for Judging Coordinator approval.', view: 'judge-assignments', action: 'Review Approval' },
+        { key: 'in-house-judge-database-approval', title: 'In-House Judge DB approval', detail: 'An Administrator or Judging Coordinator must approve the current In-House Judge DB roster for this event.', view: 'judge-management', action: 'Approve roster for this event' }
       ];
 
       function renderTournamentOverview() {
@@ -3122,11 +3124,14 @@
         }
 
         const meta = state.selectedEventMeta;
+        const isInHouseEvent = ['in-house', 'in_house'].includes(String(meta.scope || '').toLowerCase());
+        const readinessItems = tournamentReadinessItems.filter((item) =>
+          isInHouseEvent || item.key !== 'in-house-judge-database-approval');
         const readinessData = state.readinessEventName === selectedName ? state.tournamentReadiness : null;
         const checks = new Map((readinessData?.readiness || []).map((check) => [check.key, check]));
         const judgeDatabaseAssessment = state.judgeDatabaseStatusError || !state.judgeDatabaseStatus
           ? null : readinessData?.judgeDatabaseAssessment;
-        const allReady = tournamentReadinessItems.every((item) => item.key === 'judge-database'
+        const allReady = readinessItems.every((item) => item.key === 'judge-database'
           ? judgeDatabaseAssessment?.activationAllowed === true
           : checks.get(item.key)?.ready === true);
         const hasJudgeDatabaseWarning = judgeDatabaseAssessment?.state === 'yellow';
@@ -3134,6 +3139,7 @@
         const judgeDatabaseStatus = state.judgeDatabaseStatus;
         const judgeDatabaseExists = judgeDatabaseStatus?.exists === true;
         const judgeDatabaseAvailable = judgeDatabase?.available === true;
+        const judgeDatabaseLabel = isInHouseEvent ? 'In-House' : 'Live';
         const isActive = selectedName.toLowerCase() === state.activeEventName.toLowerCase();
         const scopeLabels = {
           regional: 'Regional', national: 'National', world: 'World',
@@ -3161,10 +3167,10 @@
               ? allReady
                 ? hasJudgeDatabaseWarning
                   ? 'All blocking setup requirements are complete. Review the Judge DB warning; activation may proceed.'
-                  : 'All seven setup checklist items are ready.'
+                  : `All ${readinessItems.length} setup checklist items are ready.`
                 : 'Complete the red checklist items before activating this tournament.'
               : 'Tournament readiness has not been checked.';
-        tournamentReadinessListEl.innerHTML = tournamentReadinessItems.map((item) => {
+        tournamentReadinessListEl.innerHTML = readinessItems.map((item) => {
           const check = checks.get(item.key);
           const isDatabase = item.key === 'judge-database';
           const ready = isDatabase ? judgeDatabaseAssessment?.state === 'green' : check?.ready === true;
@@ -3187,10 +3193,17 @@
             ? judgeDatabaseAssessment?.message || state.judgeDatabaseStatusError || item.detail
             : check?.message || item.detail;
           const canOpen = !window.BrowserSession || window.BrowserSession.canView(item.view);
+          const canApproveInHouseDb = item.key === 'in-house-judge-database-approval' &&
+            (!window.BrowserSession || window.BrowserSession.hasRole('administrator') ||
+              window.BrowserSession.hasRole('judging-coordinator'));
+          const action = canApproveInHouseDb && !ready
+            ? `<button type="button" data-approve-in-house-judge-db${state.readinessLoading ? ' disabled' : ''}>${gbEsc(check?.ready === false && readinessData?.judgeDatabaseApproval?.approved ? 'Reapprove updated roster' : item.action)}</button>`
+            : `<button type="button" data-readiness-view="${gbEsc(item.view)}"${canOpen ? '' : ' disabled'}>${gbEsc(item.action)}</button>`;
+          const title = isDatabase && isInHouseEvent ? 'In-House Judge DB' : item.title;
           return `<li class="tournament-readiness-item" data-state="${stateName}">
-            <div><strong>${gbEsc(item.title)}</strong><p>${gbEsc(detail)}</p></div>
+            <div><strong>${gbEsc(title)}</strong><p>${gbEsc(detail)}</p></div>
             <span class="readiness-status" data-state="${stateName}">${gbEsc(stateLabel)}</span>
-            <button type="button" data-readiness-view="${gbEsc(item.view)}"${canOpen ? '' : ' disabled'}>${gbEsc(item.action)}</button>
+            ${action}
           </li>`;
         }).join('');
         const activationHelp = document.getElementById('tournamentActivationHelp');
@@ -3202,8 +3215,8 @@
               ? 'Activation stays disabled while Judge DB presence is being checked.'
             : !judgeDatabaseAvailable
               ? judgeDatabaseExists
-                ? 'The Live Judge DB is present in EMS but could not be verified. Populate Judges from Volunteers requires a usable database; this page does not repair it.'
-                : 'No Live Judge DB was found in EMS. Populate Judges from Volunteers requires the database; this page only checks for it and does not create it.'
+                ? `The ${judgeDatabaseLabel} Judge DB is present in EMS but could not be verified. Populate Judges from Volunteers requires a usable database; this page does not repair it.`
+                : `No ${judgeDatabaseLabel} Judge DB was found in EMS. Populate Judges from Volunteers requires the database; this page only checks for it and does not create it.`
               : judgeDatabaseAssessment?.state === 'red'
                 ? judgeDatabaseAssessment.message
               : !allReady
@@ -3234,7 +3247,7 @@
         try {
           const [readinessResult, judgeDatabaseResult] = await Promise.allSettled([
             fetchJson(`/api/events/readiness?eventName=${encodeURIComponent(selectedName)}`),
-            fetchJson('/api/judge-management/status')
+            fetchJson(`/api/judge-management/status?eventName=${encodeURIComponent(selectedName)}`)
           ]);
           if (requestToken !== state.readinessRequestToken || state.selectedEventName !== selectedName) return;
           if (readinessResult.status === 'fulfilled') {
@@ -4082,7 +4095,23 @@
       manageSelectedEventBtn.addEventListener('click', () => {
         manageSelectedEvent().catch((error) => showNotice(error.message, 'error'));
       });
-      tournamentReadinessListEl.addEventListener('click', (event) => {
+      tournamentReadinessListEl.addEventListener('click', async (event) => {
+        const approveButton = event.target?.closest?.('[data-approve-in-house-judge-db]');
+        if (approveButton && !approveButton.disabled) {
+          approveButton.disabled = true;
+          try {
+            await fetchJson('/api/events/judge-database-approval', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ eventName: state.selectedEventName })
+            });
+            await refreshTournamentReadiness(state.selectedEventName);
+            showNotice('The In-House Judge DB roster is approved for this event.', 'success');
+          } catch (error) {
+            showNotice(error.message, 'error');
+          }
+          return;
+        }
         const button = event.target?.closest?.('[data-readiness-view]');
         if (!button || button.disabled) return;
         const view = button.getAttribute('data-readiness-view');

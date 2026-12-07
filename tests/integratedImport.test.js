@@ -90,7 +90,7 @@ async function loadPage(options = {}) {
   const rosters = new Map([[winter, options.competitors || []], [spring, []]]);
   const configs = new Map([
     [winter, { name: winter, date: '2027-01-16', scope: 'regional', ringConfigX: 0, ringConfigY: 0 }],
-    [spring, { name: spring, date: '2027-04-10', scope: 'world', ringConfigX: 2, ringConfigY: 3 }]
+    [spring, { name: spring, date: '2027-04-10', scope: options.eventScope || 'world', ringConfigX: 2, ringConfigY: 3 }]
   ]);
   const location = { protocol: 'http:', origin: 'http://localhost:3000', href: `http://localhost:3000/tournament-management/${options.search || ''}`, search: options.search || '' };
   const windowHandlers = {};
@@ -260,6 +260,9 @@ async function loadPage(options = {}) {
           activeEvent = JSON.parse(init.body).eventName;
           data = { ok: true, activeEvent };
           break;
+        case '/api/events/judge-database-approval':
+          data = { approved: true };
+          break;
         case '/api/events/config':
           if (options.failEventMetadata === name) return { ok: false, json: async () => ({ error: 'Metadata unavailable' }) };
           data = { eventConfig: configs.get(name), dbExists: name === winter ? dbExists : false,
@@ -290,7 +293,7 @@ async function loadPage(options = {}) {
                 exists: readiness.judgeDatabase?.exists === true,
                 available: readiness.judgeDatabase?.available === true,
                 count: databaseCount
-              })
+              }, options.eventScope === 'in-house' ? 'in-house' : 'live')
             };
           }
           break;
@@ -2069,9 +2072,47 @@ test('tournament selection and creation converge on the readiness overview', asy
   assert.match(lowWarning.element('tournamentReadinessList').innerHTML, /This warning does not block activation/);
   assert.equal(lowWarning.element('activateSelectedEventBtn').disabled, false);
 
+  const inHouseReadiness = {
+    readiness: [
+      { key: 'competitors', ready: true },
+      { key: 'saved-divisions', ready: true },
+      { key: 'volunteers', ready: true },
+      { key: 'validated-judging-volunteer', ready: true },
+      { key: 'assigned-ring-judges', ready: true },
+      { key: 'judge-approval', ready: true },
+      { key: 'in-house-judge-database-approval', ready: false }
+    ],
+    judgeDatabase: { exists: true, available: true, message: 'The In-House Judge DB is available.' },
+    judgeDatabaseApproval: { approved: false, stale: false }
+  };
+  const inHouse = await loadPage({
+    selectedEvent: spring,
+    eventScope: 'in-house',
+    readiness: inHouseReadiness,
+    judgeDatabaseStatus: { exists: true, count: 3, environment: 'in-house' },
+    browserSession: {
+      ready: Promise.resolve(),
+      canView: (view) => view === 'event-setup' || view === 'judge-management',
+      hasRole: (role) => role === 'judging-coordinator'
+    }
+  });
+  assert.match(inHouse.element('tournamentReadinessList').innerHTML, /In-House Judge DB/);
+  assert.match(inHouse.element('tournamentReadinessList').innerHTML, /Approve roster for this event/);
+  assert.equal(inHouse.element('activateSelectedEventBtn').disabled, true);
+  const approveButton = { disabled: false };
+  await inHouse.element('tournamentReadinessList').handlers.click({
+    target: { closest: (selector) => selector === '[data-approve-in-house-judge-db]' ? approveButton : null }
+  });
+  const approvalRequest = inHouse.requests.find((request) => request.path === '/api/events/judge-database-approval');
+  assert.equal(approvalRequest.init.method, 'POST');
+  assert.deepEqual(JSON.parse(approvalRequest.init.body), { eventName: spring });
+
   const list = existing.element('tournamentReadinessList');
   await list.handlers.click({
-    target: { closest: () => ({ disabled: false, getAttribute: () => 'competitors' }) }
+    target: {
+      closest: (selector) => selector === '[data-approve-in-house-judge-db]'
+        ? null : { disabled: false, getAttribute: () => 'competitors' }
+    }
   });
   assert.equal(new URL(existing.location.href).searchParams.get('view'), 'competitors');
   assert.equal(existing.requests.some((request) => request.path === '/api/events/readiness'), true);

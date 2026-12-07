@@ -95,7 +95,7 @@ test('Simulation judge-pool setup restores the list and deletion stays in Simula
 test('Judge pool selector uses event-type labels and aligns its control row', () => {
   const fs = require('node:fs'), path = require('node:path');
   const html = fs.readFileSync(path.join(__dirname, '..', 'tournament-management', 'index.html'), 'utf8');
-  assert.match(html, /<label>Event type<select id="jmEnvironment"><option value="live">Tournament<\/option><option value="simulation">Simulation<\/option><\/select><\/label>/);
+  assert.match(html, /<label>Judge DB<select id="jmEnvironment"><option value="live">Tournament<\/option><option value="in-house">In-House<\/option><option value="simulation">Simulation<\/option><\/select><\/label>/);
   assert.match(html, /id="jmEnvironmentControls" class="jm-toolbar jm-environment-toolbar"/);
   assert.match(html, /#judgeManagementView \.jm-environment-toolbar \{ align-items: flex-start; \}/);
   assert.doesNotMatch(html, /id="jmEnvironmentStatus"/);

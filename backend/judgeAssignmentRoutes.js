@@ -6,6 +6,7 @@ const { writeJsonAtomicSync } = require('./atomicJsonFile');
 const { createEventConfigStore } = require('./eventConfig');
 const { assignmentCandidates } = require('./judgeAssignmentCandidates');
 const { DEFAULT_JUDGE_DATABASE } = require('../db/judgeManagement');
+const { requireCurrentInHouseJudgeDbApproval } = require('./inHouseJudgeDbApproval');
 const { judgeRankOptions } = require('../db/judgeCertification');
 const { POSITIONS, maximums, roleAllowedForDiscipline, validGupRing, autoAssign } = require('./judgeAssignmentAlgorithm');
 const { buildRingId, buildRingLabel } = require('../group-server-helpers');
@@ -105,16 +106,22 @@ function validatePhase(phase, rings, judges, requireCompleteGup = false, phaseNa
   return structuredClone(phase);
 }
 function createJudgeAssignmentRouter({
-  eventsRoot, judgeFile = DEFAULT_JUDGE_DATABASE, readActiveEvent = () => '', requireApproval = true
+  eventsRoot, judgeFile = DEFAULT_JUDGE_DATABASE, readActiveEvent = () => '', requireApproval = true,
+  judgeDatabaseEnvironment = 'live'
 }) {
   const router = express.Router();
-  const { readEventConfig, configurationStatus } = createEventConfigStore(eventsRoot);
+  const { readEventConfig, configurationStatus } = createEventConfigStore(eventsRoot, { judgeDatabaseEnvironment });
   async function contextForEvent(name) {
     if (typeof name !== 'string' || !name.trim() || name !== name.trim() || /[<>:"/\\|?*\x00-\x1F]/.test(name) || ['.', '..'].includes(name)) fail('An explicit valid eventName is required.');
     const dir = path.join(eventsRoot, name), eventFile = path.join(dir, 'tournament.db');
     if (!fs.existsSync(eventFile)) fail('Tournament database not found.', 404);
     const config = readEventConfig(name);
-    const candidates = await assignmentCandidates({ eventFile, judgeFile, config });
+    const eventJudgeFile = typeof judgeFile === 'function' ? judgeFile(name, config) : judgeFile;
+    if (config.scope === 'in-house' && config.judgeDatabaseEnvironment !== 'simulation') {
+      if (!eventJudgeFile) fail('The In-House Judge DB is required for this event.', 409);
+      await requireCurrentInHouseJudgeDbApproval(eventsRoot, name, eventJudgeFile);
+    }
+    const candidates = await assignmentCandidates({ eventFile, judgeFile: eventJudgeFile, config });
     const sourceRevision = crypto.createHash('sha256').update(JSON.stringify([config, candidates.judgeRevision,
       candidates.volunteerRevision, candidates.sourceFingerprint])).digest('hex');
     const rings = [];

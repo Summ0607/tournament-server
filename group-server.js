@@ -56,8 +56,11 @@ const { createAccountSessions } = require('./backend/accountSessions');
 const { createAccountWeb } = require('./backend/accountWeb');
 const { createTabletStore } = require('./backend/tabletAuthorization');
 const { createAppReleaseRouter } = require('./backend/appRelease');
-const { initializeJudgeDatabase } = require('./db/judgeManagement');
-const { DEFAULT_JUDGE_DATABASE } = require('./db/judgeManagement');
+const {
+  initializeJudgeDatabase,
+  DEFAULT_JUDGE_DATABASE,
+  IN_HOUSE_JUDGE_DATABASE
+} = require('./db/judgeManagement');
 const { createJudgeManagementRouter } = require('./backend/judgeManagementRoutes');
 const { createJudgeServicePacketStore } = require('./backend/judgeServicePacket');
 
@@ -85,7 +88,8 @@ const judgeServicePacketStore = createJudgeServicePacketStore({
 });
 const simulationWorkspaceRouter = createSimulationWorkspaceRouter({
   root: path.join(ROOT_DIR, 'simulation-workspaces'),
-  judgeDatabaseFile: path.join(ROOT_DIR, 'simulation-judge-management-data', 'judges.db')
+  judgeDatabaseFile: path.join(ROOT_DIR, 'simulation-judge-management-data', 'judges.db'),
+  inHouseJudgeDatabaseFile: IN_HOUSE_JUDGE_DATABASE
 });
 const CONTROL_BOARD_DIR = path.join(ROOT_DIR, 'head-table');
 const DISCONNECT_AFTER_MS = 90 * 1000;
@@ -96,6 +100,14 @@ const TOURNAMENT_DB_PATH = DEFAULT_TOURNAMENT_DB_PATH;
 const EVENTS_ROOT = path.join(ROOT_DIR, 'events');
 const ACTIVE_EVENT_FILE = path.join(EVENTS_ROOT, 'active.json');
 const { readEventConfig, writeEventConfig, readAssignmentState, configurationStatus, resetRun } = createEventConfigStore(EVENTS_ROOT);
+function judgeDatabaseFileForEvent(eventName) {
+  return readEventConfig(eventName).judgeDatabaseEnvironment === 'in-house'
+    ? IN_HOUSE_JUDGE_DATABASE : DEFAULT_JUDGE_DATABASE;
+}
+async function initializeProductionJudgeDatabases() {
+  await initializeJudgeDatabase();
+  await initializeJudgeDatabase(IN_HOUSE_JUDGE_DATABASE);
+}
 const simulatorRunStore = createSimulatorRunStore({
   runsRoot: path.join(ROOT_DIR, 'simulator-runs')
 });
@@ -160,15 +172,27 @@ registerCoreMiddleware(app, {
   simulationWorkspaceRouter,
   createJudgeManagementRouter: () => createJudgeManagementRouter({
     file: DEFAULT_JUDGE_DATABASE,
-    fileForRequest: (req) => req.get('x-judge-environment') === 'simulation'
-      ? path.join(ROOT_DIR, 'simulation-judge-management-data', 'judges.db')
-      : DEFAULT_JUDGE_DATABASE,
+    fileForRequest: (req) => {
+      const environmentFile = {
+        simulation: path.join(ROOT_DIR, 'simulation-judge-management-data', 'judges.db'),
+        'in-house': IN_HOUSE_JUDGE_DATABASE
+      }[req.get('x-judge-environment')];
+      if (environmentFile) return environmentFile;
+      if (!req.query.eventName) return DEFAULT_JUDGE_DATABASE;
+      const eventName = req.query.eventName;
+      if (typeof eventName !== 'string' || !eventName || eventName.length > 200 ||
+          /[<>:"/\\|?*\x00-\x1F]/.test(eventName) || ['.', '..'].includes(eventName)) {
+        throw Object.assign(new Error('A valid eventName is required.'), { statusCode: 400 });
+      }
+      return judgeDatabaseFileForEvent(eventName);
+    },
     allowSimulationForRequest: (req) => req.get('x-judge-environment') === 'simulation',
-    allowManualJudgeEntryForRequest: (req) => req.get('x-judge-environment') === 'simulation',
+    allowManualJudgeEntryForRequest: (req) => ['simulation', 'in-house'].includes(req.get('x-judge-environment')),
     databaseLabel: 'Live Judge Management (judge-management-data\\judges.db)',
-    databaseLabelForRequest: (req) => req.get('x-judge-environment') === 'simulation'
-      ? 'Simulation Judge Management (simulation-judge-management-data\\judges.db)'
-      : 'Live Judge Management (judge-management-data\\judges.db)',
+    databaseLabelForRequest: (req) => ({
+      simulation: 'Simulation Judge Management (simulation-judge-management-data\\judges.db)',
+      'in-house': 'In-House Judge Management (in-house-judge-management-data\\judges.db)'
+    }[req.get('x-judge-environment')] || 'Live Judge Management (judge-management-data\\judges.db)'),
     servicePacketStore: judgeServicePacketStore,
     readActiveEvent,
     readEventConfig
@@ -241,8 +265,8 @@ app.use('/api', createSchoolRouter(path.join(ROOT_DIR, 'schools.json')));
 app.use('/api', createRankRouter(path.join(ROOT_DIR, 'ranks.json')));
 app.use('/api', createCompetitionSettingRouter({ eventsRoot: EVENTS_ROOT, configurationStatus }));
 app.use('/api', createTournamentResultRouter({ eventsRoot: EVENTS_ROOT, runsRoot: path.join(ROOT_DIR, 'simulator-runs') }));
-app.use('/api', createRingJudgeRouter({ eventsRoot: EVENTS_ROOT, configurationStatus, judgeFile: DEFAULT_JUDGE_DATABASE }));
-app.use('/api', createJudgeAssignmentRouter({ eventsRoot: EVENTS_ROOT, readActiveEvent, judgeFile: DEFAULT_JUDGE_DATABASE }));
+app.use('/api', createRingJudgeRouter({ eventsRoot: EVENTS_ROOT, configurationStatus, judgeFile: judgeDatabaseFileForEvent }));
+app.use('/api', createJudgeAssignmentRouter({ eventsRoot: EVENTS_ROOT, readActiveEvent, judgeFile: judgeDatabaseFileForEvent }));
 app.use('/api', createVolunteerRouter({ eventsRoot: EVENTS_ROOT, configurationStatus }));
 app.use('/api', createDivisionRouter({
   competitorStore: (eventName) => createCompetitorStore(resolveEventDbPath(eventName, { strict: !!String(eventName || '').trim() })),
@@ -266,6 +290,7 @@ app.use(createEventManagementRouter({
   activeEventFile: ACTIVE_EVENT_FILE,
   tournamentDbPath: TOURNAMENT_DB_PATH,
   defaultJudgeDatabase: DEFAULT_JUDGE_DATABASE,
+  judgeDatabaseFileForEvent,
   readActiveEvent,
   eventService,
   initializeDatabase,
@@ -318,7 +343,7 @@ const serverLifecycle = createServerLifecycle({
   httpsOrigins,
   activeSurface: ACTIVE_SURFACE,
   surfaceEntryPath: SURFACE_ENTRY_PATH,
-  initializeJudgeDatabase,
+  initializeJudgeDatabase: initializeProductionJudgeDatabases,
   createAccountSessions,
   createTabletStore,
   createAccountWeb,

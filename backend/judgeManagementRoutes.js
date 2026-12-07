@@ -29,6 +29,7 @@ const columns = { associationId: 'association_id', firstName: 'first_name', last
   dateOfBirth: dateOfBirthColumn };
 const levels = ['SK_TK', 'CORNER', 'REGIONAL', 'INTERNATIONAL'];
 const experienceRoles = ['JUDGE', 'CORNER_JUDGE', 'CENTER_JUDGE', 'SK_TK', 'ARBITRATOR'];
+const inHouseEnvironment = (req) => req.get('x-judge-environment') === 'in-house';
 const creditRoleTiers = [['JUDGE'], ['SK_TK'], ['CORNER_JUDGE'], ['CENTER_JUDGE']];
 const isLowerCreditRole = (current, next) => {
   const currentRole = normalizeExperienceRole(current);
@@ -44,6 +45,17 @@ const run = (db, sql, args = []) => new Promise((resolve, reject) => db.run(sql,
 const all = (db, sql, args = []) => new Promise((resolve, reject) => db.all(sql, args, (e, rows) => e ? reject(e) : resolve(rows)));
 const close = (db) => new Promise((resolve, reject) => db.close((e) => e ? reject(e) : resolve()));
 const manualSourceId = (eventId, role, phase) => `manual:${crypto.createHash('sha256').update(JSON.stringify([eventId, role, phase])).digest('hex')}`;
+async function auditInHouseCertification(db, req, actor, judge, previousCertification, certification) {
+  if (!inHouseEnvironment(req) || previousCertification === certification) return;
+  const changedBy = String(actor?.userId || actor?.username || '').trim();
+  if (!changedBy) throw invalid('Certification changes in the In-House Judge DB require an authenticated manager account.', 403);
+  await run(db, `INSERT INTO judge_certification_history
+    (judge_id,association_id,first_name,last_name,previous_certification,certification,changed_by)
+    VALUES (?,?,?,?,?,?,?)`, [
+    judge.id, judge.associationId, judge.firstName, judge.lastName,
+    previousCertification || 'UNKNOWN', certification, changedBy
+  ]);
+}
 function date(value, label) {
   try { return validDate(value); } catch { throw invalid(`${label} must be a valid YYYY-MM-DD date.`); }
 }
@@ -342,6 +354,10 @@ function createJudgeManagementRouter({
           event_id AS eventId, phase, source, source_id AS sourceId,
           rejected_at AS rejectedAt, rejection_reason AS rejectionReason
           FROM judge_experience ORDER BY event_date DESC, id DESC`);
+        const certificationHistory = await all(db, `SELECT id, judge_id AS judgeId, association_id AS associationId,
+          first_name AS firstName, last_name AS lastName,
+          previous_certification AS previousCertification, certification, changed_by AS changedBy,
+          changed_at AS changedAt FROM judge_certification_history ORDER BY id DESC`);
         const experience = experienceRows.map((row) => {
           const role = normalizeExperienceRole(row.role);
           if (!role) throw new Error(`Judge experience record ${row.id} has an unrecognized role.`);
@@ -355,15 +371,18 @@ function createJudgeManagementRouter({
         }
         if (afterCommit) await afterCommit();
         const payload = { asOf: today, revision: next.revision, simulationMode: simulationAllowed,
+          judgeEnvironment: req.get('x-judge-environment') || 'live',
           manualJudgeEntryAllowed: allowManualJudgeEntryForRequest(req), databaseLabel: activeDatabaseLabel,
           aliases: Object.keys(JSON.parse(next.aliases)).length ? JSON.parse(next.aliases) : defaults,
-          judges: publicJudges, tests, experience, eligibility, certificationLevels: certificationLevels(), ranks: judgeRankOptions(), ...extra };
+          judges: publicJudges, tests, experience, eligibility, certificationHistory,
+          certificationLevels: certificationLevels(), ranks: judgeRankOptions(), ...extra };
         if (req.path === '/judge-management/profile') {
           const judge = publicJudges.find((row) => row.associationId.toUpperCase() === String(req.query.associationId || '').trim().toUpperCase());
           if (!judge) throw invalid('Judge not found by Association ID.', 404);
           return res.json({ asOf: today, revision: next.revision, judge,
             tests: tests.filter((row) => row.judgeId === judge.id),
             experience: experience.filter((row) => row.judgeId === judge.id),
+            certificationHistory: certificationHistory.filter((row) => row.judgeId === judge.id),
             eligibility: eligibility.find((row) => row.judgeId === judge.id) });
         }
         res.json(payload);
@@ -378,7 +397,8 @@ function createJudgeManagementRouter({
       res.status(error.statusCode || 500).json({ error: error.statusCode ? error.message : 'Unable to access Judge Management data. Check the server log.' });
     } finally { if (db) await close(db); }
   }
-  const endpoint = (operation, write = false) => (req, res) => handle(req, res, (db, aliases, today) => operation(req, db, aliases, today), write);
+  const endpoint = (operation, write = false) => (req, res) => handle(req, res,
+    (db, aliases, today) => operation(req, db, aliases, today, res.locals.accountSession?.account), write);
   router.get('/judge-management/status', async (req, res) => {
     try {
       const requestFile = fileForRequest(req);
@@ -388,7 +408,9 @@ function createJudgeManagementRouter({
       return res.json(await getJudgeDatabasePresence(requestFile));
     } catch (error) {
       console.error('Unable to verify Judge Management database status:', error);
-      return res.status(500).json({ error: 'Unable to verify Judge Management database status. Check the server log.' });
+      return res.status(error.statusCode || 500).json({
+        error: error.statusCode ? error.message : 'Unable to verify Judge Management database status. Check the server log.'
+      });
     }
   });
   router.get('/judge-management', endpoint(() => ({})));
@@ -641,7 +663,7 @@ function createJudgeManagementRouter({
     if (!result.changes) throw invalid('No pending simulated experience remains for this event. Reload and review the current records.', 409);
     return { approved: result.changes, eventId };
   }, true));
-  router.post('/judge-management', endpoint(async (req, db, _aliases, today) => {
+  router.post('/judge-management', endpoint(async (req, db, _aliases, today, actor) => {
     if (!allowManualJudgeEntryForRequest(req)) {
       throw invalid('Add judges to the Live Judge DB through CSV import.', 403);
     }
@@ -651,10 +673,15 @@ function createJudgeManagementRouter({
     try { result = await run(db, `INSERT INTO judges (${[...fields.map((f) => columns[f]), dateOfBirthColumn].join(',')}) VALUES (${values.map(() => '?').join(',')})`, values); }
     catch (e) { if (e.code === 'SQLITE_CONSTRAINT' && /UNIQUE/.test(e.message)) throw invalid('Association ID already exists.', 409); throw e; }
     await replaceRecords(db, result.lastID, req.body, today);
+    await auditInHouseCertification(db, req, actor, {
+      id: result.lastID, associationId: judge.associationId,
+      firstName: judge.firstName, lastName: judge.lastName
+    }, 'UNKNOWN', judge.certification);
     return {};
   }, true));
-  router.put('/judge-management/:id', endpoint(async (req, db, _aliases, today) => {
-    const [existing] = await all(db, `SELECT ${dateOfBirthColumn} AS dateOfBirth FROM judges WHERE id = ?`, [req.params.id]);
+  router.put('/judge-management/:id', endpoint(async (req, db, _aliases, today, actor) => {
+    const [existing] = await all(db, `SELECT ${dateOfBirthColumn} AS dateOfBirth, association_id AS associationId,
+      first_name AS firstName, last_name AS lastName, certification FROM judges WHERE id = ?`, [req.params.id]);
     if (!existing) throw invalid('Judge not found.', 404);
     const judge = validate({ ...req.body.judge, dateOfBirth: req.body.judge?.dateOfBirth ?? existing.dateOfBirth }, today);
     const values = [...fields.map((f) => judge[f] || (f === 'rank' || f === 'expiration' ? null : '')), judge.dateOfBirth || null];
@@ -663,14 +690,19 @@ function createJudgeManagementRouter({
     catch (e) { if (e.code === 'SQLITE_CONSTRAINT' && /UNIQUE/.test(e.message)) throw invalid('Association ID already exists.', 409); throw e; }
     if (!result.changes) throw invalid('Judge not found.', 404);
     await replaceRecords(db, Number(req.params.id), req.body, today);
+    await auditInHouseCertification(db, req, actor, {
+      id: Number(req.params.id), associationId: judge.associationId,
+      firstName: judge.firstName, lastName: judge.lastName
+    }, existing.certification, judge.certification);
     return {};
   }, true));
-  router.post('/judge-management/:id/award', endpoint(async (req, db, _aliases, today) => {
+  router.post('/judge-management/:id/award', endpoint(async (req, db, _aliases, today, actor) => {
     const id = Number(req.params.id);
     if (!Number.isSafeInteger(id) || id < 1) throw invalid('Judge not found.', 404);
     const grantDate = date(req.body.grantedAt, 'Grant date');
     if (grantDate > today) throw invalid('Grant date cannot be in the future.');
-    const [judge] = await all(db, `SELECT id, rank, certification, certification_expiration AS expiration,
+    const [judge] = await all(db, `SELECT id, association_id AS associationId, first_name AS firstName,
+      last_name AS lastName, rank, certification, certification_expiration AS expiration,
       certification_granted_at AS grantedAt, date_of_birth AS dateOfBirth FROM judges WHERE id = ?`, [id]);
     if (!judge) throw invalid('Judge not found.', 404);
     if (judge.grantedAt && grantDate < judge.grantedAt) throw invalid('Grant date cannot precede the current certification award.');
@@ -683,6 +715,10 @@ function createJudgeManagementRouter({
     const certification = eligibility.targetLevel;
     await run(db, 'UPDATE judges SET certification = ?, certification_granted_at = ?, certification_expiration = ? WHERE id = ?',
       [certification, grantDate, addFiveYears(grantDate), id]);
+    await auditInHouseCertification(db, req, actor, {
+      id: judge.id, associationId: judge.associationId,
+      firstName: judge.firstName, lastName: judge.lastName
+    }, judge.certification, certification);
     return {};
   }, true));
   router.post('/judge-management/delete', endpoint(async (req, db) => {
@@ -702,7 +738,7 @@ function createJudgeManagementRouter({
     await run(db, 'UPDATE judge_management_settings SET aliases = ? WHERE id = 1', [JSON.stringify(aliases)]);
     return {};
   }, true));
-  router.post('/judge-management-import', endpoint(async (req, db, aliases, today) => {
+  router.post('/judge-management-import', endpoint(async (req, db, aliases, today, actor) => {
     const rows = await parseCsv(req.body.csv, aliases);
     const seen = new Set(); let added = 0, updated = 0;
     for (const [index, raw] of rows.entries()) {
@@ -712,16 +748,24 @@ function createJudgeManagementRouter({
         const idKey = associationId.toUpperCase();
         if (seen.has(idKey)) throw invalid('Duplicate Association ID in CSV.');
         seen.add(idKey);
-        const [existing] = await all(db, `SELECT ${[...fields.map((f) => `${columns[f]} AS ${f}`), `${dateOfBirthColumn} AS dateOfBirth`].join(',')} FROM judges WHERE association_id = ? COLLATE NOCASE`, [associationId]);
+        const [existing] = await all(db, `SELECT id, ${[...fields.map((f) => `${columns[f]} AS ${f}`), `${dateOfBirthColumn} AS dateOfBirth`].join(',')} FROM judges WHERE association_id = ? COLLATE NOCASE`, [associationId]);
         const merged = { ...(existing || {}) };
         for (const field of csvFields) if (raw[field] && raw[field].trim()) merged[field] = raw[field];
         const judge = validate(merged, today);
         const values = [...fields.map((f) => judge[f] || (f === 'rank' || f === 'expiration' ? null : '')), judge.dateOfBirth || null];
         if (existing) {
           await run(db, `UPDATE judges SET ${[...fields.map((f) => `${columns[f]} = ?`), `${dateOfBirthColumn} = ?`].join(',')} WHERE association_id = ? COLLATE NOCASE`, [...values, associationId]);
+          await auditInHouseCertification(db, req, actor, {
+            id: existing.id, associationId: judge.associationId,
+            firstName: judge.firstName, lastName: judge.lastName
+          }, existing.certification, judge.certification);
           updated++;
         } else {
-          await run(db, `INSERT INTO judges (${[...fields.map((f) => columns[f]), dateOfBirthColumn].join(',')}) VALUES (${values.map(() => '?').join(',')})`, values);
+          const inserted = await run(db, `INSERT INTO judges (${[...fields.map((f) => columns[f]), dateOfBirthColumn].join(',')}) VALUES (${values.map(() => '?').join(',')})`, values);
+          await auditInHouseCertification(db, req, actor, {
+            id: inserted.lastID, associationId: judge.associationId,
+            firstName: judge.firstName, lastName: judge.lastName
+          }, 'UNKNOWN', judge.certification);
           added++;
         }
       } catch (error) {

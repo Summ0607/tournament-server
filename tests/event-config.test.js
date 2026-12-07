@@ -26,6 +26,8 @@ test('activation primes the named cache before atomically publishing and preserv
       eventsRoot: 'mock-events',
       activeEventFile: 'mock-active',
       defaultJudgeDatabase: 'mock-judges',
+      judgeDatabaseFileForEvent: undefined,
+      eventJudgeFile: () => 'mock-judges',
       eventService: { getEventPaths: (name) => ({ eventDir: path.join('mock-events', name) }) },
       readAssignmentState: (name) => calls.push(['assignments', name]),
       readEventConfig: () => ({ date: '2027-01-09' }),
@@ -77,6 +79,8 @@ test('red Judge DB size blocks activation while yellow size allows proceeding', 
       eventsRoot: 'mock-events',
       activeEventFile: 'mock-active',
       defaultJudgeDatabase: 'mock-judges',
+      judgeDatabaseFileForEvent: undefined,
+      eventJudgeFile: () => 'mock-judges',
       eventService: { getEventPaths: (name) => ({ eventDir: path.join('mock-events', name) }) },
       readAssignmentState: (name) => calls.push(['assignments', name]),
       readEventConfig: () => ({ date: '2027-01-09' }),
@@ -115,8 +119,11 @@ test('readiness endpoint returns the named tournament checklist and Judge DB sta
     router: { get: (_route, callback) => { handler = callback; } },
     eventsRoot: 'mock-events',
     defaultJudgeDatabase: 'mock-judges',
+    judgeDatabaseFileForEvent: undefined,
+    eventJudgeFile: () => 'mock-judges',
     getTournamentReadinessSnapshot: async (options) => {
       assert.equal(options.eventName, 'Example Tournament');
+      assert.equal(options.judgeFile, 'mock-judges');
       return snapshot;
     },
     readEventConfig: () => ({}),
@@ -264,6 +271,7 @@ test('event type is required and determines sanctioned policy', (t) => {
     assert.equal(config.scope, scope);
     assert.equal(config.sanctioned, scope !== 'in-house');
     assert.equal(store.readEventConfig('Event').sanctioned, scope !== 'in-house');
+    assert.equal(config.judgeDatabaseEnvironment, scope === 'in-house' ? 'in-house' : 'live');
     assert.equal(isSanctionedTournamentScope(scope), scope !== 'in-house');
   }
   fs.mkdirSync(path.join(root, 'Simulation'));
@@ -271,6 +279,8 @@ test('event type is required and determines sanctioned policy', (t) => {
   const simulationEvent = simulationStore.writeEventConfig('Simulation', { scope: 'regional' });
   assert.equal(simulationEvent.judgeDatabaseEnvironment, 'simulation');
   assert.equal(simulationStore.readEventConfig('Simulation').judgeDatabaseEnvironment, 'simulation');
+  const inHouseSimulation = simulationStore.writeEventConfig('Simulation', { scope: 'in-house' });
+  assert.equal(inHouseSimulation.judgeDatabaseEnvironment, 'simulation');
   for (const scope of ['', undefined, null, 'Regional', 'international', ' ', 1, true, {}, []]) {
     assert.throws(() => normalizeTournamentScope(scope), (error) => error.statusCode === 400);
     assert.throws(() => store.writeEventConfig('Event', { scope }), /scope/);

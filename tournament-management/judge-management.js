@@ -51,7 +51,9 @@
     const identity = (judge) => [judge.firstName, judge.lastName, judge.associationId];
     function render() {
       if (!data) return;
-      node('jmDataSource').textContent = `Import target: ${data.simulationMode ? 'Simulation' : 'Tournament'} judge pool.`;
+      node('jmDataSource').textContent = `Import target: ${
+        data.simulationMode ? 'Simulation' : data.judgeEnvironment === 'in-house' ? 'In-House' : 'Tournament'
+      } judge pool.`;
       node('jmAddJudge').hidden = data.manualJudgeEntryAllowed === false;
       node('jmResetDatabase').disabled = busy;
       node('jmResetDatabase').hidden = Boolean(data.simulationMode);
@@ -69,6 +71,13 @@
       visibleJudges = rows;
       node('jmBody').innerHTML = rows.map((j) => `<tr><td><input type="checkbox" data-jm-select="${j.id}" aria-label="Select ${esc(j.firstName)} ${esc(j.lastName)}" ${selected.has(j.id) ? 'checked' : ''}></td><td><button type="button" data-jm-edit="${j.id}">Edit</button></td><td>${esc(j.associationId)}</td><td>${esc(j.lastName)}</td><td>${esc(j.firstName)}</td><td>${esc(j.school)}</td><td>${esc((data.ranks || []).find((rank) => rank.code === j.rank)?.label || j.rank || '')}</td><td>${esc(label(j.certification))}</td><td>${esc(j.expiration)}</td><td>${esc(j.status)}</td></tr>`).join('') || '<tr><td colspan="10">No matching judges.</td></tr>';
       node('jmCount').textContent = `${rows.length} of ${data.judges.length} judges`;
+      const history = (data.certificationHistory || []).filter((entry) => Number(entry.judgeId) === Number(editId));
+      node('jmCertificationAudit').hidden = data.judgeEnvironment !== 'in-house' || !editing;
+      node('jmCertificationHistory').innerHTML = history.length
+        ? `<table aria-label="Certification change history"><thead><tr><th>Changed</th><th>From</th><th>To</th><th>Changed by</th></tr></thead><tbody>${history.map((entry) =>
+          `<tr><td>${esc(entry.changedAt)}</td><td>${esc(label(entry.previousCertification))}</td><td>${esc(label(entry.certification))}</td><td>${esc(entry.changedBy)}</td></tr>`
+        ).join('')}</tbody></table>`
+        : '<p class="jm-note">No certification changes recorded.</p>';
       const visibleSelected = rows.filter((judge) => selected.has(judge.id)).length;
       node('jmSelectAll').disabled = busy || !rows.length;
       node('jmSelectAll').checked = rows.length > 0 && visibleSelected === rows.length;
@@ -217,6 +226,13 @@
           hiddenPanelsBeforeSimulationSetup = new Set(judgePanels.filter((section) => !node(section).hidden));
           for (const section of judgePanels) node(section).hidden = true;
           notice('Set up the shared Simulation Judge DB to manage simulated judges.', 'warn');
+          return false;
+        }
+        if (selectedEnvironment() === 'in-house' && !environmentStatus.inHouseConfigured) {
+          data = null;
+          hiddenPanelsBeforeSimulationSetup = new Set(judgePanels.filter((section) => !node(section).hidden));
+          for (const section of judgePanels) node(section).hidden = true;
+          notice('The shared In-House Judge DB is not available. Contact an Administrator.', 'error');
           return false;
         }
         const result = await request('/api/judge-management');
@@ -370,6 +386,7 @@
       return true;
     }
     const isAdministrator = () => Boolean(root.BrowserSession?.hasRole?.('administrator'));
+    const canManageJudges = () => isAdministrator() || Boolean(root.BrowserSession?.hasRole?.('judging-coordinator'));
     function selectedEnvironment() {
       const current = new URL(root.location?.href || 'http://localhost/tournament-management/');
       return current.searchParams.get('judgeEnvironment') ||
@@ -382,9 +399,9 @@
       root.history.replaceState(null, '', `${current.pathname}${current.search}${current.hash}`);
     }
     function updateEnvironmentControls(status) {
-      const administrator = isAdministrator();
+      const administrator = isAdministrator(), manager = canManageJudges();
       const environment = selectedEnvironment();
-      node('jmEnvironmentControls').hidden = !administrator;
+      node('jmEnvironmentControls').hidden = !manager;
       node('jmEnvironment').value = environment;
       node('jmSimulationDateLabel').hidden = !administrator || environment !== 'simulation' || status.simulationConfigured;
       node('jmSimulationJudgeCountLabel').hidden = !administrator || environment !== 'simulation' || status.simulationConfigured;

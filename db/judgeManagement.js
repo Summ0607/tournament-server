@@ -4,8 +4,9 @@ const sqlite3 = require('sqlite3');
 const { JUDGE_RANKS, certificationLevels } = require('./judgeCertification');
 
 const APPLICATION_ID = 0x4a4d4744;
-const SCHEMA_VERSION = 8;
+const SCHEMA_VERSION = 9;
 const DEFAULT_JUDGE_DATABASE = path.join(__dirname, '..', 'judge-management-data', 'judges.db');
+const IN_HOUSE_JUDGE_DATABASE = path.join(__dirname, '..', 'in-house-judge-management-data', 'judges.db');
 
 function open(file, flags) {
   return new Promise((resolve, reject) => {
@@ -187,6 +188,20 @@ async function initializeJudgeDatabase(file = DEFAULT_JUDGE_DATABASE) {
         await run(db, `CREATE UNIQUE INDEX IF NOT EXISTS idx_simulation_experience_judge_event
           ON judge_experience(judge_id, event_id) WHERE source = 'SIMULATION'`);
       }
+      if (version < 9 && !await hasTable('judge_certification_history')) {
+        await run(db, `CREATE TABLE judge_certification_history (
+          id INTEGER PRIMARY KEY,
+          judge_id INTEGER NOT NULL,
+          association_id TEXT NOT NULL,
+          first_name TEXT NOT NULL,
+          last_name TEXT NOT NULL,
+          previous_certification TEXT NOT NULL CHECK (previous_certification IN (${sqlValues(certificationLevels().map((level) => level.code))})),
+          certification TEXT NOT NULL CHECK (certification IN (${sqlValues(certificationLevels().map((level) => level.code))})),
+          changed_by TEXT NOT NULL CHECK (length(trim(changed_by)) > 0),
+          changed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+        )`);
+        await run(db, 'CREATE INDEX idx_judge_certification_history_judge ON judge_certification_history(judge_id, id DESC)');
+      }
       if (version < SCHEMA_VERSION) await run(db, `PRAGMA user_version = ${SCHEMA_VERSION}`);
       await run(db, 'COMMIT');
     } catch (error) {
@@ -238,6 +253,10 @@ async function verifyJudgeDatabase(file) {
         for (const name of ['rejected_at', 'rejection_reason']) {
           if (!columns.some((column) => column.name === name)) throw new Error(`Judge Management experience is missing ${name}.`);
         }
+        if (version >= 9) {
+          const history = await get(db, "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'judge_certification_history'");
+          if (!history) throw new Error('Judge Management database is missing judge_certification_history.');
+        }
       }
     }
   } finally {
@@ -261,4 +280,26 @@ async function getJudgeDatabasePresence(file) {
   }
 }
 
-module.exports = { DEFAULT_JUDGE_DATABASE, initializeJudgeDatabase, verifyJudgeDatabase, getJudgeDatabasePresence };
+async function getJudgeDatabaseRevision(file) {
+  if (typeof file !== 'string' || !path.isAbsolute(file)) throw new Error('An absolute judge database path is required.');
+  await verifyJudgeDatabase(file);
+  const db = await open(file, sqlite3.OPEN_READONLY);
+  try {
+    const settings = await get(db, 'SELECT revision FROM judge_management_settings WHERE id = 1');
+    if (!Number.isSafeInteger(settings?.revision) || settings.revision < 0) {
+      throw new Error('Judge Management database returned an invalid revision.');
+    }
+    return settings.revision;
+  } finally {
+    await close(db);
+  }
+}
+
+module.exports = {
+  DEFAULT_JUDGE_DATABASE,
+  IN_HOUSE_JUDGE_DATABASE,
+  initializeJudgeDatabase,
+  verifyJudgeDatabase,
+  getJudgeDatabasePresence,
+  getJudgeDatabaseRevision
+};

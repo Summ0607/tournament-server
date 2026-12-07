@@ -2,12 +2,15 @@ const express = require('express');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { getJudgeDatabasePresence, getJudgeDatabaseRevision } = require('../db/judgeManagement');
+const { APPROVAL_FILE } = require('./inHouseJudgeDbApproval');
 
 function createEventManagementRouter({
   eventsRoot,
   activeEventFile,
   tournamentDbPath,
   defaultJudgeDatabase,
+  judgeDatabaseFileForEvent,
   readActiveEvent,
   eventService,
   initializeDatabase,
@@ -26,12 +29,72 @@ function createEventManagementRouter({
   resetRun
 }) {
   const router = express.Router();
+  function eventJudgeFile(eventName) {
+    if (!judgeDatabaseFileForEvent) return defaultJudgeDatabase;
+    if (typeof eventName !== 'string' || !eventName || eventName.length > 200 ||
+        /[<>:"/\\|?*\x00-\x1F]/.test(eventName) || ['.', '..'].includes(eventName)) {
+      throw Object.assign(new Error('A valid eventName is required.'), { statusCode: 400 });
+    }
+    return judgeDatabaseFileForEvent(eventName, readEventConfig(eventName));
+  }
+
+  router.post('/api/events/judge-database-approval', async (req, res) => {
+    try {
+      const eventName = String(req.body?.eventName || '').trim();
+      if (!eventName || eventName.length > 200 ||
+          /[<>:"/\\|?*\x00-\x1F]/.test(eventName) || ['.', '..'].includes(eventName)) {
+        return res.status(400).json({ error: 'A valid eventName is required.' });
+      }
+      const account = res.locals.accountSession?.account;
+      const roles = account?.roles || [];
+      if (!roles.some((role) => ['administrator', 'judging-coordinator'].includes(role))) {
+        return res.status(403).json({ error: 'Only Administrators and Judging Coordinators may approve the In-House Judge DB list.' });
+      }
+      const eventDir = path.join(eventsRoot, eventName);
+      if (!fs.existsSync(path.join(eventDir, 'tournament.db'))) {
+        return res.status(404).json({ error: 'Tournament database not found.' });
+      }
+      const config = readEventConfig(eventName);
+      if (config.scope !== 'in-house') {
+        return res.status(400).json({ error: 'The In-House Judge DB can only be approved for an In-House event.' });
+      }
+      if (configurationStatus(eventName).configurationLocked) {
+        return res.status(409).json({ error: 'The event is already in operational use. Reset the run before approving a judge roster.' });
+      }
+      const judgeFile = judgeDatabaseFileForEvent
+        ? judgeDatabaseFileForEvent(eventName, config) : defaultJudgeDatabase;
+      const database = await getJudgeDatabasePresence(judgeFile);
+      if (!database.exists || !database.count) {
+        return res.status(409).json({ error: 'Populate the In-House Judge DB before approving its roster for this event.' });
+      }
+      const approvedAt = new Date().toISOString();
+      const approval = {
+        version: 1,
+        eventName,
+        judgeDatabaseRevision: await getJudgeDatabaseRevision(judgeFile),
+        approvedBy: String(account.userId || account.username || '').trim(),
+        approvedAt
+      };
+      if (!approval.approvedBy) {
+        return res.status(403).json({ error: 'The authenticated account has no auditable user ID.' });
+      }
+      writeJsonAtomicSync(path.join(eventDir, APPROVAL_FILE), approval);
+      return res.json({ approved: true, ...approval });
+    } catch (error) {
+      console.error('Unable to approve the In-House Judge DB list:', error);
+      return res.status(error.statusCode || 500).json({
+        error: error.statusCode ? error.message : 'Unable to approve the In-House Judge DB list. Check the server log.'
+      });
+    }
+  });
 
   router.get('/api/events/readiness', async (req, res) => {
     try {
       const eventName = String((req.query || {}).eventName || '').trim();
       const snapshot = await getTournamentReadinessSnapshot({
-        eventsRoot, eventName, judgeFile: defaultJudgeDatabase, readEventConfig
+        eventsRoot, eventName,
+        judgeFile: eventJudgeFile(eventName),
+        readEventConfig
       });
       return res.json({ ok: true, eventName, ...snapshot });
     } catch (err) {
@@ -61,7 +124,9 @@ function createEventManagementRouter({
     try {
       readAssignmentState(eventName);
       const snapshot = await getTournamentReadinessSnapshot({
-        eventsRoot, eventName, judgeFile: defaultJudgeDatabase, readEventConfig
+        eventsRoot, eventName,
+        judgeFile: eventJudgeFile(eventName),
+        readEventConfig
       });
       const readiness = snapshot.readiness;
       const missing = readiness.filter((check) => !check.ready);
