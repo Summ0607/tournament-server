@@ -1827,7 +1827,7 @@
             <button class="sidebar-item" type="button" data-nav-id="in-house-judge-draft" data-nav-label="In-House Draft" data-nav-parents="judge-management"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-id"></use></svg><span>In-House Draft</span></button>
             <button class="sidebar-item" type="button" data-nav-id="judge-testing" data-nav-label="Testing" data-nav-parents="judge-management"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-check"></use></svg><span>Testing</span></button>
             <button class="sidebar-item" type="button" data-nav-id="judge-eligibility" data-nav-label="Eligibility" data-nav-parents="judge-management"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-shield"></use></svg><span>Eligibility</span></button>
-            <button class="sidebar-item" type="button" data-nav-id="judge-experience" data-nav-label="Experience" data-nav-parents="judge-management"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-chart"></use></svg><span>Experience</span></button>
+            <button id="navJudgeExperience" class="sidebar-item" type="button" data-nav-id="judge-experience" data-nav-label="Experience" data-nav-parents="judge-management"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-chart"></use></svg><span>Experience</span></button>
             <button class="sidebar-item" type="button" data-nav-id="judge-csv-settings" data-nav-label="CSV Settings" data-nav-parents="judge-management"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-file"></use></svg><span>CSV Settings</span></button>
             <button class="sidebar-item" type="button" data-nav-id="simulated-judge-history" data-nav-label="Simulated Judge Service History" data-nav-parents="judge-management"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-history"></use></svg><span>Simulated Judge Service History</span></button>
           </div>
@@ -2388,6 +2388,7 @@
               <section id="jmJudges" hidden>
                 <div class="jm-toolbar"><button type="button" id="jmImportJudges" class="db-import-primary" data-help="Open the focused Judge CSV import panel.">Import Judges</button><button type="button" id="jmAddJudge" class="db-secondary-action">Add Judge</button></div>
                 <p id="jmDataSource" class="jm-note" role="status"></p>
+                <p id="jmInHouseExperienceNotice" class="jm-note" hidden>In-House practice service is not retained as Judge DB experience; experience entry and review are unavailable.</p>
                 <div id="jmInHouseApproval" class="jm-panel" hidden>
                   <p id="jmInHouseApprovalStatus" class="jm-note" role="status"></p>
                   <button type="button" id="jmApproveInHouseDb">Approve shared In-House roster</button>
@@ -2480,7 +2481,7 @@
                   <label>Certification Expiration<input id="jm-expiration" type="date"></label><label class="jm-wide">Notes<textarea id="jm-notes" rows="3" maxlength="2000"></textarea></label>
                 </div>
                 <div id="jmCertificationAudit" hidden><h3>Certification change history</h3><p class="jm-note">Certification updates are recorded with the manager account and time.</p><div id="jmCertificationHistory" class="table-wrap"></div></div>
-                <h3>Experience Records</h3><div id="jmExperienceRecords"></div><button type="button" id="jmExperienceRecordAdd">+ Add Experience Record</button>
+                <div id="jmJudgeExperienceEditor"><h3>Experience Records</h3><div id="jmExperienceRecords"></div><button type="button" id="jmExperienceRecordAdd">+ Add Experience Record</button></div>
                 <h3>Testing Records</h3><div id="jmTestRecords"></div><button type="button" id="jmTestRecordAdd">+ Add Testing Record</button>
                 <p id="jmError" role="alert"></p><div class="jm-actions"><button type="submit" id="jmSave">Save</button><button type="button" id="jmAddCancel">Cancel</button></div></form></div>
               </section>

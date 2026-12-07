@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const express = require('express');
+const sqlite3 = require('sqlite3');
 const { initializeJudgeDatabase } = require('../db/judgeManagement');
 const { createJudgeManagementRouter, evaluateEligibility } = require('../backend/judgeManagementRoutes');
 const { apiRoles } = require('../backend/browserPermissions');
@@ -139,6 +140,44 @@ test('Judge Management selects the requested shared database without mixing reco
   assert.deepEqual(localState.certificationHistory.slice(0, 2).map((entry) => [
     entry.previousCertification, entry.certification, entry.changedBy
   ]), [['UNCERTIFIED', 'SK_TK', 'test-coordinator'], ['UNKNOWN', 'UNCERTIFIED', 'test-coordinator']]);
+  const inHouseDb = new sqlite3.Database(inHouseFile);
+  const retainedJudge = localState.judges[0];
+  await new Promise((resolve, reject) => inHouseDb.run(`INSERT INTO judge_experience
+    (judge_id,event_name,event_date,location,role,event_scope,log_verified,event_id,phase,source,source_id)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+  [retainedJudge.id, 'Legacy Practice', '2026-01-01', 'Studio', 'CORNER_JUDGE',
+    'IN_HOUSE', 0, 'legacy-practice', '', 'MANUAL', null], (error) => error ? reject(error) : resolve()));
+  await new Promise((resolve, reject) => inHouseDb.close((error) => error ? reject(error) : resolve()));
+  const savedWithoutExperience = await request('/judge-management/1', 'in-house', 'PUT', {
+    revision: localState.revision,
+    judge: retainedJudge,
+    tests: [],
+    experience: []
+  });
+  assert.equal(savedWithoutExperience.status, 200);
+  assert.deepEqual(savedWithoutExperience.data.experience, []);
+  localState = savedWithoutExperience.data;
+  const verifyDb = new sqlite3.Database(inHouseFile);
+  const retained = await new Promise((resolve, reject) => verifyDb.all(
+    'SELECT event_name FROM judge_experience WHERE judge_id = ?', [retainedJudge.id],
+    (error, rows) => error ? reject(error) : resolve(rows)));
+  await new Promise((resolve, reject) => verifyDb.close((error) => error ? reject(error) : resolve()));
+  assert.deepEqual(retained, [{ event_name: 'Legacy Practice' }]);
+  const blockedExperienceWrites = [
+    ['/judge-management/experience', 'POST', { associationId: 'LOCAL-ONLY', records: [] }],
+    ['/judge-management/service-packets/packet/import', 'POST', { eventName: 'Practice', confirmImport: true }],
+    ['/judge-management/service-packets/packet/replacement-reviews', 'PUT', { eventName: 'Practice', reviews: [] }],
+    ['/judge-management/experience/1/reject', 'POST', { reason: 'Rejected' }],
+    ['/judge-management/experience/1', 'PUT', { confirmedRoleAdjustment: true, record: { role: 'JUDGE' } }],
+    ['/judge-management/experience/simulation-reset', 'DELETE', { confirmedReset: true, eventId: 'practice', experienceIds: [1] }],
+    ['/judge-management/experience/1', 'DELETE', { confirmedWithdrawal: true }],
+    ['/judge-management/experience-verify', 'POST', { associationId: 'LOCAL-ONLY', ids: [1], verified: true }],
+    ['/judge-management/experience/verify-simulation', 'POST', { confirmedApproval: true, eventId: 'practice' }]
+  ];
+  for (const [endpoint, method, body] of blockedExperienceWrites) {
+    const denied = await request(endpoint, 'in-house', method, { ...body, revision: localState.revision });
+    assert.equal(denied.status, 403, `${method} ${endpoint} must not modify In-House experience`);
+  }
   assert.deepEqual((await request('/judge-management')).data.judges, []);
   assert.equal((await request('/judge-management', 'simulation')).data.judges[0].associationId, 'SIM-ONLY');
 

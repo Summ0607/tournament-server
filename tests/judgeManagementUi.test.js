@@ -193,7 +193,10 @@ test('In-House roster approval is managed once from Judge Management', async (t)
   let approved = false;
   const state = {
     asOf: '2026-12-07', revision: 4, aliases: defaults, ranks: judgeRankOptions(),
-    certificationLevels: certificationLevels(), judges: [judge], tests: [], experience: [], eligibility: [],
+    certificationLevels: certificationLevels(), judges: [judge], tests: [],
+    experience: [{ id: 1, judgeId: 1, eventName: 'Practice', eventDate: '2026-12-01',
+      location: 'Studio', role: 'CORNER_JUDGE', eventScope: 'IN_HOUSE', logVerified: 0 }],
+    eligibility: [],
     simulationMode: false, judgeEnvironment: 'in-house', manualJudgeEntryAllowed: true,
     inHouseApproval: { approved: false, message: 'Approve the shared roster before using it.' }
   };
@@ -216,6 +219,9 @@ test('In-House roster approval is managed once from Judge Management', async (t)
   await workspace.load();
   assert.equal(node('jmInHouseFeatureControls').hidden, true);
   assert.equal(node('jmInHouseApproval').hidden, false);
+  assert.equal(node('navJudgeExperience').hidden, true);
+  assert.equal(node('jmExperience').hidden, true);
+  assert.equal(node('jmInHouseExperienceNotice').hidden, false);
   assert.equal(node('jmInHouseApprovalStatus').textContent, 'Approve the shared roster before using it.');
   assert.equal(node('jmApproveInHouseDb').disabled, false);
 
@@ -225,6 +231,13 @@ test('In-House roster approval is managed once from Judge Management', async (t)
   assert.deepEqual(JSON.parse(approvalRequest.options.body), { revision: 4 });
   assert.equal(node('jmInHouseApprovalStatus').textContent, 'Approved by studio-coordinator.');
   assert.equal(node('jmApproveInHouseDb').disabled, true);
+
+  node('jmBody').handlers.click({ target: { closest: () => ({ getAttribute: () => '1' }) } });
+  assert.equal(node('jmJudgeExperienceEditor').hidden, true);
+  await node('jmForm').handlers.submit({ preventDefault() {} });
+  const savedJudge = calls.find((call) => call.url === '/api/judge-management/1');
+  assert.ok(savedJudge);
+  assert.equal(Object.hasOwn(JSON.parse(savedJudge.options.body), 'experience'), false);
 });
 
 test('Judge pool selector uses event-type labels and aligns its control row', () => {

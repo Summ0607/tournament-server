@@ -32,7 +32,9 @@
     const visibleAliases = () => Object.fromEntries(fields.map((f) => [f, node(`jmAlias-${f}`).value.split(',').map((v) => v.trim())]));
     const cleaned = (rows, required) => rows.filter((row) => required.some((field) => row[field] !== '' && row[field] !== null));
     const formDraft = () => ({ judge: draft(), tests: cleaned(testRecords, ['writtenDate', 'writtenScore', 'practicalDate', 'practicalPassed']),
-      experience: cleaned(experienceRecords, ['eventName', 'eventDate', 'location', 'role', 'eventScope', 'logVerified']) });
+      ...(data?.judgeEnvironment === 'in-house' ? {} : {
+        experience: cleaned(experienceRecords, ['eventName', 'eventDate', 'location', 'role', 'eventScope', 'logVerified'])
+      }) });
     const dirty = () => editing && JSON.stringify(formDraft()) !== baseline ||
       serviceOpen && JSON.stringify(serviceDraft()) !== serviceBaseline || data && JSON.stringify(visibleAliases()) !== aliasesBaseline;
     function notice(message, state = 'info') {
@@ -52,6 +54,10 @@
     const identity = (judge) => [judge.firstName, judge.lastName, judge.associationId];
     function render() {
       if (!data) return;
+      const inHouse = data.judgeEnvironment === 'in-house';
+      node('navJudgeExperience').hidden = inHouse;
+      node('jmInHouseExperienceNotice').hidden = !inHouse;
+      if (inHouse) node('jmExperience').hidden = true;
       node('jmDataSource').textContent = `Import target: ${
         data.simulationMode ? 'Simulation' : data.judgeEnvironment === 'in-house' ? 'In-House' : 'Tournament'
       } judge pool.`;
@@ -188,6 +194,8 @@
       return `<option value="">-- Select --</option>${values.map((value) => `<option value="${value}" ${selectedValue === value ? 'selected' : ''}>${esc(pretty(value))}</option>`).join('')}`;
     }
     function renderRecordForms() {
+      const inHouse = data?.judgeEnvironment === 'in-house';
+      node('jmJudgeExperienceEditor').hidden = inHouse;
       node('jmExperienceRecords').innerHTML = experienceRecords.map((record, index) => `<div class="jm-card" data-exp-record="${index}">${record.sourceId ? '<p>API service record: read-only here. Verify from Experience.</p>' : ''}<fieldset ${record.sourceId ? 'disabled' : ''}><div class="jm-form-grid">
         <label>Event<input data-exp-field="eventName" maxlength="200" value="${esc(record.eventName)}"></label>
         <label>Date<input data-exp-field="eventDate" type="date" value="${esc(record.eventDate)}"></label>
@@ -260,6 +268,10 @@
             node(section).hidden = !hiddenPanelsBeforeSimulationSetup.has(section);
           }
           hiddenPanelsBeforeSimulationSetup = null;
+        }
+        if (result.judgeEnvironment === 'in-house') {
+          node('navJudgeExperience').hidden = true;
+          node('jmExperience').hidden = true;
         }
         notice(''); return true;
       } catch (error) { if (current === token) notice(error.message, 'error'); return false; }
@@ -410,6 +422,13 @@
       }).join('') || '<p>No tablet service packets loaded.</p>';
     }
     async function loadServicePackets() {
+      if (data?.judgeEnvironment === 'in-house') {
+        servicePackets = [];
+        renderServicePackets();
+        node('jmServicePacketsNotice').textContent =
+          'In-House practice service is not retained as Judge DB experience.';
+        return;
+      }
       node('jmServicePacketsReload').disabled = true;
       node('jmServicePacketsNotice').textContent = 'Loading received tablet service packets...';
       try {

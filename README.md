@@ -1584,7 +1584,8 @@ Its hierarchy is:
 - **Testing & Simulation**: **Tournament Simulator** (Administrator-only)
 - **Setup & Tools**: **Volunteer Types**, **Competition Settings**,
   **Team Settings**, **Printing** and **CSV Settings** (planned)
-- **Judge Management** → **Judges**, **Testing**, **Eligibility**, **Experience**, **CSV Settings**
+- **Judge Management** → **Judges**, **Official Judge Import**, **In-House Draft**,
+  **Testing**, **Eligibility**, **Experience**, **CSV Settings**
 - **Judge Management** → **Simulated Judge Service History** (Administrator-only).
 - **Other**: **Clinic Management**, **Event History** (planned)
 - **Administration**: **Schools**, **Ranks**, **Visual Definitions**,
@@ -1599,8 +1600,9 @@ Judging Coordinator publishes it. The Live list cannot be manually changed.
 Email and Merge Records remain disabled. CSV Settings saves visible custom
 header aliases in addition to the built-in aliases. The importer requires an
 Association ID, first name, and last name column, matches IDs without regard to
-ASCII letter case, and updates only nonblank imported values. DOB/date-of-birth headers are recognized
-for private age checks but are not displayed or returned by the judge-list API.
+ASCII letter case, and updates only nonblank imported values. DOB/date-of-birth
+headers are recognized for private age checks but are not displayed or returned
+by the judge-list API.
 Built-in aliases also cover `Given Name`/`Family Name`, `School Name`/`Studio`,
 `Belt Rank`/`Current Rank`, `Certification Level`/`Judging Certification`,
 `Certification Expiration`/`Expiration Date`, and `DOB`/`Birth Date`.
@@ -1669,6 +1671,11 @@ In-House roster management; they do not populate or change the sanctioned Live
 Judge DB. Unknown or Uncertified entries may remain on the roster, but are not
 eligible for ring assignment. Roster approval does not grant certification or
 approve the event's ring-judge assignment schedule.
+
+In-House practice service is not retained as Judge DB experience and is excluded
+from certification progression. The experience workspace and service-entry
+controls are unavailable for this database, and its API rejects experience
+writes. Any older stored practice records are preserved but not returned or used.
 
 An Administrator or Judging Coordinator approves the shared roster once in
 **Judge Management → Judges → In-House**. That approval applies to all production
@@ -1790,7 +1797,9 @@ endpoints:
   `POST /api/live-judge-import-draft`; Administrators or Judging Coordinators
   publish with `POST /api/live-judge-import-draft/publish`. A draft based on an
   older Live DB revision cannot be published; uploading the current CSV again
-  creates a fresh draft.
+  creates a fresh draft. The pending CSV is runtime data at
+  `judge-management-data/live-import-draft.json`; include it in protected
+  backups if pending imports need to survive server loss.
 - Tournament setup assesses the Live DB count against the registered competitor
   total: 1-100 competitors uses red below 15, yellow at 15-24, and green at 25+;
   101-300 uses red below 42, yellow at 42-55, and green at 56+; 301-500 uses

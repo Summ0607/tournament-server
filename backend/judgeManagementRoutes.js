@@ -35,6 +35,11 @@ const columns = { associationId: 'association_id', firstName: 'first_name', last
 const levels = ['SK_TK', 'CORNER', 'REGIONAL', 'INTERNATIONAL'];
 const experienceRoles = ['JUDGE', 'CORNER_JUDGE', 'CENTER_JUDGE', 'SK_TK', 'ARBITRATOR'];
 const inHouseEnvironment = (req) => req.get('x-judge-environment') === 'in-house';
+const rejectInHousePracticeExperience = (req) => {
+  if (inHouseEnvironment(req)) {
+    throw invalid('In-House practice service is not saved as lasting Judge DB experience.', 403);
+  }
+};
 const creditRoleTiers = [['JUDGE'], ['SK_TK'], ['CORNER_JUDGE'], ['CENTER_JUDGE']];
 const isLowerCreditRole = (current, next) => {
   const currentRole = normalizeExperienceRole(current);
@@ -252,7 +257,7 @@ function withCommonAliases(input) {
   return validateAliases(merged);
 }
 
-async function replaceRecords(db, judgeId, body, today) {
+async function replaceRecords(db, judgeId, body, today, preserveExperience = false) {
   if (Object.hasOwn(body, 'tests')) {
     if (!Array.isArray(body.tests) || body.tests.length > 100) throw invalid('Testing records must be an array of at most 100 records.');
     const tests = body.tests.map((record) => validateTest(record, today));
@@ -264,7 +269,11 @@ async function replaceRecords(db, judgeId, body, today) {
         record.practicalDate, record.practicalPassed]);
     }
   }
-  if (Object.hasOwn(body, 'experience')) {
+  if (Object.hasOwn(body, 'experience') && preserveExperience &&
+      (!Array.isArray(body.experience) || body.experience.length)) {
+    throw invalid('In-House practice service is not saved as lasting Judge DB experience.', 403);
+  }
+  if (Object.hasOwn(body, 'experience') && !preserveExperience) {
     if (!Array.isArray(body.experience) || body.experience.length > 200) throw invalid('Experience records must be an array of at most 200 records.');
     for (const record of body.experience.filter((item) => item?.sourceId)) {
       const validated = validateExperience(record, today);
@@ -414,7 +423,7 @@ function createJudgeManagementRouter({
           first_name AS firstName, last_name AS lastName,
           previous_certification AS previousCertification, certification, changed_by AS changedBy,
           changed_at AS changedAt FROM judge_certification_history ORDER BY id DESC`);
-        const experience = experienceRows.map((row) => {
+        const experience = judgeEnvironment === 'in-house' ? [] : experienceRows.map((row) => {
           const role = normalizeExperienceRole(row.role);
           if (!role) throw new Error(`Judge experience record ${row.id} has an unrecognized role.`);
           return { ...row, role };
@@ -980,6 +989,7 @@ function createJudgeManagementRouter({
     }
   });
   router.put('/judge-management/service-packets/:submissionId/replacement-reviews', endpoint(async (req) => {
+    rejectInHousePracticeExperience(req);
     if (!servicePacketStore) throw new Error('Judge service packet storage is not configured.');
     const eventName = boundedEventName(req.body.eventName);
     const submissionId = String(req.params.submissionId || '');
@@ -1000,6 +1010,7 @@ function createJudgeManagementRouter({
     return judge;
   }
   router.post('/judge-management/service-packets/:submissionId/import', endpoint(async (req, db) => {
+    rejectInHousePracticeExperience(req);
     if (!servicePacketStore) throw new Error('Judge service packet storage is not configured.');
     if (req.body?.confirmImport !== true) throw invalid('Confirm intake of the tablet service packet.');
     const eventName = boundedEventName(req.body.eventName);
@@ -1069,6 +1080,7 @@ function createJudgeManagementRouter({
     };
   }, true));
   router.post('/judge-management/experience', endpoint(async (req, db, _aliases, today) => {
+    rejectInHousePracticeExperience(req);
     const judge = await member(db, req.body.associationId);
     if (!Array.isArray(req.body.records) || !req.body.records.length || req.body.records.length > 200) throw invalid('Provide 1 to 200 experience records.');
     let added = 0, duplicates = 0;
@@ -1125,6 +1137,7 @@ function createJudgeManagementRouter({
     return { added, duplicates };
   }, true));
   router.post('/judge-management/experience/:id/reject', endpoint(async (req, db) => {
+    rejectInHousePracticeExperience(req);
     const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
     if (!reason || reason.length > 500) throw invalid('Provide a rejection reason of at most 500 characters.');
     const [existing] = await all(db, 'SELECT log_verified AS logVerified, rejected_at AS rejectedAt FROM judge_experience WHERE id=?', [req.params.id]);
@@ -1137,6 +1150,7 @@ function createJudgeManagementRouter({
     return {};
   }, true));
   router.put('/judge-management/experience/:id', endpoint(async (req, db, _aliases, today) => {
+    rejectInHousePracticeExperience(req);
     const [existing] = await all(db, 'SELECT * FROM judge_experience WHERE id = ?', [req.params.id]);
     if (!existing) throw invalid('Experience record not found.', 404);
     if (existing.source !== 'MANUAL' || !existing.source_id) throw invalid('Only coordinator-recorded service credit can be adjusted here.', 409);
@@ -1160,6 +1174,7 @@ function createJudgeManagementRouter({
     return {};
   }, true));
   router.delete('/judge-management/experience/simulation-reset', endpoint(async (req, db) => {
+    rejectInHousePracticeExperience(req);
     if (!allowSimulationForRequest(req)) throw invalid('Simulation experience can only be reset in the Simulation Judge DB.', 403);
     if (req.body?.confirmedReset !== true) throw invalid('Confirm resetting the selected simulation experience.');
     const eventId = typeof req.body?.eventId === 'string' ? req.body.eventId.trim() : '';
@@ -1183,6 +1198,7 @@ function createJudgeManagementRouter({
     return { removed: result.changes, eventId, judgeCount: selectedJudges.size };
   }, true));
   router.delete('/judge-management/experience/:id', endpoint(async (req, db) => {
+    rejectInHousePracticeExperience(req);
     const [existing] = await all(db, 'SELECT source,source_id,log_verified,rejected_at FROM judge_experience WHERE id=?', [req.params.id]);
     if (!existing) throw invalid('Experience record not found.', 404);
     if (existing.source !== 'MANUAL' || !existing.source_id) throw invalid('Only coordinator-recorded completed service can be withdrawn here.', 409);
@@ -1193,6 +1209,7 @@ function createJudgeManagementRouter({
     return {};
   }, true));
   router.post('/judge-management/experience-verify', endpoint(async (req, db) => {
+    rejectInHousePracticeExperience(req);
     const judge = await member(db, req.body.associationId);
     const ids = req.body.ids;
     if (!Array.isArray(ids) || !ids.length || ids.length > 200 || new Set(ids).size !== ids.length ||
@@ -1209,6 +1226,7 @@ function createJudgeManagementRouter({
     return {};
   }, true));
   router.post('/judge-management/experience/verify-simulation', endpoint(async (req, db) => {
+    rejectInHousePracticeExperience(req);
     if (!allowSimulationForRequest(req)) throw invalid('Simulation experience can only be approved in the Simulation Judge DB.', 403);
     if (req.body?.confirmedApproval !== true) throw invalid('Confirm approval of the selected simulated event.');
     const eventId = typeof req.body?.eventId === 'string' ? req.body.eventId.trim() : '';
@@ -1227,7 +1245,7 @@ function createJudgeManagementRouter({
     let result;
     try { result = await run(db, `INSERT INTO judges (${[...fields.map((f) => columns[f]), dateOfBirthColumn].join(',')}) VALUES (${values.map(() => '?').join(',')})`, values); }
     catch (e) { if (e.code === 'SQLITE_CONSTRAINT' && /UNIQUE/.test(e.message)) throw invalid('Association ID already exists.', 409); throw e; }
-    await replaceRecords(db, result.lastID, req.body, today);
+    await replaceRecords(db, result.lastID, req.body, today, inHouseEnvironment(req));
     await auditInHouseCertification(db, req, actor, {
       id: result.lastID, associationId: judge.associationId,
       firstName: judge.firstName, lastName: judge.lastName
@@ -1247,7 +1265,7 @@ function createJudgeManagementRouter({
     try { result = await run(db, `UPDATE judges SET ${[...fields.map((f) => `${columns[f]} = ?`), `${dateOfBirthColumn} = ?`].join(',')} WHERE id = ?`, [...values, req.params.id]); }
     catch (e) { if (e.code === 'SQLITE_CONSTRAINT' && /UNIQUE/.test(e.message)) throw invalid('Association ID already exists.', 409); throw e; }
     if (!result.changes) throw invalid('Judge not found.', 404);
-    await replaceRecords(db, Number(req.params.id), req.body, today);
+    await replaceRecords(db, Number(req.params.id), req.body, today, inHouseEnvironment(req));
     await auditInHouseCertification(db, req, actor, {
       id: Number(req.params.id), associationId: judge.associationId,
       firstName: judge.firstName, lastName: judge.lastName
