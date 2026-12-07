@@ -8,6 +8,8 @@ const { createVolunteerRouter, headers, validateVolunteer } = require('../backen
 const { createRingJudgeRouter } = require('../backend/ringJudgeRoutes');
 const { create } = require('../tournament-management/volunteers');
 const { judgeRankOptions, certificationLevels } = require('../db/judgeCertification');
+const { initializeJudgeDatabase, getJudgeDatabaseRevision } = require('../db/judgeManagement');
+const { approveInHouseJudgeDb } = require('../backend/inHouseJudgeDbApproval');
 const initializeDatabase = require('../db/init');
 const sqlite3 = require('sqlite3');
 const volunteer = { firstName: 'Jane', lastName: 'Doe', dob: '2000-01-09', associationNumber: 'D100', school: 'School',
@@ -22,8 +24,20 @@ test('volunteer CRUD, CSV atomic upsert, type references, scope, revision and op
     await initializeDatabase(path.join(root, name, 'tournament.db'));
     fs.writeFileSync(path.join(root, name, 'event-config.json'), JSON.stringify({ date: '2027-01-09', scope: 'in-house' }));
   }
+  const judgeFile = path.join(root, 'in-house-judges.db');
+  await initializeJudgeDatabase(judgeFile);
+  const judgeDb = new sqlite3.Database(judgeFile);
+  await new Promise((resolve, reject) => judgeDb.run(
+    `INSERT INTO judges
+      (association_id, first_name, last_name, rank, certification, certification_expiration, date_of_birth)
+      VALUES ('IH1', 'Young', 'Doe', 'G5', 'SK_TK', '2028-01-09', '2016-01-09'),
+        ('IH2', 'Jane', 'Doe', 'D2', 'CORNER', '2028-01-09', '2012-01-09')`,
+    (error) => judgeDb.close((closeError) => error || closeError ? reject(error || closeError) : resolve())
+  ));
+  await approveInHouseJudgeDb(judgeFile, 'Test Coordinator', await getJudgeDatabaseRevision(judgeFile));
   let locked = false;
-  const options = { eventsRoot: root, configurationStatus: () => ({ configurationLocked: locked }) };
+  const options = { eventsRoot: root, judgeFile: (_name, config) => config.scope === 'in-house' ? judgeFile : undefined,
+    configurationStatus: () => ({ configurationLocked: locked }) };
   const app = express(); app.use(express.json({ limit: '3mb' }));
   app.use('/api', createVolunteerRouter(options)); app.use('/api', createRingJudgeRouter(options));
   const server = app.listen(0, '127.0.0.1'); await new Promise((resolve) => server.once('listening', resolve));
