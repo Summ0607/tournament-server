@@ -17,6 +17,7 @@ const { loadGroupsFromDatabase } = require('./savedGroupDatabase');
 const ID_PATTERN = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const MAX_ACTIVE_WORKSPACES = 5;
 const DEFAULT_SIMULATION_JUDGE_DATABASE = path.join(__dirname, '..', 'simulation-judge-management-data', 'judges.db');
+const DEFAULT_IN_HOUSE_JUDGE_DATABASE = path.join(__dirname, '..', 'in-house-judge-management-data', 'judges.db');
 
 async function listen(app) {
   const server = app.listen(0, '127.0.0.1');
@@ -32,10 +33,16 @@ function isWorkspaceApiPath(pathname) {
     pathname === '/events/list' || pathname === '/events/active' || pathname === '/events/config';
 }
 
-function createSimulationWorkspaceRouter({ root, judgeDatabaseFile = DEFAULT_SIMULATION_JUDGE_DATABASE }) {
+function createSimulationWorkspaceRouter({
+  root,
+  judgeDatabaseFile = DEFAULT_SIMULATION_JUDGE_DATABASE,
+  inHouseJudgeDatabaseFile = DEFAULT_IN_HOUSE_JUDGE_DATABASE,
+  inHouseFeatureStore
+}) {
   const router = express.Router();
   const workspaceRoot = path.resolve(root);
   const sharedJudgeFile = path.resolve(judgeDatabaseFile);
+  const inHouseJudgeFile = path.resolve(inHouseJudgeDatabaseFile);
   const apps = new Map();
   router.use(express.json({ limit: '5mb' }));
   fs.mkdirSync(workspaceRoot, { recursive: true });
@@ -216,7 +223,19 @@ function createSimulationWorkspaceRouter({ root, judgeDatabaseFile = DEFAULT_SIM
   });
 
       router.get('/judge-management-environment', (_req, res) => {
-        res.json({ simulationConfigured: fs.existsSync(sharedJudgeFile) });
+        try {
+          const status = {
+            simulationConfigured: fs.existsSync(sharedJudgeFile),
+            inHouseConfigured: fs.existsSync(inHouseJudgeFile)
+          };
+          if (inHouseFeatureStore) status.inHouseFeature = inHouseFeatureStore.get();
+          return res.json(status);
+        } catch (error) {
+          console.error('Unable to read Judge Management environment status:', error);
+          return res.status(error.statusCode || 500).json({
+            error: error.statusCode ? error.message : 'Unable to read Judge Management environment status.'
+          });
+        }
       });
 
       router.post('/judge-management-environment/simulation', async (req, res) => {

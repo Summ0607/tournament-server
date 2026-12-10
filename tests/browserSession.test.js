@@ -199,6 +199,11 @@ test('Judge Management selects the shared database environment and only scopes s
   await workspaceLive.window.fetch('/api/judge-management');
   assert.equal(workspaceLive.calls.at(-1).headers.get('x-judge-environment'), null);
   assert.equal(workspaceLive.calls.at(-1).headers.get('x-simulation-workspace'), null);
+
+  const inHousePage = await harness({ shellView: 'judge-management', judgeEnvironment: 'in-house' });
+  await inHousePage.window.fetch('/api/judge-management');
+  assert.equal(inHousePage.calls.at(-1).headers.get('x-judge-environment'), 'in-house');
+  assert.equal(inHousePage.calls.at(-1).headers.get('x-simulation-workspace'), null);
 });
 
 test('sign-in without a known page owner opens role home instead of resuming the old page', async () => {

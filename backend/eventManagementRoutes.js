@@ -8,6 +8,7 @@ function createEventManagementRouter({
   activeEventFile,
   tournamentDbPath,
   defaultJudgeDatabase,
+  judgeDatabaseFileForEvent,
   readActiveEvent,
   eventService,
   initializeDatabase,
@@ -23,15 +24,32 @@ function createEventManagementRouter({
   normalizeTournamentScope,
   writeEventConfig,
   configurationStatus,
-  resetRun
+  resetRun,
+  inHouseFeatureStore
 }) {
   const router = express.Router();
+  const requireInHouseEnabled = (scope) => {
+    if (scope === 'in-house' && inHouseFeatureStore && !inHouseFeatureStore.get().enabled) {
+      throw Object.assign(new Error('In-House functionality is disabled by an Administrator.'), { statusCode: 409 });
+    }
+  };
+  function eventJudgeFile(eventName) {
+    if (!judgeDatabaseFileForEvent) return defaultJudgeDatabase;
+    if (typeof eventName !== 'string' || !eventName || eventName.length > 200 ||
+        /[<>:"/\\|?*\x00-\x1F]/.test(eventName) || ['.', '..'].includes(eventName)) {
+      throw Object.assign(new Error('A valid eventName is required.'), { statusCode: 400 });
+    }
+    return judgeDatabaseFileForEvent(eventName, readEventConfig(eventName));
+  }
 
   router.get('/api/events/readiness', async (req, res) => {
     try {
       const eventName = String((req.query || {}).eventName || '').trim();
       const snapshot = await getTournamentReadinessSnapshot({
-        eventsRoot, eventName, judgeFile: defaultJudgeDatabase, readEventConfig
+        eventsRoot, eventName,
+        judgeFile: eventJudgeFile(eventName),
+        readEventConfig,
+        inHouseFeatureStore
       });
       return res.json({ ok: true, eventName, ...snapshot });
     } catch (err) {
@@ -61,7 +79,10 @@ function createEventManagementRouter({
     try {
       readAssignmentState(eventName);
       const snapshot = await getTournamentReadinessSnapshot({
-        eventsRoot, eventName, judgeFile: defaultJudgeDatabase, readEventConfig
+        eventsRoot, eventName,
+        judgeFile: eventJudgeFile(eventName),
+        readEventConfig,
+        inHouseFeatureStore
       });
       const readiness = snapshot.readiness;
       const missing = readiness.filter((check) => !check.ready);
@@ -194,6 +215,7 @@ function createEventManagementRouter({
       Object.assign(eventConfig, normalizeEventRingConfig(eventConfig));
       eventConfig.tournamentDays = normalizeTournamentDays(eventConfig.tournamentDays);
       eventConfig.scope = normalizeTournamentScope(eventConfig.scope);
+      requireInHouseEnabled(eventConfig.scope);
       fs.mkdirSync(eventDir, { recursive: true });
       fs.mkdirSync(resultsDir, { recursive: true });
       currentGroupStore(eventName).clearGroups();
@@ -220,7 +242,7 @@ function createEventManagementRouter({
       return;
     } catch (err) {
       console.error('Failed to create event:', err);
-      return res.status(err.statusCode || 500).json({ error: err.statusCode === 400 ? err.message : 'Failed to create event' });
+      return res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : 'Failed to create event' });
     }
   });
 
@@ -263,8 +285,10 @@ function createEventManagementRouter({
 
     try {
       const currentConfig = readEventConfig(eventName);
+      const updatedScope = Object.hasOwn(body, 'scope') ? normalizeTournamentScope(body.scope) : currentConfig.scope;
+      requireInHouseEnabled(updatedScope);
       const updatedConfig = writeEventConfig(eventName, {
-        scope: Object.hasOwn(body, 'scope') ? normalizeTournamentScope(body.scope) : currentConfig.scope,
+        scope: updatedScope,
         name: String(body.name ?? currentConfig.name ?? eventName).trim() || eventName,
         location: String(body.location ?? currentConfig.location ?? '').trim(),
         date: String(body.date ?? currentConfig.date ?? '').trim(),

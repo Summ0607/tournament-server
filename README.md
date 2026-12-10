@@ -326,7 +326,7 @@ created or promoted.
 | --- | --- |
 | Administrator | All functions, users/settings, global definitions, simulator and local Server Maintenance |
 | Event Coordinator | Tournament preparation and day-of functions; may submit judge assignment proposals; Clinic Management (Under Development) |
-| Judging Coordinator | Approves judge assignments; Volunteers/types, Ring Judges and judge assignments; Judge Management |
+| Judging Coordinator | Approves judge assignments; manages the In-House Judge DB and approves its roster for events; Volunteers/types, Ring Judges and judge assignments; Judge Management |
 | Tournament Operator | Ring Assignment (tablet QR authorization), Division Assignments, Head Table and Audience Viewer only |
 | Viewer | Read-only Audience Viewer only; not Head Table |
 
@@ -334,7 +334,9 @@ Use **Administration → Users** to assign Event Coordinator or Viewer explicitl
 Event Coordinator is an additional role, not a rename of Tournament Operator.
 Clinic Management is a placeholder. Judge Management supports its independent
 judge directory, CSV import, testing and experience records, eligibility review,
-and coordinator-granted certifications.
+and coordinator-granted certifications. Only Administrators and Judging
+Coordinators may manage the shared In-House Judge DB, change its certifications,
+or approve its roster for an In-House event.
 Global Schools, Ranks and Visual Definitions editing remains Administrator-only.
 
 Opening a protected page while signed out redirects to `/account/login`; a new
@@ -1582,22 +1584,26 @@ Its hierarchy is:
 - **Testing & Simulation**: **Tournament Simulator** (Administrator-only)
 - **Setup & Tools**: **Volunteer Types**, **Competition Settings**,
   **Team Settings**, **Printing** and **CSV Settings** (planned)
-- **Judge Management** → **Judges**, **Testing**, **Eligibility**, **Experience**, **CSV Settings**
+- **Judge Management** → **Judges**, **In-House Draft**, **Testing**,
+  **Eligibility**, **Experience**, **CSV Settings**
 - **Judge Management** → **Simulated Judge Service History** (Administrator-only).
 - **Other**: **Clinic Management**, **Event History** (planned)
 - **Administration**: **Schools**, **Ranks**, **Visual Definitions**,
   **Server Maintenance** (`/admin/`), **Users**, **User Account Settings**
 - **Your Account** — Planned
 
-Judge Management supports filtering and deleting records in its separate
-directory. Manual Add Judge is available only in the shared Simulation DB; the
-Live DB is populated through CSV import. Existing records can be edited in either
-environment. Email and Merge Records remain disabled. CSV Settings
-saves visible custom header aliases in addition to the built-in aliases. The
-importer requires an Association ID, first name, and last name column, matches IDs
-without regard to ASCII letter case, and
-updates only nonblank imported values. DOB/date-of-birth headers are recognized
-for private age checks but are not displayed or returned by the judge-list API.
+Judge Management supports filtering records in its separate directory. Manual
+Add, edit, deletion, reset, and manual CSV import are available only in the
+shared Simulation and In-House DBs. During official tournament setup, an Event
+Coordinator imports the authorized source CSV directly into the shared Live
+Judge DB. There is no staged import or separate publication step. The Live list
+cannot be manually changed.
+Email and Merge Records remain disabled. CSV Settings saves visible custom
+header aliases in addition to the built-in aliases. The importer requires an
+Association ID, first name, and last name column, matches IDs without regard to
+ASCII letter case, and updates only nonblank imported values. DOB/date-of-birth
+headers are recognized for private age checks but are not displayed or returned
+by the judge-list API.
 Built-in aliases also cover `Given Name`/`Family Name`, `School Name`/`Studio`,
 `Belt Rank`/`Current Rank`, `Certification Level`/`Judging Certification`,
 `Certification Expiration`/`Expiration Date`, and `DOB`/`Birth Date`.
@@ -1635,6 +1641,55 @@ Simulation-only cap does not limit Live CSV or future HQ API population.
 Startup and event creation do not create this database, and deleting it does not
 recreate it. All simulation workspaces share its judges and service history;
 event rosters, divisions, and run history remain workspace-specific.
+
+#### Shared In-House Judge DB
+
+The In-House Judge DB is a third shared production database for real studio
+members. It is separate from both the sanctioned Live Judge DB and the fabricated
+Simulation Judge DB, and is shared by production In-House events rather than
+created per event. Startup initializes its schema without adding sample judges.
+Administrators and Judging Coordinators can manually add, edit, and CSV-import
+the roster. Association IDs are required, as in the other Judge Management
+environments. In-House functionality is disabled by default; an Administrator
+can enable or disable it from Judge Management, and the setting persists across
+restarts. When disabled, production In-House DB access and use are blocked while
+existing event and roster data are preserved. Re-enabling requires a fresh
+shared-roster approval before production use.
+
+Event Coordinators can start a separate draft from the current shared roster,
+then import, add, and edit draft entries without changing the approved roster.
+Imported certification values are ignored, and new judges remain Unknown until
+a manager updates the published roster. Only an Administrator or Judging
+Coordinator can publish a draft. Publishing preserves existing certifications
+and service/testing records, and any roster change makes the shared approval
+stale. A draft based on an outdated shared-roster revision cannot be published;
+discard it and start again from the current roster.
+
+Only an Administrator or Judging Coordinator may assign or change a judge's
+certification in this environment, and each change is recorded in its
+certification history. These entries and their certifications are for local
+In-House roster management; they do not populate or change the sanctioned Live
+Judge DB. Unknown or Uncertified entries may remain on the roster, but are not
+eligible for ring assignment. Roster approval does not grant certification or
+approve the event's ring-judge assignment schedule.
+
+In-House practice service is not retained as Judge DB experience and is excluded
+from certification progression. The experience workspace and service-entry
+controls are unavailable for this database, and its API rejects experience
+writes. Any older stored practice records are preserved but not returned or used.
+
+An Administrator or Judging Coordinator approves the shared roster once in
+**Judge Management → Judges → In-House**. That approval applies to all production
+In-House tournaments and records the database revision. Any later roster change
+makes the single approval stale; reapprove the roster once for all events. Each
+In-House tournament checklist checks this shared approval in addition to its
+normal registration, volunteer, ring-staffing, and assignment-approval checks.
+The approval record is stored alongside the shared In-House Judge DB; include it,
+`in-house-judge-management-data/feature.json`, and any `draft.json` when backing
+up that environment. If the restored database revision differs from the recorded
+approval, reapprove the roster.
+Simulation workspaces remain on the Simulation Judge DB even when their event
+scope is In-House, so they do not use this production approval gate.
 
 See [the simulator guide](docs/simulator-guide.md) for database setup, event
 workspaces, assignments, run history, and deletion rules. The standalone
@@ -1721,19 +1776,37 @@ ring and does not assert attendance or assign officials:
 Pool setup is a single explicit action in Judge Management; do not import the
 CSV fixture manually or initialize a separate listener.
 
-The Live and Simulation DBs expose the same authorized management endpoints:
+The Live, Simulation, and In-House DBs expose the same authorized management
+endpoints:
 
 - `GET /api/judge-management/status` returns `{exists: false}` when the selected
   Judge DB is absent, or `{exists: true, count}` when it is present and verified.
-  The `x-judge-environment: simulation` header selects the Simulation DB;
+  The `x-judge-environment` header selects `simulation` or `in-house`;
   without it, the Live DB is selected. Errors verifying an existing database
   return an error response rather than reporting it as absent.
+- `POST /api/judge-management/approval` with the In-House environment selected
+  approves the current shared roster revision. The Judge Management response
+  includes `inHouseApproval` with its current approval status.
+- `GET /api/judge-management-environment` includes the persisted
+  `inHouseFeature` status. `PUT /api/in-house-judge-feature` is Administrator-only
+  and accepts `{enabled, revision}`; changing the setting requires a new roster
+  approval before production In-House use.
+- `/api/in-house-judge-draft` provides Event Coordinator draft setup and edits;
+  publishing is restricted to Administrators and Judging Coordinators. Publish
+  changes the shared roster, which must then be approved again before use.
+- During official Event Setup, Event Coordinators import the authorized roster
+  with `POST /api/judge-management-event-import?eventName=<event>`. The validated
+  import updates the shared Live Judge DB atomically; it does not approve judge
+  placement. Ring assignment and its Judging Coordinator approval remain a
+  separate event workflow.
 - Tournament setup assesses the Live DB count against the registered competitor
   total: 1-100 competitors uses red below 15, yellow at 15-24, and green at 25+;
   101-300 uses red below 42, yellow at 42-55, and green at 56+; 301-500 uses
   red below 70, yellow at 70-87, and green at 88+; 501+ uses red below 120,
   yellow at 120-149, and green at 150+. Missing or empty databases and red
-  counts block activation; yellow counts warn but allow it.
+  counts block activation; yellow counts warn but allow it. Production In-House
+  events have no Live DB size threshold; they require a current approval of the
+  shared In-House DB roster.
 - `GET /api/judge-management/profile?associationId=...` returns
   `{asOf, revision, judge, tests, experience, eligibility}` for one member,
   case-insensitively. DOB remains private; unknown members return 404.
@@ -2065,8 +2138,9 @@ Live or Simulation Judge DBs. Run them with `npm run test:judge-simulation`.
 
 #### Judge Management database and offline backup
 
-The server initializes `judge-management-data/judges.db` on startup, independently
-of any tournament. It contains no sample records. Association IDs are required
+The server initializes `judge-management-data/judges.db` and
+`in-house-judge-management-data/judges.db` on startup, independently of any
+tournament. Neither contains sample records. Association IDs are required
 and unique without regard to ASCII letter case; rank and certification codes use
 the shared judge definitions. The database is ignored by Git and direct browser
 requests for it are blocked. Restrict Windows access to the data folder and
@@ -2075,13 +2149,16 @@ The database stores judge testing attempts, Championship experience and private
 dates of birth for age-based eligibility. Birth dates are omitted from browser
 views and the judge-list API response. To supply DOB without a visible DOB field,
 include an optional `DOB`, `date_of_birth`, `dateOfBirth` or `birthDate` column
-in a CSV import. Existing blank CSV values preserve saved data. Certification
-history is changed only by the coordinator award action; all expiration dates
-are five years from the recorded grant date.
+in a CSV import. Existing blank CSV values preserve saved data. In Live and
+Simulation, certification history is changed through the coordinator award
+action, and awards expire five years after the recorded grant date. In-House
+certification changes through edits, imports, and awards are also recorded in
+the audit history with the manager identity.
 
 The **Judge Management → Judges → Import Judges** action writes to the database
 shown as its Import target. The Live DB is `judge-management-data/judges.db`;
-the shared Simulation DB is `simulation-judge-management-data/judges.db`.
+the shared Simulation DB is `simulation-judge-management-data/judges.db`; the
+shared In-House DB is `in-house-judge-management-data/judges.db`.
 **Reset Judge Database** clears all Live judges and their testing and experience
 records while preserving the schema and CSV import settings. It requires typing
 `CLEAR ALL JUDGES`; make an offline backup first if the records might be needed.
@@ -2172,10 +2249,16 @@ change the day-of context. Selecting an existing tournament or saving a new
 tournament opens its setup overview on the Events page. The overview checklist
 links to the existing NAV workflows for competitors, saved divisions, volunteers,
 judge candidate review, ring assignments, and coordinator approval; it also
-reports whether the Live Judge DB is present in this Event Management System.
+reports whether the applicable Judge DB is present in this Event Management
+System. Production In-House tournaments additionally require a current approval
+of the shared In-House Judge DB roster. Approve once in Judge Management; any
+shared roster edit makes that approval stale for all In-House tournaments until
+the roster is reapproved there.
+The Simulation DB is used instead for simulated workspaces, including those
+whose event scope is In-House.
 That database-presence status is separate from checking individual volunteer
 qualifications, and the overview does not create the database. Activation remains
-a separate action and is disabled until all six requirements are met. The server
+a separate action and is disabled until all applicable requirements are met. The server
 verifies the same requirements when activation is requested. These readiness
 checks apply to tournaments, not simulations, which retain their separate setup
 flow.

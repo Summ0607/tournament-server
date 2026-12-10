@@ -92,10 +92,158 @@ test('Simulation judge-pool setup restores the list and deletion stays in Simula
   assert.equal(node('jmJudges').hidden, false, 'switching back to Live restores the selected panel');
 });
 
+test('only an Administrator can enable In-House functionality and the setting remains review-gated', async (t) => {
+  const previousGlobals = {
+    BrowserSession: global.BrowserSession, location: global.location, history: global.history
+  };
+  global.BrowserSession = { hasRole: (role) => role === 'administrator' };
+  global.location = { href: 'https://tournament.test/tournament-management?view=judge-management&judgeEnvironment=live' };
+  global.history = {
+    replaceState(_state, _title, url) {
+      global.location.href = new URL(url, global.location.href).href;
+    }
+  };
+  t.after(() => {
+    for (const [name, value] of Object.entries(previousGlobals)) {
+      if (value === undefined) delete global[name];
+      else global[name] = value;
+    }
+  });
+
+  const nodes = new Map(), calls = [];
+  const node = (id) => {
+    if (!nodes.has(id)) nodes.set(id, {
+      value: '', innerHTML: '', textContent: '', handlers: {}, hidden: false, disabled: false,
+      addEventListener(name, fn) { this.handlers[name] = fn; },
+      setAttribute() {}, querySelectorAll() { return []; }
+    });
+    return nodes.get(id);
+  };
+  for (const panel of ['jmJudges', 'jmTesting', 'jmEligibility', 'jmExperience', 'jmCsvSettings', 'jmAdd', 'jmImport']) {
+    node(panel).hidden = panel !== 'jmJudges';
+  }
+  const state = {
+    asOf: '2026-12-07', revision: 1, aliases: defaults, ranks: judgeRankOptions(),
+    certificationLevels: certificationLevels(), judges: [], tests: [], experience: [], eligibility: [],
+    simulationMode: false, judgeEnvironment: 'live', manualJudgeEntryAllowed: false,
+    databaseLabel: 'Live Judge Management'
+  };
+  let featureStatus = { enabled: false, approvalRequired: true, revision: 0 };
+  const workspace = create({
+    document: { getElementById: node }, confirm: () => true, showPanel() {},
+    request: async (url, options) => {
+      calls.push({ url, options });
+      if (url === '/api/judge-management-environment') {
+        return { simulationConfigured: false, inHouseConfigured: true, inHouseFeature: featureStatus };
+      }
+      if (url === '/api/in-house-judge-feature') {
+        featureStatus = { enabled: true, approvalRequired: true, revision: 1 };
+        return featureStatus;
+      }
+      return state;
+    }
+  });
+  await workspace.load();
+  assert.equal(node('jmInHouseFeatureControls').hidden, false);
+  assert.equal(node('jmInHouseFeatureToggle').textContent, 'Enable In-House Functionality');
+
+  await node('jmInHouseFeatureToggle').handlers.click();
+  const update = calls.find((call) => call.url === '/api/in-house-judge-feature');
+  assert.equal(update.options.method, 'PUT');
+  assert.deepEqual(JSON.parse(update.options.body), { enabled: true, revision: 0 });
+  assert.equal(node('jmInHouseFeatureStatus').textContent,
+    'In-House functionality is enabled, but the roster must be approved before use.');
+  assert.match(node('jmNotice').textContent, /Approve the current roster/);
+});
+
+test('In-House roster approval is managed once from Judge Management', async (t) => {
+  const previousGlobals = {
+    BrowserSession: global.BrowserSession, location: global.location, history: global.history
+  };
+  global.BrowserSession = { hasRole: (role) => role === 'judging-coordinator' };
+  global.location = { href: 'https://tournament.test/tournament-management?view=judge-management&judgeEnvironment=in-house' };
+  global.history = {
+    replaceState(_state, _title, url) {
+      global.location.href = new URL(url, global.location.href).href;
+    }
+  };
+  t.after(() => {
+    for (const [name, value] of Object.entries(previousGlobals)) {
+      if (value === undefined) delete global[name];
+      else global[name] = value;
+    }
+  });
+
+  const nodes = new Map(), calls = [];
+  const node = (id) => {
+    if (!nodes.has(id)) nodes.set(id, {
+      value: '', innerHTML: '', textContent: '', handlers: {}, hidden: false, disabled: false,
+      addEventListener(name, fn) { this.handlers[name] = fn; },
+      setAttribute() {}, querySelectorAll() { return []; }
+    });
+    return nodes.get(id);
+  };
+  for (const panel of ['jmJudges', 'jmTesting', 'jmEligibility', 'jmExperience', 'jmCsvSettings', 'jmAdd', 'jmImport']) {
+    node(panel).hidden = panel !== 'jmJudges';
+  }
+  const judge = {
+    id: 1, associationId: 'STUDIO-1', firstName: 'Studio', lastName: 'Judge',
+    school: 'Studio', rank: 'D1', certification: 'UNCERTIFIED', expiration: '', status: 'Active'
+  };
+  let approved = false;
+  const state = {
+    asOf: '2026-12-07', revision: 4, aliases: defaults, ranks: judgeRankOptions(),
+    certificationLevels: certificationLevels(), judges: [judge], tests: [],
+    experience: [{ id: 1, judgeId: 1, eventName: 'Practice', eventDate: '2026-12-01',
+      location: 'Studio', role: 'CORNER_JUDGE', eventScope: 'IN_HOUSE', logVerified: 0 }],
+    eligibility: [],
+    simulationMode: false, judgeEnvironment: 'in-house', manualJudgeEntryAllowed: true,
+    inHouseApproval: { approved: false, message: 'Approve the shared roster before using it.' }
+  };
+  const workspace = create({
+    document: { getElementById: node }, confirm: () => true, showPanel() {},
+    request: async (url, options) => {
+      calls.push({ url, options });
+      if (url === '/api/judge-management-environment') {
+        return { simulationConfigured: false, inHouseConfigured: true };
+      }
+      if (url === '/api/judge-management/approval') {
+        approved = true;
+        return { approved: true };
+      }
+      return approved
+        ? { ...state, inHouseApproval: { approved: true, message: 'Approved by studio-coordinator.' } }
+        : state;
+    }
+  });
+  await workspace.load();
+  assert.equal(node('jmInHouseFeatureControls').hidden, true);
+  assert.equal(node('jmInHouseApproval').hidden, false);
+  assert.equal(node('navJudgeExperience').hidden, true);
+  assert.equal(node('jmExperience').hidden, true);
+  assert.equal(node('jmInHouseExperienceNotice').hidden, false);
+  assert.equal(node('jmInHouseApprovalStatus').textContent, 'Approve the shared roster before using it.');
+  assert.equal(node('jmApproveInHouseDb').disabled, false);
+
+  await node('jmApproveInHouseDb').handlers.click();
+  const approvalRequest = calls.find((call) => call.url === '/api/judge-management/approval');
+  assert.equal(approvalRequest.options.method, 'POST');
+  assert.deepEqual(JSON.parse(approvalRequest.options.body), { revision: 4 });
+  assert.equal(node('jmInHouseApprovalStatus').textContent, 'Approved by studio-coordinator.');
+  assert.equal(node('jmApproveInHouseDb').disabled, true);
+
+  node('jmBody').handlers.click({ target: { closest: () => ({ getAttribute: () => '1' }) } });
+  assert.equal(node('jmJudgeExperienceEditor').hidden, true);
+  await node('jmForm').handlers.submit({ preventDefault() {} });
+  const savedJudge = calls.find((call) => call.url === '/api/judge-management/1');
+  assert.ok(savedJudge);
+  assert.equal(Object.hasOwn(JSON.parse(savedJudge.options.body), 'experience'), false);
+});
+
 test('Judge pool selector uses event-type labels and aligns its control row', () => {
   const fs = require('node:fs'), path = require('node:path');
   const html = fs.readFileSync(path.join(__dirname, '..', 'tournament-management', 'index.html'), 'utf8');
-  assert.match(html, /<label>Event type<select id="jmEnvironment"><option value="live">Tournament<\/option><option value="simulation">Simulation<\/option><\/select><\/label>/);
+  assert.match(html, /<label>Judge DB<select id="jmEnvironment"><option value="live">Tournament<\/option><option value="in-house">In-House<\/option><option value="simulation">Simulation<\/option><\/select><\/label>/);
   assert.match(html, /id="jmEnvironmentControls" class="jm-toolbar jm-environment-toolbar"/);
   assert.match(html, /#judgeManagementView \.jm-environment-toolbar \{ align-items: flex-start; \}/);
   assert.doesNotMatch(html, /id="jmEnvironmentStatus"/);
@@ -111,7 +259,7 @@ test('completed-service attestation uses the shared inline checkbox layout', () 
   assert.match(html, /coordinators must verify it separately/);
 });
 
-test('CSV import clears stale errors, returns to the refreshed list, and keeps reset feedback quiet', async () => {
+test('Live Judge Management leaves trusted roster import to Event Setup', async () => {
   const fs = require('node:fs'), path = require('node:path');
   const html = fs.readFileSync(path.join(__dirname, '..', 'tournament-management', 'index.html'), 'utf8');
   const importSection = html.match(/<section id="jmImport" hidden>([\s\S]*?)<\/section>/)?.[1] || '';
@@ -128,8 +276,7 @@ test('CSV import clears stale errors, returns to the refreshed list, and keeps r
     judgeList.indexOf('id="jmResetDatabase"') < judgeList.indexOf('id="jmFilter"'), 'database reset is visible above filters and the judge list');
   assert.match(judgeList, /class="jm-danger-actions"[\s\S]*id="jmResetDatabase"[\s\S]*<\/div>/);
 
-  const nodes = new Map(), calls = [], shownPanels = [];
-  let resetPhrase = null;
+  const nodes = new Map(), calls = [];
   const node = (id) => {
     if (!nodes.has(id)) nodes.set(id, {
       value: '', innerHTML: '', textContent: '', handlers: {}, files: [], disabled: false,
@@ -147,48 +294,20 @@ test('CSV import clears stale errors, returns to the refreshed list, and keeps r
   const updated = { ...state, revision: 2, judges: [judge], added: 1, updated: 0 };
   const cleared = { ...state, revision: 3 };
   const workspace = create({ document: { getElementById: node }, confirm: () => true,
-    prompt: () => resetPhrase, showPanel: (...args) => shownPanels.push(args),
+    prompt: () => null,
     request: async (url, options) => {
       calls.push({ url, options });
       return url === '/api/judge-management' ? state : url === '/api/judge-management/reset' ? cleared : updated;
     } });
   await workspace.load();
   assert.equal(node('jmAddJudge').hidden, true, 'manual judge creation is unavailable for the Live DB');
-  await node('jmImportRun').handlers.click();
-  assert.equal(node('jmNotice').textContent, 'Choose a CSV file before importing.');
-  node('jmCsv').files = [{ size: 2 * 1024 * 1024 + 1 }];
-  node('jmCsv').handlers.change();
-  assert.equal(node('jmNotice').textContent, '', 'selecting a file clears the stale validation error');
-  await node('jmImportRun').handlers.click();
-  assert.equal(node('jmNotice').textContent, 'The selected CSV exceeds the 2 MB limit.');
-  node('jmCsv').files = [{ size: 10, text: async () => 'Association ID,First Name,Last Name\nNEW-1,New,Judge' }];
-  node('jmCsv').handlers.change();
-  assert.equal(node('jmNotice').textContent, '');
-  await node('jmImportRun').handlers.click();
-
-  assert.equal(calls.at(-1).url, '/api/judge-management-import');
+  assert.equal(node('jmImportJudges').hidden, true, 'Live roster import is available from the selected Event Setup instead');
+  assert.equal(calls.some((call) => call.url === '/api/judge-management-import'), false);
   assert.equal(node('jmDataSource').textContent, 'Import target: Tournament judge pool.');
-  assert.equal(node('jmNotice').textContent, '', 'the refreshed list replaces the persistent success banner');
-  assert.deepEqual(shownPanels.at(-1), ['jmJudges', 'Judges'], 'successful import returns to the refreshed judge list');
-  assert.match(node('jmBody').innerHTML, /NEW-1/);
-  assert.equal(node('jmCsv').value, '');
-  node('jmSelectAll').checked = true;
-  node('jmSelectAll').handlers.change();
-  assert.equal(node('jmSelectAll').checked, true);
-  assert.equal(node('jmDelete').disabled, false);
-  await node('jmDelete').handlers.click();
-  assert.equal(calls.at(-1).url, '/api/judge-management/delete');
-  assert.deepEqual(JSON.parse(calls.at(-1).options.body).ids, [1]);
-
-  const beforeCancel = calls.length;
-  await node('jmResetDatabase').handlers.click();
-  assert.equal(calls.length, beforeCancel, 'cancelling the confirmation must not send a reset');
-  resetPhrase = 'CLEAR ALL JUDGES';
-  await node('jmResetDatabase').handlers.click();
-  assert.equal(calls.at(-1).url, '/api/judge-management/reset');
-  assert.equal(JSON.parse(calls.at(-1).options.body).confirmation, 'CLEAR ALL JUDGES');
-  assert.equal(node('jmNotice').textContent, '', 'the empty roster reflects reset completion without a green banner');
-  assert.doesNotMatch(node('jmBody').innerHTML, /NEW-1/);
+  assert.equal(node('jmDelete').hidden, true);
+  assert.equal(node('jmResetDatabase').hidden, true);
+  assert.equal(calls.some((call) => call.url === '/api/judge-management/delete'), false);
+  assert.equal(calls.some((call) => call.url === '/api/judge-management/reset'), false);
 });
 
 test('tablet service intake imports packets only as pending experience', async () => {

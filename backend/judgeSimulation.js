@@ -216,7 +216,10 @@ function createSimulationApp(directory, { embedded = false, judgeFile = path.joi
   }));
   app.use('/api', createVolunteerRouter({ eventsRoot, configurationStatus }));
   app.use('/api', createRingJudgeRouter({ eventsRoot, configurationStatus, judgeFile: judgeDatabaseFile }));
-  app.use('/api', createJudgeAssignmentRouter({ eventsRoot, judgeFile: judgeDatabaseFile, requireApproval: false }));
+  app.use('/api', createJudgeAssignmentRouter({
+    eventsRoot, judgeFile: judgeDatabaseFile, requireApproval: false,
+    judgeDatabaseEnvironment: 'simulation'
+  }));
   app.use('/api', simulatorRouter);
   app.locals.hasActiveSimulatorRuns = simulatorRouter.hasActiveRuns;
   app.get('/api/events/list', (_req, res) => {

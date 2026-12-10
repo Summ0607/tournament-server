@@ -304,6 +304,7 @@
     .db-danger-primary:hover { border-color: #7f0018; background: #8f1023; }
     .db-import-primary:disabled, .db-secondary-action:disabled, .db-danger-action:disabled, .db-danger-primary:disabled { opacity: .5; cursor: default; }
     #judgeManagementView .jm-panel { border: 1px solid var(--line); background: var(--panel); border-radius: 5px; padding: 16px; margin-bottom: 14px; }
+    #judgeManagementView #jmInHouseApproval[hidden] { display: none; }
     #judgeManagementView .jm-filters, #judgeManagementView .jm-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
     #judgeManagementView .jm-filters { grid-template-columns: 300px 140px 190px 220px 180px auto; justify-content: start; gap: 6px; align-items: end; }
     #judgeManagementView .jm-filters label { min-width: 0; gap: 2px; }
@@ -1685,6 +1686,7 @@
     #judgeManagementView .jm-environment-toolbar > [hidden] { display: none; }
     #judgeManagementView .jm-environment-toolbar > #jmSimulationSetup,
     #judgeManagementView .jm-environment-toolbar > #jmSimulationDelete { align-self: center; }
+    #judgeManagementView #jmInHouseFeatureControls { flex-basis: 100%; }
     #judgeAssignmentsView .actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 12px 0; }
     #judgeAssignmentsView .ja-plan-context { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding: 12px; border: 1px solid #748196; border-radius: 8px; background: #eef2f7; }
     #judgeAssignmentsView .ja-plan-context label { display: grid; gap: 4px; margin: 0; font-weight: 700; }
@@ -1821,9 +1823,10 @@
           </button>
           <div id="navJudgeManagementChildren" class="sidebar-children" hidden>
             <button class="sidebar-item" type="button" data-nav-id="judge-management" data-nav-label="Judges" data-nav-parents="judge-management"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-id"></use></svg><span>Judges</span></button>
+            <button class="sidebar-item" type="button" data-nav-id="in-house-judge-draft" data-nav-label="In-House Draft" data-nav-parents="judge-management"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-id"></use></svg><span>In-House Draft</span></button>
             <button class="sidebar-item" type="button" data-nav-id="judge-testing" data-nav-label="Testing" data-nav-parents="judge-management"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-check"></use></svg><span>Testing</span></button>
             <button class="sidebar-item" type="button" data-nav-id="judge-eligibility" data-nav-label="Eligibility" data-nav-parents="judge-management"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-shield"></use></svg><span>Eligibility</span></button>
-            <button class="sidebar-item" type="button" data-nav-id="judge-experience" data-nav-label="Experience" data-nav-parents="judge-management"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-chart"></use></svg><span>Experience</span></button>
+            <button id="navJudgeExperience" class="sidebar-item" type="button" data-nav-id="judge-experience" data-nav-label="Experience" data-nav-parents="judge-management"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-chart"></use></svg><span>Experience</span></button>
             <button class="sidebar-item" type="button" data-nav-id="judge-csv-settings" data-nav-label="CSV Settings" data-nav-parents="judge-management"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-file"></use></svg><span>CSV Settings</span></button>
             <button class="sidebar-item" type="button" data-nav-id="simulated-judge-history" data-nav-label="Simulated Judge Service History" data-nav-parents="judge-management"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-history"></use></svg><span>Simulated Judge Service History</span></button>
           </div>
@@ -1891,6 +1894,15 @@
                   <h3>Setup checklist</h3>
                   <p id="tournamentReadinessMessage" role="status" aria-live="polite"></p>
                   <ul id="tournamentReadinessList" class="tournament-readiness-list"></ul>
+                  <section id="tournamentJudgeRosterImport" class="jm-panel" hidden aria-labelledby="tournamentJudgeRosterImportHeading">
+                    <h3 id="tournamentJudgeRosterImportHeading">Trusted judge roster</h3>
+                    <p class="jm-note">Import the authorized source CSV during setup. This updates the shared official Live Judge DB directly; it is not staged for later publication. Ring assignment and its approval happen separately.</p>
+                    <div class="jm-toolbar">
+                      <label>Authorized source CSV<input id="tournamentJudgeRosterCsv" type="file" accept=".csv,text/csv"></label>
+                      <button id="tournamentJudgeRosterImportButton" type="button">Import trusted roster</button>
+                    </div>
+                    <p id="tournamentJudgeRosterImportNotice" class="jm-note" role="status" aria-live="polite"></p>
+                  </section>
                 </div>
                 <section class="tournament-overview-details" aria-labelledby="tournamentOverviewDetailsHeading">
                   <h3 id="tournamentOverviewDetailsHeading">Event details</h3>
@@ -2371,15 +2383,25 @@
             <div class="view" id="judgeManagementView" data-help-page="judge-management" data-help-title="Judge Management" hidden>
               <p id="jmNotice" class="jm-note" role="status" aria-live="polite"></p>
               <div id="jmEnvironmentControls" class="jm-toolbar jm-environment-toolbar" hidden>
-                <label>Event type<select id="jmEnvironment"><option value="live">Tournament</option><option value="simulation">Simulation</option></select></label>
+                <label>Judge DB<select id="jmEnvironment"><option value="live">Tournament</option><option value="in-house">In-House</option><option value="simulation">Simulation</option></select></label>
                 <label id="jmSimulationDateLabel" hidden>Simulation judge pool date<input id="jmSimulationDate" type="date"></label>
                 <label id="jmSimulationJudgeCountLabel" hidden>Simulation judge count<input id="jmSimulationJudgeCount" type="number" min="1" max="250" step="1" value="180"><small>1-250 judges; default 180</small></label>
                 <button type="button" id="jmSimulationSetup" hidden>Set Up Simulation Judge Pool</button>
                 <button type="button" id="jmSimulationDelete" class="danger" hidden>Delete Simulation Judge Pool</button>
+                <div id="jmInHouseFeatureControls" class="jm-panel" hidden>
+                  <p id="jmInHouseFeatureStatus" class="jm-note" role="status"></p>
+                  <button type="button" id="jmInHouseFeatureToggle"></button>
+                </div>
               </div>
               <section id="jmJudges" hidden>
                 <div class="jm-toolbar"><button type="button" id="jmImportJudges" class="db-import-primary" data-help="Open the focused Judge CSV import panel.">Import Judges</button><button type="button" id="jmAddJudge" class="db-secondary-action">Add Judge</button></div>
                 <p id="jmDataSource" class="jm-note" role="status"></p>
+                <p id="jmInHouseExperienceNotice" class="jm-note" hidden>In-House practice service is not retained as Judge DB experience; experience entry and review are unavailable.</p>
+                <div id="jmInHouseApproval" class="jm-panel" hidden>
+                  <p id="jmInHouseApprovalStatus" class="jm-note" role="status"></p>
+                  <button type="button" id="jmApproveInHouseDb">Approve shared In-House roster</button>
+                  <p class="jm-note">Approval applies to all production In-House tournaments. Any roster change requires reapproval.</p>
+                </div>
                 <div class="jm-danger-actions"><span><strong>Database-wide reset</strong><br><span class="jm-note">Clears judge, testing, and service-history records; CSV import settings remain.</span></span><button type="button" id="jmResetDatabase" class="db-danger-primary">Reset Judge Database</button></div>
                 <div class="jm-panel"><div class="jm-filters">
                   <label>Search name or WTSDA ID<input id="jmSearch" type="search"></label>
@@ -2466,7 +2488,8 @@
                   <label>Rank<select id="jm-rank"><option value="">-- Select --</option></select></label><label>Certification Level<select id="jm-certification"></select></label>
                   <label>Certification Expiration<input id="jm-expiration" type="date"></label><label class="jm-wide">Notes<textarea id="jm-notes" rows="3" maxlength="2000"></textarea></label>
                 </div>
-                <h3>Experience Records</h3><div id="jmExperienceRecords"></div><button type="button" id="jmExperienceRecordAdd">+ Add Experience Record</button>
+                <div id="jmCertificationAudit" hidden><h3>Certification change history</h3><p class="jm-note">Certification updates are recorded with the manager account and time.</p><div id="jmCertificationHistory" class="table-wrap"></div></div>
+                <div id="jmJudgeExperienceEditor"><h3>Experience Records</h3><div id="jmExperienceRecords"></div><button type="button" id="jmExperienceRecordAdd">+ Add Experience Record</button></div>
                 <h3>Testing Records</h3><div id="jmTestRecords"></div><button type="button" id="jmTestRecordAdd">+ Add Testing Record</button>
                 <p id="jmError" role="alert"></p><div class="jm-actions"><button type="submit" id="jmSave">Save</button><button type="button" id="jmAddCancel">Cancel</button></div></form></div>
               </section>
@@ -2476,6 +2499,37 @@
                   <label>CSV File<input id="jmCsv" type="file" accept=".csv,text/csv"></label><button type="button" id="jmImportRun" class="db-import-primary">Import CSV</button>
                 </div>
               </section>
+            </div>
+            <div class="view" id="inHouseJudgeDraftView" data-help-page="in-house-judge-draft" data-help-title="In-House Judge Draft" hidden>
+              <p id="ihDraftNotice" class="jm-note" role="status" aria-live="polite"></p>
+              <div class="jm-panel">
+                <p class="jm-note">Prepare proposed In-House roster changes here. This draft is separate from the shared roster until an Administrator or Judging Coordinator publishes it. Certification values in imported files are ignored; new judges remain Uncertified until a manager updates the published roster.</p>
+                <p id="ihDraftStatus" class="jm-note" role="status"></p>
+                <div class="jm-toolbar">
+                  <button type="button" id="ihDraftStart">Start Draft from Current Roster</button>
+                  <label>Draft CSV<input id="ihDraftCsv" type="file" accept=".csv,text/csv"></label>
+                  <button type="button" id="ihDraftImport">Import CSV</button>
+                  <button type="button" id="ihDraftAdd">Add Judge</button>
+                  <button type="button" id="ihDraftDiscard">Discard Draft</button>
+                  <button type="button" id="ihDraftPublish">Publish Draft</button>
+                </div>
+                <form id="ihDraftForm" hidden>
+                  <h2 id="ihDraftFormTitle">Add Judge to Draft</h2>
+                  <div class="jm-form-grid">
+                    <label>WTSDA ID<input id="ihDraft-associationId" required maxlength="200"></label>
+                    <label>First Name<input id="ihDraft-firstName" required maxlength="200"></label>
+                    <label>Last Name<input id="ihDraft-lastName" required maxlength="200"></label>
+                    <label>School<input id="ihDraft-school" maxlength="200"></label>
+                    <label>Rank<input id="ihDraft-rank" maxlength="200"></label>
+                    <label>Status<input id="ihDraft-status" maxlength="200"></label>
+                    <label class="jm-wide">Notes<textarea id="ihDraft-notes" rows="3" maxlength="2000"></textarea></label>
+                  </div>
+                  <p id="ihDraftFormError" role="alert"></p>
+                  <div class="jm-actions"><button type="submit" id="ihDraftSave">Save Draft Judge</button><button type="button" id="ihDraftCancel">Cancel</button></div>
+                </form>
+                <p id="ihDraftCount" class="jm-note" role="status"></p>
+                <div class="table-wrap"><table aria-label="In-House Judge draft"><thead><tr><th>Actions</th><th>WTSDA ID</th><th>Last Name</th><th>First Name</th><th>School</th><th>Rank</th><th>Status</th><th>Notes</th></tr></thead><tbody id="ihDraftBody"><tr><td colspan="8">No draft started.</td></tr></tbody></table></div>
+              </div>
             </div>
             <div class="view" id="simulatedJudgeHistoryView" data-help-page="simulated-judge-history" data-help-title="Simulated Judge Service History" hidden>
               <h2>Simulated Judge Service History</h2>
@@ -2552,6 +2606,8 @@
   <script src="/tournament-management/ring-judges.js"></script>
   <script src="/tournament-management/judge-assignments.js"></script>
   <script src="/tournament-management/judge-management.js"></script>
+  <script src="/tournament-management/in-house-judge-draft.js"></script>
+  <script src="/tournament-management/event-judge-roster-import.js"></script>
   <script src="/tournament-management/simulated-judge-history.js"></script>
   <script src="/tournament-management/volunteers.js"></script>
   <script src="/assets/tournament-presentation.js" defer></script>
@@ -2763,6 +2819,8 @@
       const activateSelectedEventBtn = document.getElementById('activateSelectedEventBtn');
       const tournamentReadinessOverviewEl = document.getElementById('tournamentReadinessOverview');
       const tournamentReadinessListEl = document.getElementById('tournamentReadinessList');
+      const tournamentJudgeRosterImportEl = document.getElementById('tournamentJudgeRosterImport');
+      const tournamentJudgeRosterImportButtonEl = document.getElementById('tournamentJudgeRosterImportButton');
       if (simulationWorkspaceId || requestedEventManagerKind === 'simulation') {
         eventManagerKindEl.value = 'simulation';
       }
@@ -2786,6 +2844,7 @@
       const importWarningList = document.getElementById('importWarningList');
       const viewSubtitles = {
         'event-setup': 'Manage tournaments.',
+        'in-house-judge-draft': 'Prepare proposed In-House roster changes for manager review.',
         import: 'Load competitor registrations into the selected event.',
         groups: 'Build and adjust the competitor groups for the selected event.',
         'ring-assignment': 'Assign the active event\'s saved divisions to rings.',
@@ -2815,6 +2874,7 @@
       let importBusy = false;
       let activationBusy = false;
       let activeRequestToken = 0;
+      let eventJudgeRosterImport = null;
       const dayOfViews = ['tablet-pairing', 'division-qr', 'ring-assignment', 'head-table'];
       const createEventBtn = document.getElementById('createEventBtn');
       const createSimulationBtn = document.getElementById('createSimulationBtn');
@@ -3106,7 +3166,8 @@
         { key: 'volunteers', title: 'Volunteers', detail: 'Add the event volunteers, including those serving as judges.', view: 'volunteers', action: 'Open Volunteers' },
         { key: 'validated-judging-volunteer', title: 'Judging volunteer match', detail: 'Confirm at least one Judging volunteer matches a qualified record in the Live Judge DB.', view: 'ring-judges', action: 'Review Candidates' },
         { key: 'assigned-ring-judges', title: 'Ring judge assignments', detail: 'Fully staff at least half of the configured rings in each phase, then save the current assignment plan. Complete or clear any partially staffed rings.', view: 'judge-assignments', action: 'Open Judge Assignments' },
-        { key: 'judge-approval', title: 'Coordinator approval', detail: 'Submit the current ring assignment schedule for Judging Coordinator approval.', view: 'judge-assignments', action: 'Review Approval' }
+        { key: 'judge-approval', title: 'Coordinator approval', detail: 'Submit the current ring assignment schedule for Judging Coordinator approval.', view: 'judge-assignments', action: 'Review Approval' },
+        { key: 'in-house-judge-database-approval', title: 'In-House Judge DB approval', detail: 'Approve the shared In-House Judge DB roster once in Judge Management before using it for production In-House tournaments.', view: 'judge-management', action: 'Open Judge Management' }
       ];
 
       function renderTournamentOverview() {
@@ -3116,17 +3177,24 @@
         tournamentReadinessOverviewEl.hidden = !visible;
         const mayActivate = !window.BrowserSession || window.BrowserSession.canView('event-setup');
         activateSelectedEventBtn.hidden = !visible || !mayActivate;
+        const meta = state.selectedEventMeta;
+        const eventScope = String(meta.scope || '').toLowerCase();
+        const isInHouseEvent = ['in-house', 'in_house'].includes(eventScope);
+        const isOfficialEvent = ['regional', 'national', 'world'].includes(eventScope);
+        tournamentJudgeRosterImportEl.hidden = !visible || !isOfficialEvent || !mayActivate;
+        tournamentJudgeRosterImportButtonEl.disabled = Boolean(eventJudgeRosterImport?.isBusy()) || !selectedName;
         if (!visible) {
           activateSelectedEventBtn.disabled = true;
           return;
         }
 
-        const meta = state.selectedEventMeta;
+        const readinessItems = tournamentReadinessItems.filter((item) =>
+          isInHouseEvent || item.key !== 'in-house-judge-database-approval');
         const readinessData = state.readinessEventName === selectedName ? state.tournamentReadiness : null;
         const checks = new Map((readinessData?.readiness || []).map((check) => [check.key, check]));
         const judgeDatabaseAssessment = state.judgeDatabaseStatusError || !state.judgeDatabaseStatus
           ? null : readinessData?.judgeDatabaseAssessment;
-        const allReady = tournamentReadinessItems.every((item) => item.key === 'judge-database'
+        const allReady = readinessItems.every((item) => item.key === 'judge-database'
           ? judgeDatabaseAssessment?.activationAllowed === true
           : checks.get(item.key)?.ready === true);
         const hasJudgeDatabaseWarning = judgeDatabaseAssessment?.state === 'yellow';
@@ -3134,6 +3202,7 @@
         const judgeDatabaseStatus = state.judgeDatabaseStatus;
         const judgeDatabaseExists = judgeDatabaseStatus?.exists === true;
         const judgeDatabaseAvailable = judgeDatabase?.available === true;
+        const judgeDatabaseLabel = isInHouseEvent ? 'In-House' : 'Live';
         const isActive = selectedName.toLowerCase() === state.activeEventName.toLowerCase();
         const scopeLabels = {
           regional: 'Regional', national: 'National', world: 'World',
@@ -3161,10 +3230,10 @@
               ? allReady
                 ? hasJudgeDatabaseWarning
                   ? 'All blocking setup requirements are complete. Review the Judge DB warning; activation may proceed.'
-                  : 'All seven setup checklist items are ready.'
+                  : `All ${readinessItems.length} setup checklist items are ready.`
                 : 'Complete the red checklist items before activating this tournament.'
               : 'Tournament readiness has not been checked.';
-        tournamentReadinessListEl.innerHTML = tournamentReadinessItems.map((item) => {
+        tournamentReadinessListEl.innerHTML = readinessItems.map((item) => {
           const check = checks.get(item.key);
           const isDatabase = item.key === 'judge-database';
           const ready = isDatabase ? judgeDatabaseAssessment?.state === 'green' : check?.ready === true;
@@ -3187,10 +3256,12 @@
             ? judgeDatabaseAssessment?.message || state.judgeDatabaseStatusError || item.detail
             : check?.message || item.detail;
           const canOpen = !window.BrowserSession || window.BrowserSession.canView(item.view);
+          const action = `<button type="button" data-readiness-view="${gbEsc(item.view)}"${canOpen ? '' : ' disabled'}>${gbEsc(item.action)}</button>`;
+          const title = isDatabase && isInHouseEvent ? 'In-House Judge DB' : item.title;
           return `<li class="tournament-readiness-item" data-state="${stateName}">
-            <div><strong>${gbEsc(item.title)}</strong><p>${gbEsc(detail)}</p></div>
+            <div><strong>${gbEsc(title)}</strong><p>${gbEsc(detail)}</p></div>
             <span class="readiness-status" data-state="${stateName}">${gbEsc(stateLabel)}</span>
-            <button type="button" data-readiness-view="${gbEsc(item.view)}"${canOpen ? '' : ' disabled'}>${gbEsc(item.action)}</button>
+            ${action}
           </li>`;
         }).join('');
         const activationHelp = document.getElementById('tournamentActivationHelp');
@@ -3202,8 +3273,8 @@
               ? 'Activation stays disabled while Judge DB presence is being checked.'
             : !judgeDatabaseAvailable
               ? judgeDatabaseExists
-                ? 'The Live Judge DB is present in EMS but could not be verified. Populate Judges from Volunteers requires a usable database; this page does not repair it.'
-                : 'No Live Judge DB was found in EMS. Populate Judges from Volunteers requires the database; this page only checks for it and does not create it.'
+                ? `The ${judgeDatabaseLabel} Judge DB is present in EMS but could not be verified. Populate Judges from Volunteers requires a usable database; this page does not repair it.`
+                : `No ${judgeDatabaseLabel} Judge DB was found in EMS. Populate Judges from Volunteers requires the database; this page only checks for it and does not create it.`
               : judgeDatabaseAssessment?.state === 'red'
                 ? judgeDatabaseAssessment.message
               : !allReady
@@ -3234,7 +3305,7 @@
         try {
           const [readinessResult, judgeDatabaseResult] = await Promise.allSettled([
             fetchJson(`/api/events/readiness?eventName=${encodeURIComponent(selectedName)}`),
-            fetchJson('/api/judge-management/status')
+            fetchJson(`/api/judge-management/status?eventName=${encodeURIComponent(selectedName)}`)
           ]);
           if (requestToken !== state.readinessRequestToken || state.selectedEventName !== selectedName) return;
           if (readinessResult.status === 'fulfilled') {
@@ -4242,6 +4313,19 @@
           } else showJudgeManagementPanel(panel, title);
         }
       });
+      const inHouseJudgeDraftWorkspace = InHouseJudgeDraftWorkspace.create({
+        document, request: (url, options) => fetchJson(url, options), confirm: (message) => window.confirm(message)
+      });
+      eventJudgeRosterImport = EventJudgeRosterImport.create({
+        document,
+        request: (url, options) => fetchJson(url, options),
+        confirm: (message) => window.confirm(message),
+        getSelectedEvent: () => ({ name: state.selectedEventName, scope: state.selectedEventMeta.scope }),
+        onImported: async (eventName) => {
+          await refreshTournamentReadiness(eventName);
+          syncButtons();
+        }
+      });
       const simulatedJudgeHistory = SimulatedJudgeHistory.create({
         document, request: (url, options) => fetchJson(url, options)
       });
@@ -4367,6 +4451,7 @@
         document.getElementById('ringJudgesView').hidden = view !== 'ring-judges';
         document.getElementById('judgeAssignmentsView').hidden = view !== 'judge-assignments';
         document.getElementById('judgeManagementView').hidden = !Object.hasOwn(judgeManagementPanels, view);
+        document.getElementById('inHouseJudgeDraftView').hidden = view !== 'in-house-judge-draft';
         document.getElementById('simulatedJudgeHistoryView').hidden = view !== 'simulated-judge-history';
         document.getElementById('volunteersView').hidden = !['volunteers', 'volunteer-types'].includes(view);
         const volunteerSimulationNotice = document.getElementById('vmSimulationNotice');
@@ -4423,6 +4508,7 @@
         }
         if (toolPaths[view]) { renderState(); return; }
         if (view === 'simulated-judge-history') { renderState(); simulatedJudgeHistory.load(); return; }
+        if (view === 'in-house-judge-draft') { renderState(); inHouseJudgeDraftWorkspace.load(); return; }
         if (Object.hasOwn(judgeManagementPanels, view)) { renderState(); judgeManagementWorkspace.load(); return; }
         if (view === 'results') { renderState(); resultsWorkspace.load(); return; }
         if (view === 'ring-judges') { renderState(); ringJudgesWorkspace.load(); return; }

@@ -67,7 +67,7 @@ async function loadPage(options = {}) {
     elements.set(`vd-${field.key}`, element());
     if (field.type === 'color') elements.set(`vd-${field.key}-picker`, element());
   }
-  for (const match of html.matchAll(/<[^>]+\bid="([^"]+)"[^>]*>/g)) {
+  for (const match of html.matchAll(/<[^>]+\sid="([^"]+)"[^>]*>/g)) {
     elements.set(match[1], element(html.slice(match.index + match[0].length).split('<')[0]));
   }
   const parseElements = (pattern) => [...html.matchAll(pattern)].map((match) => {
@@ -90,7 +90,7 @@ async function loadPage(options = {}) {
   const rosters = new Map([[winter, options.competitors || []], [spring, []]]);
   const configs = new Map([
     [winter, { name: winter, date: '2027-01-16', scope: 'regional', ringConfigX: 0, ringConfigY: 0 }],
-    [spring, { name: spring, date: '2027-04-10', scope: 'world', ringConfigX: 2, ringConfigY: 3 }]
+    [spring, { name: spring, date: '2027-04-10', scope: options.eventScope || 'world', ringConfigX: 2, ringConfigY: 3 }]
   ]);
   const location = { protocol: 'http:', origin: 'http://localhost:3000', href: `http://localhost:3000/tournament-management/${options.search || ''}`, search: options.search || '' };
   const windowHandlers = {};
@@ -141,6 +141,8 @@ async function loadPage(options = {}) {
     RingJudgesWorkspace: require('../tournament-management/ring-judges'),
     JudgeAssignmentsWorkspace: require('../tournament-management/judge-assignments'),
     JudgeManagementWorkspace: require('../tournament-management/judge-management'),
+    InHouseJudgeDraftWorkspace: require('../tournament-management/in-house-judge-draft'),
+    EventJudgeRosterImport: require('../tournament-management/event-judge-roster-import'),
     SimulatedJudgeHistory: require('../tournament-management/simulated-judge-history'),
     VolunteersWorkspace: require('../tournament-management/volunteers'),
     DivisionRules: require('../assets/division-rules'),
@@ -290,7 +292,7 @@ async function loadPage(options = {}) {
                 exists: readiness.judgeDatabase?.exists === true,
                 available: readiness.judgeDatabase?.available === true,
                 count: databaseCount
-              })
+              }, options.eventScope === 'in-house' ? 'in-house' : 'live')
             };
           }
           break;
@@ -768,6 +770,7 @@ test('navigation destinations have stable IDs, approved labels and native Admini
     'judge-assignments': 'Judge Assignments', 'tablet-pairing': 'Tablet Pairing', 'ring-assignment': 'Division Assignments',
     'division-qr': 'Division QR Codes', 'head-table': 'Head Table', 'audience-viewer': 'Audience Viewer', printing: 'Printing', 'csv-settings': 'CSV Settings',
     'judge-management': 'Judges', 'judge-testing': 'Testing', 'judge-eligibility': 'Eligibility',
+    'in-house-judge-draft': 'In-House Draft',
     'judge-experience': 'Experience', 'judge-csv-settings': 'CSV Settings',
     'simulated-judge-history': 'Simulated Judge Service History', 'clinic-management': 'Clinic Management',
     'event-history': 'Event History', 'your-account': 'Your Account', 'visual-definitions': 'Visual Definitions',
@@ -2069,9 +2072,47 @@ test('tournament selection and creation converge on the readiness overview', asy
   assert.match(lowWarning.element('tournamentReadinessList').innerHTML, /This warning does not block activation/);
   assert.equal(lowWarning.element('activateSelectedEventBtn').disabled, false);
 
+  const inHouseReadiness = {
+    readiness: [
+      { key: 'competitors', ready: true },
+      { key: 'saved-divisions', ready: true },
+      { key: 'volunteers', ready: true },
+      { key: 'validated-judging-volunteer', ready: true },
+      { key: 'assigned-ring-judges', ready: true },
+      { key: 'judge-approval', ready: true },
+      { key: 'in-house-judge-database-approval', ready: false }
+    ],
+    judgeDatabase: { exists: true, available: true, message: 'The In-House Judge DB is available.' },
+    judgeDatabaseApproval: { approved: false, stale: false, message: 'Approve the shared roster in Judge Management.' }
+  };
+  const inHouse = await loadPage({
+    selectedEvent: spring,
+    eventScope: 'in-house',
+    readiness: inHouseReadiness,
+    judgeDatabaseStatus: { exists: true, count: 3, environment: 'in-house' },
+    browserSession: {
+      ready: Promise.resolve(),
+      canView: (view) => view === 'event-setup' || view === 'judge-management',
+      hasRole: (role) => role === 'judging-coordinator'
+    }
+  });
+  assert.match(inHouse.element('tournamentReadinessList').innerHTML, /In-House Judge DB/);
+  assert.match(inHouse.element('tournamentReadinessList').innerHTML, /Approve the shared In-House Judge DB roster once in Judge Management/);
+  assert.equal(inHouse.element('activateSelectedEventBtn').disabled, true);
+  await inHouse.element('tournamentReadinessList').handlers.click({
+    target: {
+      closest: (selector) => selector === '[data-readiness-view]'
+        ? { disabled: false, getAttribute: () => 'judge-management' } : null
+    }
+  });
+  assert.equal(new URL(inHouse.location.href).searchParams.get('view'), 'judge-management');
+  assert.equal(inHouse.requests.some((request) => request.path === '/api/events/judge-database-approval'), false);
+
   const list = existing.element('tournamentReadinessList');
   await list.handlers.click({
-    target: { closest: () => ({ disabled: false, getAttribute: () => 'competitors' }) }
+    target: {
+      closest: () => ({ disabled: false, getAttribute: () => 'competitors' })
+    }
   });
   assert.equal(new URL(existing.location.href).searchParams.get('view'), 'competitors');
   assert.equal(existing.requests.some((request) => request.path === '/api/events/readiness'), true);

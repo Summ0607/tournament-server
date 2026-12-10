@@ -46,9 +46,11 @@ function normalizeEventRingConfig(config) {
 }
 
 function createEventConfigStore(eventsRoot, { judgeDatabaseEnvironment = 'live' } = {}) {
-  if (!['live', 'simulation'].includes(judgeDatabaseEnvironment)) {
-    throw new Error('judgeDatabaseEnvironment must be live or simulation.');
+  if (!['live', 'simulation', 'in-house'].includes(judgeDatabaseEnvironment)) {
+    throw new Error('judgeDatabaseEnvironment must be live, simulation, or in-house.');
   }
+  const environmentForScope = (scope) => judgeDatabaseEnvironment === 'simulation'
+    ? 'simulation' : scope === 'in-house' ? 'in-house' : 'live';
   function configFile(eventName) {
     return path.join(eventsRoot, eventName, 'event-config.json');
   }
@@ -93,7 +95,7 @@ function createEventConfigStore(eventsRoot, { judgeDatabaseEnvironment = 'live' 
       location: '',
       scope: '',
       sanctioned: null,
-      judgeDatabaseEnvironment,
+      judgeDatabaseEnvironment: environmentForScope(''),
       date: '',
       tournamentDays: 1,
       ringConfigX: 0,
@@ -120,6 +122,7 @@ function createEventConfigStore(eventsRoot, { judgeDatabaseEnvironment = 'live' 
       ...metadata,
       ...dimensions,
       scope: normalizeTournamentScope(raw.scope),
+      judgeDatabaseEnvironment: environmentForScope(normalizeTournamentScope(raw.scope)),
       sanctioned: isSanctionedTournamentScope(raw.scope),
       tournamentDays: normalizeTournamentDays(raw.tournamentDays),
       eventName: name,
@@ -147,7 +150,7 @@ function createEventConfigStore(eventsRoot, { judgeDatabaseEnvironment = 'live' 
       location: String(config && config.location || '').trim(),
       scope,
       sanctioned: isSanctionedTournamentScope(scope),
-      judgeDatabaseEnvironment,
+      judgeDatabaseEnvironment: environmentForScope(scope),
       date: String(config && config.date || '').trim(),
       tournamentDays: normalizeTournamentDays(config && config.tournamentDays),
       ...normalizeEventRingConfig(config),

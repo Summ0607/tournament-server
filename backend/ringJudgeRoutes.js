@@ -10,6 +10,7 @@ const { storedAge, lockAgeDate } = require('./tournamentAge');
 const { validateVolunteer } = require('./volunteerRoutes');
 const { readVolunteerDirectory, replaceVolunteerDirectory } = require('./volunteerStore');
 const { assignmentCandidates, judgeSnapshot } = require('./judgeAssignmentCandidates');
+const { requireCurrentInHouseJudgeDbApproval } = require('./inHouseJudgeDbApproval');
 
 // Strict validation rejects qualification problems; lenient validation (saved
 // data migration and population) keeps the row, resets unrecognized
@@ -74,7 +75,7 @@ function readRoster(file) {
     });
   });
 }
-function createRingJudgeRouter({ eventsRoot, configurationStatus, judgeFile }) {
+function createRingJudgeRouter({ eventsRoot, configurationStatus, judgeFile, inHouseFeatureStore }) {
   const router = express.Router();
   const judgeAgeEligible = (rank, age, scope) => /^D[1-8]$/.test(rank) && age >= (scope === 'in-house' ? 15 : 18);
   async function volunteerDirectory(dir) {
@@ -100,10 +101,12 @@ function createRingJudgeRouter({ eventsRoot, configurationStatus, judgeFile }) {
   }
   async function inHouseCompetitorCandidates(dir, dbFile, data) {
     const config = JSON.parse(fs.readFileSync(path.join(dir, 'event-config.json'), 'utf8'));
+    const eventJudgeFile = typeof judgeFile === 'function'
+      ? judgeFile(path.basename(dir), config) : judgeFile;
     if (config.scope !== 'in-house') fail('Uncertified competitor review is available only for In-House events.', 400);
     const [roster, snapshot] = await Promise.all([
       readRoster(dbFile),
-      judgeFile ? judgeSnapshot(judgeFile, config.date) : Promise.resolve({ revision: null, judges: [] })
+      eventJudgeFile ? judgeSnapshot(eventJudgeFile, config.date) : Promise.resolve({ revision: null, judges: [] })
     ]);
     const members = new Map(snapshot.judges.map((member) => [member.associationId.toUpperCase(), member]));
     const existingIds = new Set(data.judges.map((row) => row.associationNumber.toUpperCase()));
@@ -150,6 +153,14 @@ function createRingJudgeRouter({ eventsRoot, configurationStatus, judgeFile }) {
             /[<>:"/\\|?*\x00-\x1F]/.test(name) || ['.', '..'].includes(name)) fail('An explicit valid eventName is required.', 400);
         const dir = path.join(eventsRoot, name), dbFile = path.join(dir, 'tournament.db'), file = path.join(dir, 'ring-judges.json');
         if (!fs.existsSync(dbFile)) fail('Tournament database not found.', 404);
+        const config = JSON.parse(fs.readFileSync(path.join(dir, 'event-config.json'), 'utf8'));
+        const eventJudgeFile = typeof judgeFile === 'function' ? judgeFile(name, config) : judgeFile;
+        if (config.scope === 'in-house' && config.judgeDatabaseEnvironment !== 'simulation') {
+          const featureStatus = inHouseFeatureStore?.get() || { enabled: true, approvalRequired: false };
+          if (!featureStatus.enabled) fail('In-House functionality is disabled by an Administrator.', 409);
+          if (!eventJudgeFile) fail('The In-House Judge DB is required for this event.', 409);
+          await requireCurrentInHouseJudgeDbApproval(eventJudgeFile, featureStatus);
+        }
         const writable = () => {
           const status = configurationStatus(name);
           if (status.configurationLocked) fail(status.configurationLockReason || 'Ring Judges are locked. Reset Run before editing.', 409);
@@ -176,11 +187,12 @@ function createRingJudgeRouter({ eventsRoot, configurationStatus, judgeFile }) {
           } else writeJsonAtomicSync(file, data);
           return { ...data, volunteerDirectory: await volunteerDirectory(dir), certificationLevels: certificationLevels(), judgeRanks: judgeRankOptions(), eventName: name, ...configurationStatus(name), ...extra };
         };
-        const result = await callback(req, { name, dir, dbFile, data, commit });
-        if (judgeFile) {
+        const result = await callback(req, { name, dir, dbFile, data, commit, config, judgeFile: eventJudgeFile });
+        if (eventJudgeFile) {
           result.certificationReadOnly = true;
-          const config = JSON.parse(fs.readFileSync(path.join(dir, 'event-config.json'), 'utf8'));
-          const linked = new Map((await assignmentCandidates({ eventFile: dbFile, judgeFile, config })).judges.map((judge) => [judge.id, judge]));
+          const linked = new Map((await assignmentCandidates({
+            eventFile: dbFile, judgeFile: eventJudgeFile, config
+          })).judges.map((judge) => [judge.id, judge]));
           result.judges = result.judges.map((judge) => {
             const candidate = linked.get(judge.associationNumber.toUpperCase());
             const approvedInHouse = config.scope === 'in-house' && judge.inHousePoolApproved === true;
@@ -197,13 +209,13 @@ function createRingJudgeRouter({ eventsRoot, configurationStatus, judgeFile }) {
     };
   }
   router.get('/ring-judges', handle(async (_req, { name, data, dir }) => ({ ...data, volunteerDirectory: await volunteerDirectory(dir), certificationLevels: certificationLevels(), judgeRanks: judgeRankOptions(), eventName: name, eventScope: JSON.parse(fs.readFileSync(path.join(dir, 'event-config.json'), 'utf8')).scope, ...configurationStatus(name) })));
-  const save = handle(async (req, { data, commit, dir, dbFile }) => {
+  const save = handle(async (req, { data, commit, dir, dbFile, judgeFile: eventJudgeFile }) => {
     const existing = req.params.id ? data.judges.find((judge) => judge.id === req.params.id) : null;
     if (req.params.id && !existing) fail('Judge not found. Reload the directory.', 404);
     const config = JSON.parse(fs.readFileSync(path.join(dir, 'event-config.json'), 'utf8'));
     let judgeInput = req.body.judge;
-    if (judgeFile && judgeInput && typeof judgeInput.associationNumber === 'string') {
-      const directory = await judgeSnapshot(judgeFile, config.date);
+    if (eventJudgeFile && judgeInput && typeof judgeInput.associationNumber === 'string') {
+      const directory = await judgeSnapshot(eventJudgeFile, config.date);
       const certification = directory.judges.find((judge) =>
         judge.associationId.toUpperCase() === judgeInput.associationNumber.trim().toUpperCase())?.certification || 'UNKNOWN';
       if (existing && normalizeCertification(judgeInput.certification).code !== certification) {
@@ -303,12 +315,12 @@ function createRingJudgeRouter({ eventsRoot, configurationStatus, judgeFile }) {
     data.judges = data.judges.filter((judge) => !ids.includes(judge.id));
     return commit();
   }, true));
-  const populate = (volunteers) => handle(async (_req, { dir, dbFile, data, commit }) => {
+  const populate = (volunteers) => handle(async (_req, { dir, dbFile, data, commit, judgeFile: eventJudgeFile }) => {
     const config = JSON.parse(fs.readFileSync(path.join(dir, 'event-config.json'), 'utf8'));
-    if (!volunteers && !judgeFile && config.scope === 'in-house') {
+    if (!volunteers && !eventJudgeFile && config.scope === 'in-house') {
       fail('Use coordinator review to select In-House competitors when Judge Management is unavailable.', 400);
     }
-    const linked = judgeFile ? new Map((await assignmentCandidates({ eventFile: dbFile, judgeFile, config })).judges
+    const linked = eventJudgeFile ? new Map((await assignmentCandidates({ eventFile: dbFile, judgeFile: eventJudgeFile, config })).judges
       .map((judge) => [judge.id, judge])) : null;
     const volunteerData = volunteers ? await readVolunteerDirectory(dbFile) : null;
     const judgingIds = volunteerData ? volunteerData.types.filter((type) => type.name.toLowerCase() === 'judging').map((type) => type.id) : [];

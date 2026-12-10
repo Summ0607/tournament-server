@@ -253,6 +253,7 @@ test('all five roles have enforced API permissions, including union of roles and
     ['GET', '/api/judge-management', ['administrator', 'judging-coordinator']],
     ['POST', '/api/judge-management/12/award', ['administrator', 'judging-coordinator']],
     ['POST', '/api/judge-management-import', ['administrator', 'judging-coordinator']],
+    ['POST', '/api/judge-management-event-import', ['administrator', 'event-coordinator', 'judging-coordinator']],
     ['PUT', '/api/judge-management-settings', ['administrator', 'judging-coordinator']],
     ['POST', '/api/volunteers/import', ['administrator', 'event-coordinator', 'judging-coordinator']],
     ['POST', '/api/rings/ring-a-1/queue', ['administrator', 'event-coordinator', 'tournament-operator']],
@@ -366,7 +367,7 @@ test('current roles apply when role-change revocation is disabled, and restartin
   assert.equal((await request(tlsServer, { pathname: '/api/events/create', method: 'POST', body: {}, headers: admin })).status, 200);
 });
 
-test('simulation Judge Management and workspace requests require Administrator roles', async (t) => {
+test('Judge DB environment access is limited to its authorized management roles', async (t) => {
   const { tlsServer, store } = await setup(t);
   await store.createAccount({
     userId: 'judge-coordinator',
@@ -376,6 +377,7 @@ test('simulation Judge Management and workspace requests require Administrator r
   });
   const coordinator = await roleLogin(tlsServer, 'judge-coordinator');
   const simulationEnvironment = { 'X-Judge-Environment': 'simulation' };
+  const inHouseEnvironment = { 'X-Judge-Environment': 'in-house' };
   const simulationWorkspace = { 'X-Simulation-Workspace': '123e4567-e89b-12d3-a456-426614174000' };
   assert.equal((await request(tlsServer, {
     pathname: '/api/judge-management-environment',
@@ -385,11 +387,30 @@ test('simulation Judge Management and workspace requests require Administrator r
     pathname: '/api/events/list',
     headers: { ...coordinator, ...simulationWorkspace }
   })).status, 403);
+  assert.equal((await request(tlsServer, {
+    pathname: '/api/judge-management-environment',
+    headers: { ...coordinator, ...inHouseEnvironment }
+  })).status, 200);
+  assert.equal((await request(tlsServer, {
+    pathname: '/api/judge-management-environment',
+    headers: { ...coordinator, ...inHouseEnvironment, ...simulationWorkspace }
+  })).status, 400);
   const admin = await roleLogin(tlsServer, 'admin');
   assert.equal((await request(tlsServer, {
     pathname: '/api/judge-management-environment',
     headers: { ...admin, ...simulationEnvironment }
   })).status, 200);
+  await store.createAccount({
+    userId: 'event-coordinator',
+    password: 'A long administrator test phrase1!',
+    roles: ['event-coordinator'],
+    actor: 'test'
+  });
+  const eventCoordinator = await roleLogin(tlsServer, 'event-coordinator');
+  assert.equal((await request(tlsServer, {
+    pathname: '/api/judge-management-environment',
+    headers: { ...eventCoordinator, ...inHouseEnvironment }
+  })).status, 403);
   assert.deepEqual(apiRoles('GET', '/api/judge-management-environment'),
     ['administrator', 'judging-coordinator']);
   assert.deepEqual(apiRoles('POST', '/api/judge-management-environment/simulation'), ['administrator']);

@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const express = require('express');
+const sqlite3 = require('sqlite3');
 const { initializeJudgeDatabase } = require('../db/judgeManagement');
 const { createJudgeManagementRouter, evaluateEligibility } = require('../backend/judgeManagementRoutes');
 const { apiRoles } = require('../backend/browserPermissions');
@@ -13,36 +14,60 @@ test('Judge Management selects the requested shared database without mixing reco
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const liveFile = path.join(dir, 'live.db');
   const simulationFile = path.join(dir, 'simulation.db');
+  const inHouseFile = path.join(dir, 'in-house.db');
   await initializeJudgeDatabase(liveFile);
   await initializeJudgeDatabase(simulationFile);
+  await initializeJudgeDatabase(inHouseFile);
   const app = express(); app.use(express.json());
+  app.use((req, res, next) => {
+    res.locals.accountSession = {
+      account: { userId: 'test-coordinator', roles: [req.get('x-role') || 'judging-coordinator'] }
+    };
+    next();
+  });
   app.use('/api', createJudgeManagementRouter({
     file: liveFile,
-    fileForRequest: (req) => req.get('x-judge-environment') === 'simulation' ? simulationFile : liveFile,
+    fileForRequest: (req) => ({
+      simulation: simulationFile, 'in-house': inHouseFile
+    }[req.get('x-judge-environment')] || liveFile),
     allowSimulationForRequest: (req) => req.get('x-judge-environment') === 'simulation',
-    allowManualJudgeEntryForRequest: (req) => req.get('x-judge-environment') === 'simulation',
-    databaseLabelForRequest: (req) => req.get('x-judge-environment') === 'simulation' ? 'Simulation' : 'Live'
+    allowManualJudgeEntryForRequest: (req) => ['simulation', 'in-house'].includes(req.get('x-judge-environment')),
+    databaseLabelForRequest: (req) => ({
+      simulation: 'Simulation', 'in-house': 'In-House'
+    }[req.get('x-judge-environment')] || 'Live')
   }));
   const server = app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const base = `http://127.0.0.1:${server.address().port}/api`;
-  const request = async (endpoint, environment = 'live', method = 'GET', body) => {
+  const request = async (endpoint, environment = 'live', method = 'GET', body, role = 'judging-coordinator') => {
     const response = await fetch(base + endpoint, {
       method,
-      headers: { 'X-Judge-Environment': environment, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      headers: {
+        'X-Judge-Environment': environment, 'X-Role': role,
+        ...(body ? { 'Content-Type': 'application/json' } : {})
+      },
       ...(body ? { body: JSON.stringify(body) } : {})
     });
     return { status: response.status, data: await response.json() };
   };
   const live = await request('/judge-management');
   const simulation = await request('/judge-management', 'simulation');
+  const inHouse = await request('/judge-management', 'in-house');
   assert.deepEqual((await request('/judge-management/status')).data, { exists: true, count: 0 });
   assert.deepEqual((await request('/judge-management/status', 'simulation')).data, { exists: true, count: 0 });
+  assert.deepEqual((await request('/judge-management/status', 'in-house')).data, { exists: true, count: 0 });
+  const emptyApproval = await request('/judge-management/approval', 'in-house', 'POST',
+    { revision: inHouse.data.revision });
+  assert.equal(emptyApproval.status, 409);
+  assert.match(emptyApproval.data.error, /Populate the In-House Judge DB/);
   assert.equal(live.data.databaseLabel, 'Live');
   assert.equal(live.data.manualJudgeEntryAllowed, false);
   assert.equal(simulation.data.databaseLabel, 'Simulation');
   assert.equal(simulation.data.manualJudgeEntryAllowed, true);
+  assert.equal(inHouse.data.databaseLabel, 'In-House');
+  assert.equal(inHouse.data.judgeEnvironment, 'in-house');
+  assert.equal(inHouse.data.manualJudgeEntryAllowed, true);
   const liveCreate = await request('/judge-management', 'live', 'POST', {
     revision: live.data.revision,
     judge: {
@@ -53,6 +78,22 @@ test('Judge Management selects the requested shared database without mixing reco
   });
   assert.equal(liveCreate.status, 403);
   assert.match(liveCreate.data.error, /CSV import/);
+  const liveCsvImport = await request('/judge-management-import', 'live', 'POST', {
+    revision: live.data.revision,
+    csv: 'associationId,firstName,lastName\nLIVE-1,Official,Judge'
+  });
+  assert.equal(liveCsvImport.status, 403);
+  assert.match(liveCsvImport.data.error, /official tournament setup/);
+  for (const [endpoint, method, body] of [
+    ['/judge-management/1', 'PUT', { revision: 0, judge: {} }],
+    ['/judge-management/1/award', 'POST', { revision: 0, grantedAt: '2040-01-15' }],
+    ['/judge-management/delete', 'POST', { revision: 0, ids: [1] }],
+    ['/judge-management/reset', 'POST', { revision: 0, confirmation: 'CLEAR ALL JUDGES' }]
+  ]) {
+    const response = await request(endpoint, 'live', method, body);
+    assert.equal(response.status, 403, `${method} ${endpoint} must remain import-only`);
+    assert.match(response.data.error, /Live Judge DB is import-only/);
+  }
   const created = await request('/judge-management', 'simulation', 'POST', {
     revision: simulation.data.revision,
     judge: {
@@ -65,6 +106,84 @@ test('Judge Management selects the requested shared database without mixing reco
   assert.equal(created.data.simulationMode, true);
   assert.deepEqual((await request('/judge-management/status', 'simulation')).data, { exists: true, count: 1 });
   assert.deepEqual((await request('/judge-management/status')).data, { exists: true, count: 0 });
+  assert.deepEqual((await request('/judge-management/status', 'in-house')).data, { exists: true, count: 0 });
+  assert.deepEqual((await request('/judge-management')).data.judges, []);
+  const localJudge = await request('/judge-management', 'in-house', 'POST', {
+    revision: inHouse.data.revision,
+    judge: {
+      associationId: 'LOCAL-ONLY', firstName: 'Local', lastName: 'Judge',
+      school: 'School', rank: 'D1', certification: 'UNCERTIFIED',
+      expiration: '', status: 'Active', notes: ''
+    }
+  });
+  assert.equal(localJudge.status, 200);
+  assert.deepEqual((await request('/judge-management', 'in-house')).data.judges.map((judge) => judge.associationId), ['LOCAL-ONLY']);
+  let localState = (await request('/judge-management', 'in-house')).data;
+  assert.deepEqual(localState.certificationHistory.map((entry) => [
+    entry.associationId, entry.previousCertification, entry.certification, entry.changedBy
+  ]), [['LOCAL-ONLY', 'UNKNOWN', 'UNCERTIFIED', 'test-coordinator']]);
+  assert.equal((await request('/judge-management/approval', 'live', 'POST',
+    { revision: localState.revision })).status, 400);
+  const deniedApproval = await request('/judge-management/approval', 'in-house', 'POST',
+    { revision: localState.revision }, 'event-coordinator');
+  assert.equal(deniedApproval.status, 403);
+  const approval = await request('/judge-management/approval', 'in-house', 'POST',
+    { revision: localState.revision });
+  assert.equal(approval.status, 200);
+  assert.equal(approval.data.approved, true);
+  assert.equal(approval.data.approvedBy, 'test-coordinator');
+  localState = (await request('/judge-management', 'in-house')).data;
+  assert.equal(localState.inHouseApproval.approved, true);
+
+  const localRecord = localState.judges[0];
+  const certified = await request('/judge-management/1', 'in-house', 'PUT', {
+    revision: localState.revision,
+    judge: { ...localRecord, certification: 'SK_TK', expiration: '2030-01-01' }
+  });
+  assert.equal(certified.status, 200);
+  assert.equal(certified.data.inHouseApproval.approved, false);
+  localState = (await request('/judge-management', 'in-house')).data;
+  assert.deepEqual(localState.certificationHistory.slice(0, 2).map((entry) => [
+    entry.previousCertification, entry.certification, entry.changedBy
+  ]), [['UNCERTIFIED', 'SK_TK', 'test-coordinator'], ['UNKNOWN', 'UNCERTIFIED', 'test-coordinator']]);
+  const inHouseDb = new sqlite3.Database(inHouseFile);
+  const retainedJudge = localState.judges[0];
+  await new Promise((resolve, reject) => inHouseDb.run(`INSERT INTO judge_experience
+    (judge_id,event_name,event_date,location,role,event_scope,log_verified,event_id,phase,source,source_id)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+  [retainedJudge.id, 'Legacy Practice', '2026-01-01', 'Studio', 'CORNER_JUDGE',
+    'IN_HOUSE', 0, 'legacy-practice', '', 'MANUAL', null], (error) => error ? reject(error) : resolve()));
+  await new Promise((resolve, reject) => inHouseDb.close((error) => error ? reject(error) : resolve()));
+  const savedWithoutExperience = await request('/judge-management/1', 'in-house', 'PUT', {
+    revision: localState.revision,
+    judge: retainedJudge,
+    tests: [],
+    experience: []
+  });
+  assert.equal(savedWithoutExperience.status, 200);
+  assert.deepEqual(savedWithoutExperience.data.experience, []);
+  localState = savedWithoutExperience.data;
+  const verifyDb = new sqlite3.Database(inHouseFile);
+  const retained = await new Promise((resolve, reject) => verifyDb.all(
+    'SELECT event_name FROM judge_experience WHERE judge_id = ?', [retainedJudge.id],
+    (error, rows) => error ? reject(error) : resolve(rows)));
+  await new Promise((resolve, reject) => verifyDb.close((error) => error ? reject(error) : resolve()));
+  assert.deepEqual(retained, [{ event_name: 'Legacy Practice' }]);
+  const blockedExperienceWrites = [
+    ['/judge-management/experience', 'POST', { associationId: 'LOCAL-ONLY', records: [] }],
+    ['/judge-management/service-packets/packet/import', 'POST', { eventName: 'Practice', confirmImport: true }],
+    ['/judge-management/service-packets/packet/replacement-reviews', 'PUT', { eventName: 'Practice', reviews: [] }],
+    ['/judge-management/experience/1/reject', 'POST', { reason: 'Rejected' }],
+    ['/judge-management/experience/1', 'PUT', { confirmedRoleAdjustment: true, record: { role: 'JUDGE' } }],
+    ['/judge-management/experience/simulation-reset', 'DELETE', { confirmedReset: true, eventId: 'practice', experienceIds: [1] }],
+    ['/judge-management/experience/1', 'DELETE', { confirmedWithdrawal: true }],
+    ['/judge-management/experience-verify', 'POST', { associationId: 'LOCAL-ONLY', ids: [1], verified: true }],
+    ['/judge-management/experience/verify-simulation', 'POST', { confirmedApproval: true, eventId: 'practice' }]
+  ];
+  for (const [endpoint, method, body] of blockedExperienceWrites) {
+    const denied = await request(endpoint, 'in-house', method, { ...body, revision: localState.revision });
+    assert.equal(denied.status, 403, `${method} ${endpoint} must not modify In-House experience`);
+  }
   assert.deepEqual((await request('/judge-management')).data.judges, []);
   assert.equal((await request('/judge-management', 'simulation')).data.judges[0].associationId, 'SIM-ONLY');
 
@@ -103,6 +222,8 @@ test('Judge Management selects the requested shared database without mixing reco
   assert.equal(approved.data.experience.find((record) => record.eventId === 'sim-run-a').logVerified, 1);
   assert.equal(approved.data.experience.find((record) => record.eventId === 'sim-run-b').logVerified, 0);
   assert.deepEqual(apiRoles('POST', '/api/judge-management/experience/verify-simulation'), ['administrator']);
+  assert.deepEqual(apiRoles('POST', '/api/judge-management/approval').sort(),
+    ['administrator', 'judging-coordinator']);
   assert.ok(apiRoles('GET', '/api/judge-management/status').includes('event-coordinator'));
 });
 

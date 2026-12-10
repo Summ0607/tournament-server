@@ -42,7 +42,7 @@
     if (['head-table', 'ring-assignment'].includes(shellView)) return simulatorApi;
     if (['judge-management', 'judge-testing', 'judge-eligibility', 'judge-experience',
       'judge-csv-settings'].includes(shellView)) {
-      if (judgeEnvironmentForCurrentPage() === 'live') return false;
+      if (judgeEnvironmentForCurrentPage() !== 'simulation') return false;
       return /^\/api\/(?:simulation|judge-management|judge-management-import|judge-management-settings|volunteers|ring-judges|judge-assignments)(?:\/|$)/.test(url.pathname);
     }
     if (shellView === 'judge-assignments') {
@@ -214,8 +214,9 @@
     if (simulationWorkspaceId && isWorkspaceApi(url)) {
       headers.set('X-Simulation-Workspace', simulationWorkspaceId);
     }
-    if (judgeEnvironmentForCurrentPage() === 'simulation') {
-      headers.set('X-Judge-Environment', 'simulation');
+    const judgeEnvironment = judgeEnvironmentForCurrentPage();
+    if (judgeEnvironment === 'simulation' || judgeEnvironment === 'in-house') {
+      headers.set('X-Judge-Environment', judgeEnvironment);
     }
     if (!read) {
       headers.set('X-CSRF-Token', session.csrfToken);

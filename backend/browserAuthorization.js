@@ -29,12 +29,20 @@ function createBrowserAuthorization({ config, security }) {
       const session = await security.authenticate(req, res);
       const roles = session.account.roles;
       const judgeEnvironment = req.get('x-judge-environment');
-      if (judgeEnvironment && judgeEnvironment !== 'simulation') {
+      if (judgeEnvironment && !['simulation', 'in-house'].includes(judgeEnvironment)) {
         return res.status(400).json({ error: 'The Judge Management environment is invalid.' });
       }
       const requestedJudgeEnvironment = req.query.judgeEnvironment;
-      if (requestedJudgeEnvironment && !['live', 'simulation'].includes(requestedJudgeEnvironment)) {
+      if (requestedJudgeEnvironment && !['live', 'simulation', 'in-house'].includes(requestedJudgeEnvironment)) {
         return res.status(400).json({ error: 'The Judge Management environment is invalid.' });
+      }
+      if ((judgeEnvironment === 'in-house' || requestedJudgeEnvironment === 'in-house') &&
+          !hasRole(roles, ['administrator', 'judging-coordinator'])) {
+        return res.status(403).json({ error: 'Only Administrators and Judging Coordinators may access the In-House Judge DB.' });
+      }
+      if ((judgeEnvironment === 'in-house' || requestedJudgeEnvironment === 'in-house') &&
+          (req.get('x-simulation-workspace') || req.query.simulationWorkspaceId)) {
+        return res.status(400).json({ error: 'The In-House Judge DB cannot be used in a simulation workspace.' });
       }
       if ((judgeEnvironment === 'simulation' || requestedJudgeEnvironment === 'simulation' ||
            req.get('x-simulation-workspace') ||
