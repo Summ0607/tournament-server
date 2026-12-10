@@ -367,7 +367,7 @@ function createJudgeManagementRouter({
   inHouseFeatureStore,
   inHouseJudgeDatabaseFile = file,
   inHouseDraftStore,
-  liveImportDraftStore
+  readEventConfig
 }) {
   const router = express.Router();
   const featureStatus = () => inHouseFeatureStore?.get() || {
@@ -398,15 +398,27 @@ function createJudgeManagementRouter({
         if (write) await run(db, 'BEGIN IMMEDIATE');
         const [settings] = await all(db, 'SELECT revision, aliases FROM judge_management_settings WHERE id = 1');
         if (!settings) throw new Error('Judge Management settings are missing.');
-        if (write && (!Number.isSafeInteger(req.body?.revision) || req.body.revision !== settings.revision)) throw invalid('Judge data changed. Reload before saving.', 409);
+        if (write && req.path !== '/judge-management-event-import' &&
+            (!Number.isSafeInteger(req.body?.revision) || req.body.revision !== settings.revision)) {
+          throw invalid('Judge data changed. Reload before saving.', 409);
+        }
         const aliases = withCommonAliases(JSON.parse(settings.aliases));
         const operationResult = await operation(db, aliases, today);
         const afterCommit = typeof operationResult?.afterCommit === 'function' ? operationResult.afterCommit : null;
         const extra = operationResult && typeof operationResult === 'object'
           ? Object.fromEntries(Object.entries(operationResult).filter(([name]) => name !== 'afterCommit'))
           : operationResult;
-        if (write) await run(db, 'UPDATE judge_management_settings SET revision = revision + 1 WHERE id = 1');
+        const incrementRevision = write && (req.path !== '/judge-management-event-import' || extra.added || extra.updated);
+        if (incrementRevision) await run(db, 'UPDATE judge_management_settings SET revision = revision + 1 WHERE id = 1');
         const [next] = await all(db, 'SELECT revision, aliases FROM judge_management_settings WHERE id = 1');
+        if (req.path === '/judge-management-event-import') {
+          if (write) {
+            await run(db, 'COMMIT');
+            committed = true;
+          }
+          if (afterCommit) await afterCommit();
+          return res.json({ revision: next.revision, ...extra });
+        }
         const judges = await all(db, `SELECT id, association_id AS associationId, first_name AS firstName, last_name AS lastName,
           school, rank, certification, certification_expiration AS expiration, certification_granted_at AS grantedAt,
           ${dateOfBirthColumn} AS dateOfBirth, status, notes
@@ -543,6 +555,12 @@ function createJudgeManagementRouter({
       });
     }
   });
+  function sendDraftError(res, error, action) {
+    if (!error.statusCode) console.error(`${action}:`, error);
+    return res.status(error.statusCode || 500).json({
+      error: error.statusCode ? error.message : `${action} Check the server log.`
+    });
+  }
   function requireDraftActor(res, managerOnly = false) {
     if (!inHouseDraftStore || !inHouseJudgeDatabaseFile) {
       throw new Error('In-House Judge DB draft storage is not configured.');
@@ -561,73 +579,6 @@ function createJudgeManagementRouter({
     const actor = String(account.userId || account.username || '').trim();
     if (!actor) throw invalid('The authenticated account has no auditable user ID.', 403);
     return actor;
-  }
-  function sendDraftError(res, error, action) {
-    if (!error.statusCode) console.error(`${action}:`, error);
-    return res.status(error.statusCode || 500).json({
-      error: error.statusCode ? error.message : `${action} Check the server log.`
-    });
-  }
-  function requireLiveImportActor(res, managerOnly = false) {
-    if (!liveImportDraftStore) throw new Error('Official Judge DB import draft storage is not configured.');
-    const account = res.locals.accountSession?.account;
-    const roles = account?.roles || [];
-    const manager = roles.some((role) => ['administrator', 'judging-coordinator'].includes(role));
-    if (managerOnly ? !manager : !manager && !roles.includes('event-coordinator')) {
-      throw invalid(managerOnly
-        ? 'Only Administrators and Judging Coordinators may publish the official Judge DB import.'
-        : 'Only Event Coordinators, Administrators, and Judging Coordinators may manage the official Judge DB import draft.', 403);
-    }
-    const actor = String(account.userId || account.username || '').trim();
-    if (!actor) throw invalid('The authenticated account has no auditable user ID.', 403);
-    return actor;
-  }
-  async function liveImportContext() {
-    if (typeof file !== 'string' || !path.isAbsolute(file)) {
-      throw new Error('An absolute Live Judge DB path is required.');
-    }
-    const db = await new Promise((resolve, reject) => {
-      const instance = new sqlite3.Database(file, sqlite3.OPEN_READONLY,
-        (error) => error ? reject(error) : resolve(instance));
-    });
-    try {
-      await run(db, 'BEGIN');
-      const [settings] = await all(db, 'SELECT revision, aliases FROM judge_management_settings WHERE id = 1');
-      if (!Number.isSafeInteger(settings?.revision)) throw new Error('Live Judge DB revision is invalid.');
-      const judges = await all(db, `SELECT id, ${[...fields.map((field) => `${columns[field]} AS ${field}`),
-        `${dateOfBirthColumn} AS dateOfBirth`].join(',')} FROM judges`);
-      await run(db, 'COMMIT');
-      return { revision: settings.revision, aliases: withCommonAliases(JSON.parse(settings.aliases)), judges };
-    } catch (error) {
-      try { await run(db, 'ROLLBACK'); } catch (rollbackError) { console.error('Official import preview rollback failed:', rollbackError); }
-      throw error;
-    } finally {
-      await close(db);
-    }
-  }
-  async function previewOfficialImport(csvText, context) {
-    const rows = await parseCsv(csvText, context.aliases);
-    const seen = new Set();
-    const preview = [];
-    const today = date(currentDate(), 'Current date');
-    for (const [index, raw] of rows.entries()) {
-      try {
-        const associationId = String(raw.associationId || '').trim();
-        if (!associationId) throw invalid('Association ID is required.');
-        const idKey = associationId.toUpperCase();
-        if (seen.has(idKey)) throw invalid('Duplicate Association ID in CSV.');
-        seen.add(idKey);
-        const existing = context.judges.find((judge) => judge.associationId.toUpperCase() === idKey);
-        const merged = { ...(existing || {}) };
-        for (const field of csvFields) if (raw[field] && raw[field].trim()) merged[field] = raw[field];
-        const { dateOfBirth, ...judge } = validate(merged, today);
-        preview.push({ ...judge, exists: Boolean(existing) });
-      } catch (error) {
-        if (error.statusCode) throw invalid(`CSV row ${index + 2}: ${error.message}`, error.statusCode);
-        throw error;
-      }
-    }
-    return preview;
   }
   router.get('/in-house-judge-draft', (_req, res) => {
     try {
@@ -883,96 +834,6 @@ function createJudgeManagementRouter({
         try { await run(db, 'ROLLBACK'); } catch (rollbackError) { console.error('In-House draft publish rollback failed:', rollbackError); }
       }
       return sendDraftError(res, error, 'Unable to publish the In-House Judge DB draft.');
-    } finally {
-      if (db) await close(db);
-    }
-  });
-  router.get('/live-judge-import-draft', async (_req, res) => {
-    try {
-      requireLiveImportActor(res);
-      const draft = liveImportDraftStore.get();
-      if (!draft) return res.json({ draft: null });
-      const context = await liveImportContext();
-      const preview = await previewOfficialImport(draft.csv, context);
-      return res.json({
-        draft: {
-          revision: draft.revision,
-          baselineRevision: draft.baselineRevision,
-          createdBy: draft.createdBy,
-          createdAt: draft.createdAt,
-          updatedBy: draft.updatedBy,
-          updatedAt: draft.updatedAt,
-          stale: context.revision !== draft.baselineRevision
-        },
-        preview
-      });
-    } catch (error) {
-      return sendDraftError(res, error, 'Unable to read the official Judge DB import draft.');
-    }
-  });
-  router.post('/live-judge-import-draft', async (req, res) => {
-    try {
-      const actor = requireLiveImportActor(res);
-      const context = await liveImportContext();
-      const preview = await previewOfficialImport(req.body?.csv, context);
-      const expectedRevision = req.body?.revision ?? 0;
-      const current = liveImportDraftStore.get();
-      const draft = liveImportDraftStore.replace(req.body.csv, context.revision, actor, expectedRevision);
-      return res.status(current ? 200 : 201).json({
-        draft: {
-          revision: draft.revision,
-          baselineRevision: draft.baselineRevision,
-          createdBy: draft.createdBy,
-          createdAt: draft.createdAt,
-          updatedBy: draft.updatedBy,
-          updatedAt: draft.updatedAt,
-          stale: false
-        },
-        preview
-      });
-    } catch (error) {
-      return sendDraftError(res, error, 'Unable to save the official Judge DB import draft.');
-    }
-  });
-  router.post('/live-judge-import-draft/publish', async (req, res) => {
-    let db;
-    let transaction = false;
-    let publishRevision = null;
-    try {
-      const actor = requireLiveImportActor(res, true);
-      const draft = liveImportDraftStore.beginPublish(req.body?.revision);
-      publishRevision = draft.revision;
-      db = await new Promise((resolve, reject) => {
-        const instance = new sqlite3.Database(file, sqlite3.OPEN_READWRITE,
-          (error) => error ? reject(error) : resolve(instance));
-      });
-      db.configure('busyTimeout', 5000);
-      await run(db, 'PRAGMA foreign_keys = ON');
-      await run(db, 'BEGIN IMMEDIATE');
-      transaction = true;
-      const [settings] = await all(db, 'SELECT revision, aliases FROM judge_management_settings WHERE id = 1');
-      if (settings?.revision !== draft.baselineRevision) {
-        throw invalid('The Live Judge DB changed after this import draft started. Refresh and upload the trusted CSV again.', 409);
-      }
-      const imported = await importJudgeCsv(db, req,
-        withCommonAliases(JSON.parse(settings.aliases)), date(currentDate(), 'Current date'), actor, draft.csv);
-      if (imported.added || imported.updated) {
-        await run(db, 'UPDATE judge_management_settings SET revision = revision + 1 WHERE id = 1');
-      }
-      const [nextSettings] = await all(db, 'SELECT revision FROM judge_management_settings WHERE id = 1');
-      await run(db, 'COMMIT');
-      transaction = false;
-      await close(db);
-      db = null;
-      liveImportDraftStore.clear(draft.revision);
-      publishRevision = null;
-      return res.json({ published: true, ...imported, revision: nextSettings.revision, publishedBy: actor });
-    } catch (error) {
-      if (publishRevision !== null) liveImportDraftStore.releasePublish(publishRevision);
-      if (transaction && db) {
-        try { await run(db, 'ROLLBACK'); } catch (rollbackError) { console.error('Official Judge DB import rollback failed:', rollbackError); }
-      }
-      return sendDraftError(res, error, 'Unable to publish the official Judge DB import.');
     } finally {
       if (db) await close(db);
     }
@@ -1323,8 +1184,30 @@ function createJudgeManagementRouter({
     await run(db, 'UPDATE judge_management_settings SET aliases = ? WHERE id = 1', [JSON.stringify(aliases)]);
     return {};
   }, true));
-  router.post('/judge-management-import', endpoint(async (req, db, aliases, today, actor) =>
-    importJudgeCsv(db, req, aliases, today, actor, req.body.csv), true));
+  router.post('/judge-management-import', endpoint(async (req, db, aliases, today, actor) => {
+    if (!allowManualJudgeEntryForRequest(req)) {
+      throw invalid('Import trusted Live Judge DB rosters from the selected official tournament setup.', 403);
+    }
+    return importJudgeCsv(db, req, aliases, today, actor, req.body.csv);
+  }, true));
+  router.post('/judge-management-event-import', endpoint(async (req, db, aliases, today, actor) => {
+    if (req.get('x-judge-environment') || req.get('x-simulation-workspace') ||
+        req.query.simulationWorkspaceId) {
+      throw invalid('Event roster imports are only available for official tournaments.', 400);
+    }
+    if (typeof readEventConfig !== 'function') {
+      throw new Error('Event configuration is not available for trusted judge imports.');
+    }
+    const eventName = boundedEventName(req.body?.eventName);
+    if (req.query.eventName !== eventName) {
+      throw invalid('Reload the selected tournament before importing its trusted judge roster.', 409);
+    }
+    const eventConfig = readEventConfig(eventName);
+    if (eventConfig.judgeDatabaseEnvironment !== 'live' || eventConfig.scope === 'in-house') {
+      throw invalid('Trusted event roster imports are only available for official tournaments.', 400);
+    }
+    return importJudgeCsv(db, req, aliases, today, actor, req.body.csv);
+  }, true));
   return router;
 }
 

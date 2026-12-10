@@ -253,6 +253,7 @@ test('all five roles have enforced API permissions, including union of roles and
     ['GET', '/api/judge-management', ['administrator', 'judging-coordinator']],
     ['POST', '/api/judge-management/12/award', ['administrator', 'judging-coordinator']],
     ['POST', '/api/judge-management-import', ['administrator', 'judging-coordinator']],
+    ['POST', '/api/judge-management-event-import', ['administrator', 'event-coordinator', 'judging-coordinator']],
     ['PUT', '/api/judge-management-settings', ['administrator', 'judging-coordinator']],
     ['POST', '/api/volunteers/import', ['administrator', 'event-coordinator', 'judging-coordinator']],
     ['POST', '/api/rings/ring-a-1/queue', ['administrator', 'event-coordinator', 'tournament-operator']],

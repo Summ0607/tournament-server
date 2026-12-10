@@ -1584,8 +1584,8 @@ Its hierarchy is:
 - **Testing & Simulation**: **Tournament Simulator** (Administrator-only)
 - **Setup & Tools**: **Volunteer Types**, **Competition Settings**,
   **Team Settings**, **Printing** and **CSV Settings** (planned)
-- **Judge Management** → **Judges**, **Official Judge Import**, **In-House Draft**,
-  **Testing**, **Eligibility**, **Experience**, **CSV Settings**
+- **Judge Management** → **Judges**, **In-House Draft**, **Testing**,
+  **Eligibility**, **Experience**, **CSV Settings**
 - **Judge Management** → **Simulated Judge Service History** (Administrator-only).
 - **Other**: **Clinic Management**, **Event History** (planned)
 - **Administration**: **Schools**, **Ranks**, **Visual Definitions**,
@@ -1593,10 +1593,11 @@ Its hierarchy is:
 - **Your Account** — Planned
 
 Judge Management supports filtering records in its separate directory. Manual
-Add, edit, deletion, and reset are available only in the shared Simulation and
-In-House DBs. The Live Judge DB is import-only: Event Coordinators stage a
-trusted-source CSV in **Official Judge Import**, and an Administrator or
-Judging Coordinator publishes it. The Live list cannot be manually changed.
+Add, edit, deletion, reset, and manual CSV import are available only in the
+shared Simulation and In-House DBs. During official tournament setup, an Event
+Coordinator imports the authorized source CSV directly into the shared Live
+Judge DB. There is no staged import or separate publication step. The Live list
+cannot be manually changed.
 Email and Merge Records remain disabled. CSV Settings saves visible custom
 header aliases in addition to the built-in aliases. The importer requires an
 Association ID, first name, and last name column, matches IDs without regard to
@@ -1793,13 +1794,11 @@ endpoints:
 - `/api/in-house-judge-draft` provides Event Coordinator draft setup and edits;
   publishing is restricted to Administrators and Judging Coordinators. Publish
   changes the shared roster, which must then be approved again before use.
-- Event Coordinators stage trusted-source Live Judge DB CSVs with
-  `POST /api/live-judge-import-draft`; Administrators or Judging Coordinators
-  publish with `POST /api/live-judge-import-draft/publish`. A draft based on an
-  older Live DB revision cannot be published; uploading the current CSV again
-  creates a fresh draft. The pending CSV is runtime data at
-  `judge-management-data/live-import-draft.json`; include it in protected
-  backups if pending imports need to survive server loss.
+- During official Event Setup, Event Coordinators import the authorized roster
+  with `POST /api/judge-management-event-import?eventName=<event>`. The validated
+  import updates the shared Live Judge DB atomically; it does not approve judge
+  placement. Ring assignment and its Judging Coordinator approval remain a
+  separate event workflow.
 - Tournament setup assesses the Live DB count against the registered competitor
   total: 1-100 competitors uses red below 15, yellow at 15-24, and green at 25+;
   101-300 uses red below 42, yellow at 42-55, and green at 56+; 301-500 uses

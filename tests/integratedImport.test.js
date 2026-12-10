@@ -67,7 +67,7 @@ async function loadPage(options = {}) {
     elements.set(`vd-${field.key}`, element());
     if (field.type === 'color') elements.set(`vd-${field.key}-picker`, element());
   }
-  for (const match of html.matchAll(/<[^>]+\bid="([^"]+)"[^>]*>/g)) {
+  for (const match of html.matchAll(/<[^>]+\sid="([^"]+)"[^>]*>/g)) {
     elements.set(match[1], element(html.slice(match.index + match[0].length).split('<')[0]));
   }
   const parseElements = (pattern) => [...html.matchAll(pattern)].map((match) => {
@@ -141,6 +141,8 @@ async function loadPage(options = {}) {
     RingJudgesWorkspace: require('../tournament-management/ring-judges'),
     JudgeAssignmentsWorkspace: require('../tournament-management/judge-assignments'),
     JudgeManagementWorkspace: require('../tournament-management/judge-management'),
+    InHouseJudgeDraftWorkspace: require('../tournament-management/in-house-judge-draft'),
+    EventJudgeRosterImport: require('../tournament-management/event-judge-roster-import'),
     SimulatedJudgeHistory: require('../tournament-management/simulated-judge-history'),
     VolunteersWorkspace: require('../tournament-management/volunteers'),
     DivisionRules: require('../assets/division-rules'),
@@ -768,6 +770,7 @@ test('navigation destinations have stable IDs, approved labels and native Admini
     'judge-assignments': 'Judge Assignments', 'tablet-pairing': 'Tablet Pairing', 'ring-assignment': 'Division Assignments',
     'division-qr': 'Division QR Codes', 'head-table': 'Head Table', 'audience-viewer': 'Audience Viewer', printing: 'Printing', 'csv-settings': 'CSV Settings',
     'judge-management': 'Judges', 'judge-testing': 'Testing', 'judge-eligibility': 'Eligibility',
+    'in-house-judge-draft': 'In-House Draft',
     'judge-experience': 'Experience', 'judge-csv-settings': 'CSV Settings',
     'simulated-judge-history': 'Simulated Judge Service History', 'clinic-management': 'Clinic Management',
     'event-history': 'Event History', 'your-account': 'Your Account', 'visual-definitions': 'Visual Definitions',

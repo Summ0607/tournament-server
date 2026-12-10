@@ -70,6 +70,7 @@
       node('jmApproveInHouseDb').textContent = inHouseApproval?.approved
         ? 'Roster approved' : 'Approve shared In-House roster';
       node('jmAddJudge').hidden = data.manualJudgeEntryAllowed === false;
+      node('jmImportJudges').hidden = data.manualJudgeEntryAllowed === false;
       node('jmResetDatabase').disabled = busy;
       node('jmResetDatabase').hidden = Boolean(data.simulationMode) || data.manualJudgeEntryAllowed === false;
       node('jmDelete').hidden = data.manualJudgeEntryAllowed === false;

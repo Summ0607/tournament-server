@@ -1823,7 +1823,6 @@
           </button>
           <div id="navJudgeManagementChildren" class="sidebar-children" hidden>
             <button class="sidebar-item" type="button" data-nav-id="judge-management" data-nav-label="Judges" data-nav-parents="judge-management"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-id"></use></svg><span>Judges</span></button>
-            <button class="sidebar-item" type="button" data-nav-id="official-judge-import" data-nav-label="Official Judge Import" data-nav-parents="judge-management"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-file"></use></svg><span>Official Judge Import</span></button>
             <button class="sidebar-item" type="button" data-nav-id="in-house-judge-draft" data-nav-label="In-House Draft" data-nav-parents="judge-management"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-id"></use></svg><span>In-House Draft</span></button>
             <button class="sidebar-item" type="button" data-nav-id="judge-testing" data-nav-label="Testing" data-nav-parents="judge-management"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-check"></use></svg><span>Testing</span></button>
             <button class="sidebar-item" type="button" data-nav-id="judge-eligibility" data-nav-label="Eligibility" data-nav-parents="judge-management"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-shield"></use></svg><span>Eligibility</span></button>
@@ -1895,6 +1894,15 @@
                   <h3>Setup checklist</h3>
                   <p id="tournamentReadinessMessage" role="status" aria-live="polite"></p>
                   <ul id="tournamentReadinessList" class="tournament-readiness-list"></ul>
+                  <section id="tournamentJudgeRosterImport" class="jm-panel" hidden aria-labelledby="tournamentJudgeRosterImportHeading">
+                    <h3 id="tournamentJudgeRosterImportHeading">Trusted judge roster</h3>
+                    <p class="jm-note">Import the authorized source CSV during setup. This updates the shared official Live Judge DB directly; it is not staged for later publication. Ring assignment and its approval happen separately.</p>
+                    <div class="jm-toolbar">
+                      <label>Authorized source CSV<input id="tournamentJudgeRosterCsv" type="file" accept=".csv,text/csv"></label>
+                      <button id="tournamentJudgeRosterImportButton" type="button">Import trusted roster</button>
+                    </div>
+                    <p id="tournamentJudgeRosterImportNotice" class="jm-note" role="status" aria-live="polite"></p>
+                  </section>
                 </div>
                 <section class="tournament-overview-details" aria-labelledby="tournamentOverviewDetailsHeading">
                   <h3 id="tournamentOverviewDetailsHeading">Event details</h3>
@@ -2523,20 +2531,6 @@
                 <div class="table-wrap"><table aria-label="In-House Judge draft"><thead><tr><th>Actions</th><th>WTSDA ID</th><th>Last Name</th><th>First Name</th><th>School</th><th>Rank</th><th>Status</th><th>Notes</th></tr></thead><tbody id="ihDraftBody"><tr><td colspan="8">No draft started.</td></tr></tbody></table></div>
               </div>
             </div>
-            <div class="view" id="officialJudgeImportView" data-help-page="official-judge-import" data-help-title="Official Judge Import" hidden>
-              <p id="officialImportNotice" class="jm-note" role="status" aria-live="polite"></p>
-              <div class="jm-panel">
-                <p class="jm-note">Official tournament judge information must come from the trusted source CSV. This creates a staged import; it does not change the Live Judge DB until an Administrator or Judging Coordinator publishes it. Individual judge records cannot be added or edited here.</p>
-                <p id="officialImportStatus" class="jm-note" role="status"></p>
-                <div class="jm-toolbar">
-                  <label>Trusted source CSV<input id="officialImportCsv" type="file" accept=".csv,text/csv"></label>
-                  <button type="button" id="officialImportStage">Stage CSV Import</button>
-                  <button type="button" id="officialImportPublish">Publish to Live Judge DB</button>
-                </div>
-                <p id="officialImportCount" class="jm-note" role="status"></p>
-                <div class="table-wrap"><table aria-label="Official Judge DB import preview"><thead><tr><th>Change</th><th>WTSDA ID</th><th>Last Name</th><th>First Name</th><th>School</th><th>Rank</th><th>Certification</th><th>Expiration</th><th>Status</th></tr></thead><tbody id="officialImportBody"><tr><td colspan="9">No official import staged.</td></tr></tbody></table></div>
-              </div>
-            </div>
             <div class="view" id="simulatedJudgeHistoryView" data-help-page="simulated-judge-history" data-help-title="Simulated Judge Service History" hidden>
               <h2>Simulated Judge Service History</h2>
               <p class="jm-note">Fabricated, unverified judge service is added when a simulated tournament completes. These records are isolated from the Live Judge DB.</p>
@@ -2613,7 +2607,7 @@
   <script src="/tournament-management/judge-assignments.js"></script>
   <script src="/tournament-management/judge-management.js"></script>
   <script src="/tournament-management/in-house-judge-draft.js"></script>
-  <script src="/tournament-management/official-judge-import.js"></script>
+  <script src="/tournament-management/event-judge-roster-import.js"></script>
   <script src="/tournament-management/simulated-judge-history.js"></script>
   <script src="/tournament-management/volunteers.js"></script>
   <script src="/assets/tournament-presentation.js" defer></script>
@@ -2825,6 +2819,8 @@
       const activateSelectedEventBtn = document.getElementById('activateSelectedEventBtn');
       const tournamentReadinessOverviewEl = document.getElementById('tournamentReadinessOverview');
       const tournamentReadinessListEl = document.getElementById('tournamentReadinessList');
+      const tournamentJudgeRosterImportEl = document.getElementById('tournamentJudgeRosterImport');
+      const tournamentJudgeRosterImportButtonEl = document.getElementById('tournamentJudgeRosterImportButton');
       if (simulationWorkspaceId || requestedEventManagerKind === 'simulation') {
         eventManagerKindEl.value = 'simulation';
       }
@@ -2849,7 +2845,6 @@
       const viewSubtitles = {
         'event-setup': 'Manage tournaments.',
         'in-house-judge-draft': 'Prepare proposed In-House roster changes for manager review.',
-        'official-judge-import': 'Stage trusted-source judge data for the Live Judge DB.',
         import: 'Load competitor registrations into the selected event.',
         groups: 'Build and adjust the competitor groups for the selected event.',
         'ring-assignment': 'Assign the active event\'s saved divisions to rings.',
@@ -2879,6 +2874,7 @@
       let importBusy = false;
       let activationBusy = false;
       let activeRequestToken = 0;
+      let eventJudgeRosterImport = null;
       const dayOfViews = ['tablet-pairing', 'division-qr', 'ring-assignment', 'head-table'];
       const createEventBtn = document.getElementById('createEventBtn');
       const createSimulationBtn = document.getElementById('createSimulationBtn');
@@ -3181,13 +3177,17 @@
         tournamentReadinessOverviewEl.hidden = !visible;
         const mayActivate = !window.BrowserSession || window.BrowserSession.canView('event-setup');
         activateSelectedEventBtn.hidden = !visible || !mayActivate;
+        const meta = state.selectedEventMeta;
+        const eventScope = String(meta.scope || '').toLowerCase();
+        const isInHouseEvent = ['in-house', 'in_house'].includes(eventScope);
+        const isOfficialEvent = ['regional', 'national', 'world'].includes(eventScope);
+        tournamentJudgeRosterImportEl.hidden = !visible || !isOfficialEvent || !mayActivate;
+        tournamentJudgeRosterImportButtonEl.disabled = Boolean(eventJudgeRosterImport?.isBusy()) || !selectedName;
         if (!visible) {
           activateSelectedEventBtn.disabled = true;
           return;
         }
 
-        const meta = state.selectedEventMeta;
-        const isInHouseEvent = ['in-house', 'in_house'].includes(String(meta.scope || '').toLowerCase());
         const readinessItems = tournamentReadinessItems.filter((item) =>
           isInHouseEvent || item.key !== 'in-house-judge-database-approval');
         const readinessData = state.readinessEventName === selectedName ? state.tournamentReadiness : null;
@@ -4316,8 +4316,15 @@
       const inHouseJudgeDraftWorkspace = InHouseJudgeDraftWorkspace.create({
         document, request: (url, options) => fetchJson(url, options), confirm: (message) => window.confirm(message)
       });
-      const officialJudgeImportWorkspace = OfficialJudgeImportWorkspace.create({
-        document, request: (url, options) => fetchJson(url, options), confirm: (message) => window.confirm(message)
+      eventJudgeRosterImport = EventJudgeRosterImport.create({
+        document,
+        request: (url, options) => fetchJson(url, options),
+        confirm: (message) => window.confirm(message),
+        getSelectedEvent: () => ({ name: state.selectedEventName, scope: state.selectedEventMeta.scope }),
+        onImported: async (eventName) => {
+          await refreshTournamentReadiness(eventName);
+          syncButtons();
+        }
       });
       const simulatedJudgeHistory = SimulatedJudgeHistory.create({
         document, request: (url, options) => fetchJson(url, options)
@@ -4445,7 +4452,6 @@
         document.getElementById('judgeAssignmentsView').hidden = view !== 'judge-assignments';
         document.getElementById('judgeManagementView').hidden = !Object.hasOwn(judgeManagementPanels, view);
         document.getElementById('inHouseJudgeDraftView').hidden = view !== 'in-house-judge-draft';
-        document.getElementById('officialJudgeImportView').hidden = view !== 'official-judge-import';
         document.getElementById('simulatedJudgeHistoryView').hidden = view !== 'simulated-judge-history';
         document.getElementById('volunteersView').hidden = !['volunteers', 'volunteer-types'].includes(view);
         const volunteerSimulationNotice = document.getElementById('vmSimulationNotice');
@@ -4503,7 +4509,6 @@
         if (toolPaths[view]) { renderState(); return; }
         if (view === 'simulated-judge-history') { renderState(); simulatedJudgeHistory.load(); return; }
         if (view === 'in-house-judge-draft') { renderState(); inHouseJudgeDraftWorkspace.load(); return; }
-        if (view === 'official-judge-import') { renderState(); officialJudgeImportWorkspace.load(); return; }
         if (Object.hasOwn(judgeManagementPanels, view)) { renderState(); judgeManagementWorkspace.load(); return; }
         if (view === 'results') { renderState(); resultsWorkspace.load(); return; }
         if (view === 'ring-judges') { renderState(); ringJudgesWorkspace.load(); return; }

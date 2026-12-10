@@ -259,7 +259,7 @@ test('completed-service attestation uses the shared inline checkbox layout', () 
   assert.match(html, /coordinators must verify it separately/);
 });
 
-test('Live CSV import clears stale errors and keeps the judge roster import-only', async () => {
+test('Live Judge Management leaves trusted roster import to Event Setup', async () => {
   const fs = require('node:fs'), path = require('node:path');
   const html = fs.readFileSync(path.join(__dirname, '..', 'tournament-management', 'index.html'), 'utf8');
   const importSection = html.match(/<section id="jmImport" hidden>([\s\S]*?)<\/section>/)?.[1] || '';
@@ -276,7 +276,7 @@ test('Live CSV import clears stale errors and keeps the judge roster import-only
     judgeList.indexOf('id="jmResetDatabase"') < judgeList.indexOf('id="jmFilter"'), 'database reset is visible above filters and the judge list');
   assert.match(judgeList, /class="jm-danger-actions"[\s\S]*id="jmResetDatabase"[\s\S]*<\/div>/);
 
-  const nodes = new Map(), calls = [], shownPanels = [];
+  const nodes = new Map(), calls = [];
   const node = (id) => {
     if (!nodes.has(id)) nodes.set(id, {
       value: '', innerHTML: '', textContent: '', handlers: {}, files: [], disabled: false,
@@ -294,32 +294,16 @@ test('Live CSV import clears stale errors and keeps the judge roster import-only
   const updated = { ...state, revision: 2, judges: [judge], added: 1, updated: 0 };
   const cleared = { ...state, revision: 3 };
   const workspace = create({ document: { getElementById: node }, confirm: () => true,
-    prompt: () => null, showPanel: (...args) => shownPanels.push(args),
+    prompt: () => null,
     request: async (url, options) => {
       calls.push({ url, options });
       return url === '/api/judge-management' ? state : url === '/api/judge-management/reset' ? cleared : updated;
     } });
   await workspace.load();
   assert.equal(node('jmAddJudge').hidden, true, 'manual judge creation is unavailable for the Live DB');
-  await node('jmImportRun').handlers.click();
-  assert.equal(node('jmNotice').textContent, 'Choose a CSV file before importing.');
-  node('jmCsv').files = [{ size: 2 * 1024 * 1024 + 1 }];
-  node('jmCsv').handlers.change();
-  assert.equal(node('jmNotice').textContent, '', 'selecting a file clears the stale validation error');
-  await node('jmImportRun').handlers.click();
-  assert.equal(node('jmNotice').textContent, 'The selected CSV exceeds the 2 MB limit.');
-  node('jmCsv').files = [{ size: 10, text: async () => 'Association ID,First Name,Last Name\nNEW-1,New,Judge' }];
-  node('jmCsv').handlers.change();
-  assert.equal(node('jmNotice').textContent, '');
-  await node('jmImportRun').handlers.click();
-
-  assert.equal(calls.at(-1).url, '/api/judge-management-import');
+  assert.equal(node('jmImportJudges').hidden, true, 'Live roster import is available from the selected Event Setup instead');
+  assert.equal(calls.some((call) => call.url === '/api/judge-management-import'), false);
   assert.equal(node('jmDataSource').textContent, 'Import target: Tournament judge pool.');
-  assert.equal(node('jmNotice').textContent, '', 'the refreshed list replaces the persistent success banner');
-  assert.deepEqual(shownPanels.at(-1), ['jmJudges', 'Judges'], 'successful import returns to the refreshed judge list');
-  assert.match(node('jmBody').innerHTML, /NEW-1/);
-  assert.match(node('jmBody').innerHTML, /Import-only/);
-  assert.equal(node('jmCsv').value, '');
   assert.equal(node('jmDelete').hidden, true);
   assert.equal(node('jmResetDatabase').hidden, true);
   assert.equal(calls.some((call) => call.url === '/api/judge-management/delete'), false);

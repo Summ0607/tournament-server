@@ -78,6 +78,12 @@ test('Judge Management selects the requested shared database without mixing reco
   });
   assert.equal(liveCreate.status, 403);
   assert.match(liveCreate.data.error, /CSV import/);
+  const liveCsvImport = await request('/judge-management-import', 'live', 'POST', {
+    revision: live.data.revision,
+    csv: 'associationId,firstName,lastName\nLIVE-1,Official,Judge'
+  });
+  assert.equal(liveCsvImport.status, 403);
+  assert.match(liveCsvImport.data.error, /official tournament setup/);
   for (const [endpoint, method, body] of [
     ['/judge-management/1', 'PUT', { revision: 0, judge: {} }],
     ['/judge-management/1/award', 'POST', { revision: 0, grantedAt: '2040-01-15' }],
