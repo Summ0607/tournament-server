@@ -773,6 +773,9 @@ test('imports cannot be double-submitted and navigation waits until completion',
 
 test('navigation destinations have stable IDs, approved labels and native Administration links', async () => {
   const page = await loadPage({ activeEvent: spring });
+  const navDividerStyles = html.match(/#navJudgeManagementChildren > \.sidebar-item,\s*#navAdministrationChildren > \.sidebar-item,\s*#navTournamentChildren > \.sidebar-item,[\s\S]*?\{([^}]*)\}/);
+  assert.ok(navDividerStyles);
+  assert.match(navDividerStyles[1], /border-bottom:\s*0;/);
   assert.match(html, /<title>Event Management System<\/title>/);
   assert.match(html, /class="banner-title">Event Management System<\/div>/);
   assert.doesNotMatch(html, /class="sidebar-brand"/);
