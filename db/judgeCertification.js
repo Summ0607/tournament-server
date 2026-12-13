@@ -34,7 +34,7 @@ const ALIASES = {
   sktk: 'SK_TK', sk: 'SK_TK', tk: 'SK_TK',
   scorekeeper: 'SK_TK', timekeeper: 'SK_TK', scorekeepertimekeeper: 'SK_TK', timekeeperscorekeeper: 'SK_TK',
   corner: 'CORNER', cornerjudge: 'CORNER', certifiedcorner: 'CORNER',
-  regional: 'REGIONAL', center: 'REGIONAL', regionalcenter: 'REGIONAL', regionalcenterjudge: 'REGIONAL', centerjudge: 'REGIONAL',
+  region: 'REGIONAL', regional: 'REGIONAL', center: 'REGIONAL', regionalcenter: 'REGIONAL', regionalcenterjudge: 'REGIONAL', centerjudge: 'REGIONAL',
   international: 'INTERNATIONAL', internationaljudge: 'INTERNATIONAL'
 };
 

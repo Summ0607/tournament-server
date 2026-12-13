@@ -32,7 +32,7 @@ test('free-text certification normalizes through aliases; unrecognized falls bac
     ['Uncertified', 'UNCERTIFIED'], ['none', 'UNCERTIFIED'], ['Not Certified', 'UNCERTIFIED'],
     ['SK/TK', 'SK_TK'], ['sk tk', 'SK_TK'], ['Scorekeeper', 'SK_TK'], ['Time Keeper', 'SK_TK'],
     ['Corner', 'CORNER'], ['Corner Judge', 'CORNER'],
-    ['Regional', 'REGIONAL'], ['Regional (Center)', 'REGIONAL'], ['center', 'REGIONAL'],
+    ['Region', 'REGIONAL'], ['Regional', 'REGIONAL'], ['Regional (Center)', 'REGIONAL'], ['center', 'REGIONAL'],
     ['International', 'INTERNATIONAL'], ['INTERNATIONAL', 'INTERNATIONAL'], ['REGIONAL', 'REGIONAL']]) {
     const result = normalizeCertification(input);
     assert.equal(result.code, code, String(input));
