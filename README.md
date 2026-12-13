@@ -1873,9 +1873,11 @@ are excluded; unmatched Judging volunteers remain visible for correction.
 Two people with the same name but different IDs remain distinct. A volunteer
 who is also a competitor appears once. Directory certification, expiration and
 progression are authoritative; a volunteer's claimed certification cannot
-override them. Age uses the event's dated registration/volunteer record;
-missing/stale age, identity or rank conflicts, missing/expired certification,
-and future awards block placement and require correction.
+override them. For In-House events, the coordinator-approved Judge DB is
+authoritative and certification expiration is not evaluated. Age uses the
+event's dated registration/volunteer record; missing/stale age, identity or
+rank conflicts, missing/expired certification in tournament events, and future
+awards block placement and require correction.
 
 Competitors who did not volunteer are marked **potential**; checking their
 availability asks the coordinator to confirm agreement for that phase. No

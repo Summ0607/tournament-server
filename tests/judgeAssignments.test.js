@@ -1012,6 +1012,22 @@ test('verified service and retained retakes require an explicit award before sub
     'assignment reads the award without rewriting volunteer claims');
 });
 
+test('In-House approved Judge DB assignments do not require current certification expiration dates', async (t) => {
+  const { request, eventsRoot, judgeFile } = await setup(t);
+  const configPath = path.join(eventsRoot, 'A', 'event-config.json');
+  const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  fs.writeFileSync(configPath, JSON.stringify({ ...config, scope: 'in-house' }));
+  const db = new sqlite3.Database(judgeFile);
+  try { await run(db, "UPDATE judges SET certification_expiration=NULL WHERE association_id='SIM-R-009'"); }
+  finally { await new Promise((resolve) => db.close(resolve)); }
+  await approveInHouseDb(judgeFile);
+
+  const data = (await request(url)).data;
+  const candidate = data.judges.find((row) => row.id === 'SIM-R-009');
+  assert.equal(candidate.roles.center, true);
+  assert.doesNotMatch(candidate.qualificationIssue, /expiration|expires/i);
+});
+
 test('expired Center qualification and arbitrator reserves expose staffing shortfalls until explicit recertification', async (t) => {
   const { request } = await setup(t);
   const associationId = 'SIM-R-009';

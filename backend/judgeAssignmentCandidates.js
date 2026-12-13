@@ -85,8 +85,10 @@ async function assignmentCandidates({ eventFile, judgeFile, config }) {
         if (candidate.age !== undefined && age !== candidate.age) candidate.issues.push('Conflicting event ages.');
         candidate.age = age;
       } catch (error) { candidate.issues.push(error.message); }
-      if (!member.expiration) candidate.issues.push('Certification expiration is missing.');
-      else if (member.expiration < config.date) candidate.issues.push('Certification expires before the event date.');
+      if (config.scope !== 'in-house') {
+        if (!member.expiration) candidate.issues.push('Certification expiration is missing.');
+        else if (member.expiration < config.date) candidate.issues.push('Certification expires before the event date.');
+      }
       if (member.grantedAt && member.grantedAt > config.date) candidate.issues.push('Certification was granted after the event date.');
       if (/^(inactive|suspended|revoked)$/i.test(member.status)) candidate.issues.push(`Judge status is ${member.status}.`);
     }
