@@ -21,18 +21,32 @@ function progressionOpportunity(judge, role) {
     judge.certification === 'CORNER' && role === 'corner' && progression.targetLevel === 'REGIONAL' ||
     judge.certification === 'REGIONAL' && role === 'center' && progression.targetLevel === 'INTERNATIONAL';
 }
-function assignmentPriority(judge, role) {
+function priorityWeights(judges) {
+  const maximumReviewRank = judges.reduce((maximum, judge) =>
+    Number.isSafeInteger(judge.phaseReviewRank) && judge.phaseReviewRank > maximum &&
+      judge.phaseReviewRank <= 1_000_000 ? judge.phaseReviewRank : maximum, 0);
+  const reviewWeight = 992;
+  const lowerPriorityMaximum = maximumReviewRank * reviewWeight + 991;
+  const certificationWeight = lowerPriorityMaximum + 1;
+  const opportunityWeight = 3 * certificationWeight + lowerPriorityMaximum + 1;
+  return { maximumReviewRank, reviewWeight, certificationWeight, opportunityWeight };
+}
+function assignmentPriority(judge, role, weights = priorityWeights([judge])) {
   const opportunity = Number.isSafeInteger(judge.phaseOpportunity) && judge.phaseOpportunity >= 0 &&
     judge.phaseOpportunity <= 2 ? judge.phaseOpportunity : 0;
   const certification = certificationPriority[judge.certification] || 0;
   const manual = Number.isSafeInteger(judge.priority) ? judge.priority : 6;
-  return opportunity * 1_000_000_000 + certification * 1_000_000 + manual * 10 +
+  const reviewRank = Number.isSafeInteger(judge.phaseReviewRank) && judge.phaseReviewRank > 0 &&
+    judge.phaseReviewRank <= weights.maximumReviewRank ? judge.phaseReviewRank : null;
+  const reviewPreference = reviewRank === null ? 0 : weights.maximumReviewRank - reviewRank + 1;
+  return opportunity * weights.opportunityWeight + certification * weights.certificationWeight +
+    reviewPreference * weights.reviewWeight + manual * 10 +
     Number(progressionOpportunity(judge, role));
 }
-function compareAssignmentPriority(a, b, role) {
-  return assignmentPriority(b, role) - assignmentPriority(a, role) || a.id.localeCompare(b.id);
+function compareAssignmentPriority(a, b, role, weights = priorityWeights([a, b])) {
+  return assignmentPriority(b, role, weights) - assignmentPriority(a, role, weights) || a.id.localeCompare(b.id);
 }
-function allocate(judges, counts) {
+function allocate(judges, counts, weights) {
   const source = 0, firstJudge = 1, firstRole = judges.length + 1, sink = firstRole + 3;
   const graph = Array.from({ length: sink + 1 }, () => []);
   function edge(from, to, capacity, cost) {
@@ -46,7 +60,7 @@ function allocate(judges, counts) {
     edge(source, firstJudge + index, 1, 0);
     POSITIONS.forEach((role, roleIndex) => {
       if (judge.roles[role]) {
-        const preference = assignmentPriority(judge, role);
+        const preference = assignmentPriority(judge, role, weights);
         links.push({ judge, role, edge: edge(firstJudge + index, firstRole + roleIndex, 1, -preference) });
       }
     });
@@ -75,6 +89,7 @@ function allocate(judges, counts) {
   return { flow, assignments: links.filter((link) => !link.edge.capacity) };
 }
 function autoAssign(judges, rings, discipline) {
+  const weights = priorityWeights(judges);
   const minimum = minimums(discipline);
   const maximumPositions = maximums(discipline);
   const plan = (availableJudges, availableRings, required) => {
@@ -84,7 +99,7 @@ function autoAssign(judges, rings, discipline) {
         .map((role) => Math.floor(availableJudges.filter((judge) => judge.roles[role]).length / required[role])));
     for (let count = maximumRings; count >= 0; count--) {
       const counts = Object.fromEntries(POSITIONS.map((role) => [role, required[role] * count]));
-      const selected = allocate(availableJudges, counts);
+      const selected = allocate(availableJudges, counts, weights);
       if (selected.flow === Object.values(counts).reduce((total, value) => total + value, 0)) {
         return { selected, operating: availableRings.slice(0, count), required };
       }
@@ -112,7 +127,7 @@ function autoAssign(judges, rings, discipline) {
   const operating = [...new Set(plans.flatMap((assignmentPlan) => assignmentPlan.operating))];
   for (const role of ['corner', 'sktk']) {
     const extras = judges.filter((judge) => !used.has(judge.id) && judge.roles[role])
-      .sort((a, b) => compareAssignmentPriority(a, b, role));
+      .sort((a, b) => compareAssignmentPriority(a, b, role, weights));
     if (discipline !== 'black-belt' && role === 'corner') {
       for (const ring of operating) {
         if (extras.length < 2 || assignments[ring][role].length !== minimum[role]) continue;

@@ -100,6 +100,70 @@ const phase = (data, available, discipline = 'black-belt', count = 20) => ({
   discipline, rings: data.rings.slice(0, count), available, arbitrators: [], assignments: {}
 });
 
+test('coordinator review CSV merges phase priorities and availability with stale and conflict guards', async (t) => {
+  const { request } = await setup(t);
+  const initial = await request(url);
+  assert.equal(initial.status, 200);
+  const candidates = initial.data.judges.filter((judge) => judge.roles.center).slice(0, 2);
+  assert.equal(candidates.length, 2);
+  const headers = [
+    'Event Name', 'Candidate Revision', 'Assignment Revision', 'Association ID', 'Name', 'Rank',
+    'Certification', 'Source', 'Eligible Roles', 'Qualification Warnings', 'P1 Priority',
+    'P1 Availability', 'P2 Priority', 'P2 Availability', 'Coordinator Notes'
+  ];
+  const quote = (value) => `"${String(value ?? '').replaceAll('"', '""')}"`;
+  const csvFor = (priorities = [1, 2], firstName = candidates[0].name) => [
+    headers,
+    ...candidates.map((judge, index) => [
+      initial.data.eventName, initial.data.sourceRevision, initial.data.revision || '',
+      judge.associationId, index === 0 ? firstName : judge.name, judge.rank, judge.certification,
+      judge.sources.join('; '),
+      Object.entries(judge.roles).filter(([, eligible]) => eligible).map(([role]) => role).join('; '),
+      judge.qualificationIssue || '', priorities[index], index === 0 ? 'Available' : 'Unconfirmed',
+      index === 0 ? 2 : 1, index === 0 ? 'Unconfirmed' : 'Available',
+      index === 0 ? 'First choice' : ''
+    ])
+  ].map((row) => row.map(quote).join(',')).join('\r\n');
+
+  const duplicateRanks = await request('/judge-assignments/review-import/preview?eventName=A', 'POST', {
+    csv: csvFor([1, 1])
+  });
+  assert.equal(duplicateRanks.status, 200, JSON.stringify(duplicateRanks.data));
+  assert.equal(duplicateRanks.data.conflicts.some((conflict) => conflict.phase === 'P1'), true);
+
+  const identityConflict = await request('/judge-assignments/review-import/preview?eventName=A', 'POST', {
+    csv: csvFor([1, 2], 'Different Person')
+  });
+  assert.equal(identityConflict.status, 200);
+  assert.deepEqual(identityConflict.data.conflicts[0].fields, ['Name']);
+  const blocked = await request('/judge-assignments/review-import/apply?eventName=A', 'POST', {
+    csv: csvFor([1, 2], 'Different Person')
+  });
+  assert.equal(blocked.status, 409);
+
+  const preview = await request('/judge-assignments/review-import/preview?eventName=A', 'POST', { csv: csvFor() });
+  assert.equal(preview.status, 200);
+  assert.equal(preview.data.matched, 2);
+  assert.equal(preview.data.priorityChanges, 4);
+  assert.equal(preview.data.availabilityChanges, 2);
+  const imported = await request('/judge-assignments/review-import/apply?eventName=A', 'POST', {
+    csv: csvFor(), confirmAssignmentRemovals: true
+  });
+  assert.equal(imported.status, 200, JSON.stringify(imported.data));
+  assert.equal(imported.data.imported, true);
+
+  const current = await request(url);
+  assert.equal(current.data.judges.find((judge) => judge.id === candidates[0].id).reviewPriorities.P1, 1);
+  assert.equal(current.data.judges.find((judge) => judge.id === candidates[1].id).reviewPriorities.P2, 1);
+  assert.ok(current.data.phases.P1.available.includes(candidates[0].id));
+  assert.ok(!current.data.phases.P1.available.includes(candidates[1].id));
+  assert.ok(current.data.phases.P2.available.includes(candidates[1].id));
+  assert.equal(current.data.judges.find((judge) => judge.id === candidates[0].id).coordinatorNotes, 'First choice');
+
+  const stale = await request('/judge-assignments/review-import/preview?eventName=A', 'POST', { csv: csvFor() });
+  assert.equal(stale.status, 409);
+});
+
 test('default 180-member directory respects P1 rank limits and two-SK/TK targets when sizing rings', async (t) => {
   const { request } = await setup(t);
   const response = await request(url);
@@ -788,6 +852,21 @@ test('higher priority wins role selection before progression opportunity', () =>
   const result = autoAssign(judges, ['A1'], 'gup');
   assert.equal(result.operatingRings, 1);
   assert.deepEqual(result.assignments.A1.center, ['high-priority']);
+});
+
+test('phase review ranking guides auto-assignment ahead of the legacy priority score', () => {
+  const candidate = (id, certification, role, priority, phaseReviewRank) => ({
+    id, certification, priority, phaseReviewRank,
+    roles: { center: role === 'center', corner: role === 'corner', sktk: role === 'sktk' }
+  });
+  const result = autoAssign([
+    candidate('review-rank-1', 'REGIONAL', 'center', 0, 1),
+    candidate('review-rank-2', 'REGIONAL', 'center', 99, 2),
+    candidate('corner-1', 'CORNER', 'corner', 6),
+    candidate('corner-2', 'CORNER', 'corner', 6),
+    candidate('sktk', 'SK_TK', 'sktk', 6)
+  ], ['A1'], 'gup');
+  assert.deepEqual(result.assignments.A1.center, ['review-rank-1']);
 });
 
 test('auto-assignment favors available service opportunities, then lower certifications over International', () => {

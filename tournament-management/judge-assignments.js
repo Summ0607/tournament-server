@@ -207,9 +207,18 @@
         return !previousRoles.size ? 2 : highestRole[judge.certification] &&
           previousRoles.has(highestRole[judge.certification]) ? 0 : 1;
       };
-      const comparePriority = (a, b) => opportunity(b) - opportunity(a) ||
-        (certificationPriority[b.certification] || 0) - (certificationPriority[a.certification] || 0) ||
-        (b.priority ?? 6) - (a.priority ?? 6) || a.name.localeCompare(b.name);
+      const comparePriority = (a, b) => {
+        const order = opportunity(b) - opportunity(a) ||
+          (certificationPriority[b.certification] || 0) - (certificationPriority[a.certification] || 0);
+        if (order) return order;
+        const aReview = a.reviewPriorities?.[phase], bReview = b.reviewPriorities?.[phase];
+        if (aReview !== null && aReview !== undefined || bReview !== null && bReview !== undefined) {
+          if (aReview === null || aReview === undefined) return 1;
+          if (bReview === null || bReview === undefined) return -1;
+          if (aReview !== bReview) return aReview - bReview;
+        }
+        return (b.priority ?? 6) - (a.priority ?? 6) || a.name.localeCompare(b.name);
+      };
       const used = new Set([...draft.arbitrators, ...Object.values(draft.assignments).flatMap((ring) =>
         roles.flatMap((role) => ring[role]))]);
       node('jaDiscipline').value = draft.discipline;
@@ -267,7 +276,7 @@
         const dragTitle = used.has(judge.id) ? 'Drag to another assigned judge to swap positions.'
           : 'Drag to a ring role with space to assign this judge.';
         return `<tr data-ja-candidate="${esc(judge.id)}" draggable="${canDrag}"${canDrag ? ` title="${dragTitle}"` : ''}><td><input id="jaAvailable-${index}" aria-label="Confirm ${esc(judge.name)} (${esc(judge.associationId)})" type="checkbox" data-ja-available="${esc(judge.id)}" ${checked ? 'checked' : ''} ${disabled || unavailable ? 'disabled' : ''}></td>
-          <td>${esc(judge.name)} <span class="ja-rank">${esc(rankLabel(judge.rank))}</span>${phaseConflict ? `<br><span class="ja-unavailable">Unavailable: competes in ${competingPhase}</span>` : ''}</td></tr>`;
+          <td>${esc(judge.name)} <span class="ja-rank">${esc(rankLabel(judge.rank))}</span>${judge.reviewPriorities?.[phase] ? `<br><span class="ja-rank">Coordinator priority ${judge.reviewPriorities[phase]}</span>` : ''}${judge.coordinatorNotes ? `<br><span class="ja-rank">${esc(judge.coordinatorNotes)}</span>` : ''}${phaseConflict ? `<br><span class="ja-unavailable">Unavailable: competes in ${competingPhase}</span>` : ''}</td></tr>`;
         }).join('') || '<tr><td colspan="2">No matching judges. Clear the filter to see the full list.</td></tr>'}</tbody></table></div>`;
       node('jaStaffingStatus').textContent = draft.rings.length
           ? `${operating}/${draft.rings.length} rings meet minimum staffing; ${preferredStaffing}/${draft.rings.length} meet the 2 SK/TK target.${data.configurationLocked ? ' Locked after operational use.' : ''}`

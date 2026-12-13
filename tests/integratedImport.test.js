@@ -139,6 +139,7 @@ async function loadPage(options = {}) {
     CompetitionSettingsWorkspace: require('../tournament-management/competition-settings'),
     TournamentResultsWorkspace: require('../tournament-management/results'),
     RingJudgesWorkspace: require('../tournament-management/ring-judges'),
+    JudgeRosterReviewWorkspace: require('../tournament-management/judge-roster-review'),
     JudgeAssignmentsWorkspace: require('../tournament-management/judge-assignments'),
     JudgeManagementWorkspace: require('../tournament-management/judge-management'),
     InHouseJudgeDraftWorkspace: require('../tournament-management/in-house-judge-draft'),

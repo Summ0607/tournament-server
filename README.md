@@ -793,6 +793,17 @@ reading, searching and opening read-only details remain available.
 explicit `eventName`. Writes include `revision`; saves include `judge`, deletes
 and clear-review include `ids`. No file is written until the first change. Reset Run preserves
 the directory alongside other preparation settings.
+Ring Judges can export the selected event's eligible assignment candidates as a
+review CSV. The returned CSV carries the event candidate and assignment
+revisions, with separate P1/P2 priority ranks and availability feedback.
+Enter unique positive priority ranks (lower numbers are preferred); blank
+clears a phase rank. Available marks a judge confirmed for that phase, while
+Unconfirmed removes them from that phase's available list.
+Import previews matched and unmatched identities, metadata conflicts, priority
+collisions, and any assignments or arbitrator reservations that would be
+removed. Stale exports and conflicting rows cannot be applied. Review feedback
+is saved with that event's `judge-assignments.json`; it does not modify the
+shared Judge DB or assign judges.
 
 ### Volunteer Management
 
@@ -1908,14 +1919,22 @@ the phase; they cannot also occupy a ring position in that phase.
 
 For P2 auto-assignment, eligible officials not assigned in P1 are prioritized
 first, followed by those who served below their highest role. Among comparable
-opportunities, lower certification levels are prioritized over International;
-manual priority and progression then guide the remaining choices.
+opportunities, lower certification levels are prioritized over International.
+The coordinator's phase-specific rank then guides the next choices, followed
+by the existing manual priority and progression. The same phase-specific rank
+is used for P1. These preferences never override eligibility or confirmed
+phase availability.
 
 Save persists **both** phase plans in the selected event's
 `judge-assignments.json`. An official may serve once per phase, and in both phases.
 Removing phase availability clears that official's positions/arbitrator
 reservation in that phase. Changing a phase's discipline clears its assignments
 and arbitrators after confirmation. The other phase is unaffected.
+Coordinator feedback import updates the phase availability sets and priority
+ranks in this same event-scoped file. Judges marked Unconfirmed are removed from
+that phase's assignments and arbitrator reservations; if any are removed, the
+plan returns to pending approval. The CSV import previews those removals and
+requires confirmation before saving.
 Incomplete staffing may be submitted for review; invalid assignments cannot be
 saved. Event Coordinators and Administrators may prepare and submit proposals.
 Only a Judging Coordinator can approve a proposal, and a Judging Coordinator

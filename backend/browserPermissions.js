@@ -63,6 +63,7 @@ rule('GET POST PUT', /^\/api\/(ring-judges|volunteers)(?:\/[^/]+)?$/, JUDGING);
 rule('GET POST PUT', /^\/api\/volunteer-types(?:\/[^/]+)?$/, EVENT);
 rule('GET PUT', /^\/api\/judge-assignments$/, JUDGING);
 rule('POST', /^\/api\/judge-assignments\/auto$/, JUDGING);
+rule('POST', /^\/api\/judge-assignments\/review-import\/(?:preview|apply)$/, JUDGING);
 rule('GET', /^\/api\/judge-management\/status$/, EVENT);
 rule('POST', /^\/api\/judge-management-event-import$/, JUDGING);
 rule('GET POST PUT', /^\/api\/judge-management(?:\/[^/]+(?:\/award)?|-settings|-import)?$/, ['administrator', 'judging-coordinator']);
