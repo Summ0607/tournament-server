@@ -18,6 +18,7 @@ const { createVisualDefinitionRouter } = require('./backend/visualDefinitionRout
 const { createSchoolRouter } = require('./backend/schoolRoutes');
 const { createRankRouter } = require('./backend/rankRoutes');
 const { createCompetitionSettingRouter } = require('./backend/competitionSettingRoutes');
+const { createEventCsvSettingsRouter } = require('./backend/eventCsvSettings');
 const { createTournamentResultRouter } = require('./backend/tournamentResultRoutes');
 const { createRingJudgeRouter } = require('./backend/ringJudgeRoutes');
 const { createJudgeAssignmentRouter } = require('./backend/judgeAssignmentRoutes');
@@ -40,6 +41,7 @@ const { createServerStatusRouter } = require('./backend/serverStatusRoutes');
 const { createResultReadRouter } = require('./backend/resultReadRoutes');
 const { createCompetitorLookupRouter } = require('./backend/competitorLookupRoutes');
 const { createEventManagementRouter } = require('./backend/eventManagementRoutes');
+const { readEventCsvSettings } = require('./backend/eventCsvSettings');
 const { createEventService } = require('./backend/eventService');
 const {
   createEventConfigStore,
@@ -276,6 +278,7 @@ app.use('/api', createVisualDefinitionRouter(path.join(ROOT_DIR, 'visual-definit
 app.use('/api', createSchoolRouter(path.join(ROOT_DIR, 'schools.json')));
 app.use('/api', createRankRouter(path.join(ROOT_DIR, 'ranks.json')));
 app.use('/api', createCompetitionSettingRouter({ eventsRoot: EVENTS_ROOT, configurationStatus }));
+app.use('/api', createEventCsvSettingsRouter({ eventsRoot: EVENTS_ROOT, configurationStatus }));
 app.use('/api', createTournamentResultRouter({ eventsRoot: EVENTS_ROOT, runsRoot: path.join(ROOT_DIR, 'simulator-runs') }));
 app.use('/api', createRingJudgeRouter({
   eventsRoot: EVENTS_ROOT, configurationStatus, judgeFile: judgeDatabaseFileForEvent, inHouseFeatureStore
@@ -402,7 +405,10 @@ if (process.argv.includes('--import')) {
   setTimeout(() => {
     const name = readActiveEvent();
     if (!name) { console.error('CSV import requires an active tournament with a configured date.'); return; }
-    importCSV(path.join(ROOT_DIR, 'competitors.csv'), path.join(EVENTS_ROOT, name, 'tournament.db'), { tournamentDate: readEventConfig(name).date })
+    importCSV(path.join(ROOT_DIR, 'competitors.csv'), path.join(EVENTS_ROOT, name, 'tournament.db'), {
+      tournamentDate: readEventConfig(name).date,
+      registrationAliases: readEventCsvSettings(path.join(EVENTS_ROOT, name, 'csv-settings.json')).registrationAliases
+    })
       .catch((error) => console.error('CSV import failed:', error.message));
   }, 500);
 }

@@ -146,6 +146,7 @@ async function loadPage(options = {}) {
     EventJudgeRosterImport: require('../tournament-management/event-judge-roster-import'),
     SimulatedJudgeHistory: require('../tournament-management/simulated-judge-history'),
     VolunteersWorkspace: require('../tournament-management/volunteers'),
+    EventCsvSettingsWorkspace: require('../tournament-management/event-csv-settings'),
     DivisionRules: require('../assets/division-rules'),
     Date: class extends Date {
       static now() { return Date.now() + clockOffset; }
@@ -270,6 +271,17 @@ async function loadPage(options = {}) {
             configurationLocked: Boolean(options.configurationLocked),
             configurationLockReason: options.configurationLocked ? 'Event configuration is locked. Reset the run to return to preparation.' : '' };
           break;
+        case '/api/events/csv-settings': {
+          const definitions = require('../backend/eventCsvSettings').FIELD_DEFINITIONS;
+          data = {
+            revision: null, registrationAliases: {}, volunteerAliases: {}, eventName: name,
+            configurationLocked: Boolean(options.configurationLocked),
+            fieldDefinitions: Object.fromEntries(Object.entries(definitions).map(([kind, fields]) => [
+              kind, fields.map(([field, label]) => ({ field, label, builtInAliases: [field] }))
+            ]))
+          };
+          break;
+        }
         case '/api/events/readiness':
           if (options.failReadiness) return { ok: false, json: async () => ({ error: 'Readiness unavailable' }) };
           {
@@ -790,11 +802,11 @@ test('navigation destinations have stable IDs, approved labels and native Admini
   assert.equal(page.nav('simulator').getAttribute('data-nav-parents'), 'setup-tools');
   assert.equal(page.nav('tablet-pairing').getAttribute('data-nav-parents'), 'offline-support');
   assert.equal(page.nav('division-qr').getAttribute('data-nav-parents'), 'offline-support');
-  for (const id of ['printing', 'csv-settings']) {
-    assert.equal(page.nav(id).getAttribute('data-nav-admin-only'), 'true');
-    assert.equal(page.nav(id).hasAttribute('disabled'), true);
-    assert.equal(page.nav(id).getAttribute('aria-disabled'), 'true');
-  }
+  assert.equal(page.nav('csv-settings').getAttribute('data-nav-admin-only'), 'true');
+  assert.equal(page.nav('printing').getAttribute('data-nav-admin-only'), 'true');
+  assert.equal(page.nav('printing').hasAttribute('disabled'), true);
+  assert.equal(page.nav('printing').getAttribute('aria-disabled'), 'true');
+  assert.equal(page.nav('csv-settings').disabled, false);
   assert.ok(html.indexOf('id="navCompetitionSettings"') < html.indexOf('data-nav-id="volunteer-types"'));
   assert.ok(html.indexOf('data-nav-id="volunteer-types"') < html.indexOf('data-nav-id="team-settings"'));
   assert.ok(html.indexOf('data-nav-id="team-settings"') < html.indexOf('data-nav-id="simulator"'));
@@ -824,18 +836,21 @@ test('navigation destinations have stable IDs, approved labels and native Admini
   assert.equal(page.nav('event-setup').hasAttribute('aria-current'), false);
 });
 
-test('planned pages are admin-only, disabled, and excluded from direct navigation', async () => {
+test('planned printing is admin-only while event CSV settings are available to administrators', async () => {
   const adminViews = new Set(['event-setup', 'printing', 'csv-settings']);
   const admin = await loadPage({
-    search: '?view=printing',
+    search: '?view=csv-settings',
     browserSession: { ready: Promise.resolve(), canView: (view) => adminViews.has(view) }
   });
   assert.equal(admin.nav('printing').hidden, false);
   assert.equal(admin.nav('csv-settings').hidden, false);
   assert.equal(admin.element('navSetupTools').hidden, false);
-  assert.equal(admin.element('workspaceTitle').textContent, 'Events');
+  assert.equal(admin.element('workspaceTitle').textContent, 'CSV Settings');
+  assert.equal(admin.element('csvSettingsView').hidden, false);
+  assert.ok(admin.requests.some((request) => request.path === '/api/events/csv-settings' && request.name === winter));
   await admin.navigate('printing');
-  assert.equal(admin.element('workspaceTitle').textContent, 'Events');
+  assert.equal(admin.element('workspaceTitle').textContent, 'CSV Settings');
+  assert.equal(admin.element('csvSettingsView').hidden, false);
 
   const nonAdmin = await loadPage({
     search: '?view=csv-settings',

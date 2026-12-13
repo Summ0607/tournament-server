@@ -9,6 +9,7 @@ const { createCsvHeaderMapper, inspectMappedCsvHeaders } = require('../db/csvHea
 const { normalizeCertification, certificationLevels, certificationRankIssue, certificationAgeIssue, judgeRankOptions } = require('../db/judgeCertification');
 const { ageOnDate, storedAge, lockAgeDate } = require('./tournamentAge');
 const { readVolunteerDirectory, replaceVolunteerDirectory } = require('./volunteerStore');
+const { readEventCsvSettings } = require('./eventCsvSettings');
 
 const headers = { 'First Name': 'firstName', 'Last Name': 'lastName', 'DOB': 'dob', 'Assoc ID': 'associationNumber',
   'School': 'school', 'Rank': 'rank', 'Certification': 'certification', 'Primary Volunteer Type': 'primaryType', 'Secondary Volunteer Type': 'secondaryType' };
@@ -61,11 +62,11 @@ function validateVolunteer(input, types, date, lenient = false, scope = '') {
   if (row.primaryType === row.secondaryType) throw new Error('Primary and secondary types must differ.');
   return { ...row, age, ageAsOf };
 }
-function parseCsv(text) {
+function parseCsv(text, aliases = {}) {
   return new Promise((resolve, reject) => {
     const rows = [];
     const fields = [...Object.values(headers), ...Object.values(optionalHeaders)];
-    const mapHeader = createCsvHeaderMapper(fields);
+    const mapHeader = createCsvHeaderMapper(fields, aliases);
     const parser = csv({ strict: true, maxRowBytes: 10000, mapHeaders: ({ header }) => mapHeader(header) });
     parser.on('headers', (values) => {
       const issues = inspectMappedCsvHeaders(values, Object.values(headers));
@@ -99,7 +100,7 @@ function createVolunteerRouter({ eventsRoot, configurationStatus }) {
         };
         const config = JSON.parse(fs.readFileSync(path.join(dir, 'event-config.json'), 'utf8'));
         const date = config.date;
-        res.json(await callback(req, { data, commit, name, date, scope: config.scope, fail }));
+        res.json(await callback(req, { data, commit, dir, name, date, scope: config.scope, fail }));
       } catch (error) {
         if (!error.statusCode) console.error('Unable to access volunteers:', error);
         res.status(error.statusCode || 500).json({ error: error.statusCode ? error.message : 'Unable to access volunteer data. Changes have not been saved.' });
@@ -138,10 +139,10 @@ function createVolunteerRouter({ eventsRoot, configurationStatus }) {
     if (data.volunteers.some((r) => ids.includes(r.primaryType) || ids.includes(r.secondaryType))) fail('A selected type is used by volunteers. Reassign them before deleting.', 409);
     data.types = data.types.filter((r) => !ids.includes(r.id)); return commit();
   }, true));
-  router.post('/volunteers/import', handle(async (req, { data, commit, date, scope }) => {
+  router.post('/volunteers/import', handle(async (req, { data, commit, dir, date, scope }) => {
     if (typeof req.body.csv !== 'string' || !req.body.csv.trim() || Buffer.byteLength(req.body.csv) > 2 * 1024 * 1024) fail('Choose a nonempty CSV file of at most 2 MB.');
     let records;
-    try { records = await parseCsv(req.body.csv); } catch (error) { fail(error.message); }
+    try { records = await parseCsv(req.body.csv, readEventCsvSettings(path.join(dir, 'csv-settings.json')).volunteerAliases); } catch (error) { fail(error.message); }
     if (!records.length) fail('CSV has no volunteer rows.');
     const seen = new Set(); let added = 0, updated = 0, unrecognizedCertifications = 0;
     for (const [index, raw] of records.entries()) {

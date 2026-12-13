@@ -2,6 +2,7 @@ const express = require('express');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { readEventCsvSettings } = require('./eventCsvSettings');
 
 function createEventManagementRouter({
   eventsRoot,
@@ -151,7 +152,9 @@ function createEventManagementRouter({
         await initializeDatabase(targetDbPath);
       }
       const tournamentDate = targetEventName ? readEventConfig(targetEventName).date : body.tournamentDate;
-      const result = await importCSV(importPath, targetDbPath, { clearExisting: true, tournamentDate });
+      const registrationAliases = targetEventName
+        ? readEventCsvSettings(path.join(eventsRoot, targetEventName, 'csv-settings.json')).registrationAliases : {};
+      const result = await importCSV(importPath, targetDbPath, { clearExisting: true, tournamentDate, registrationAliases });
       currentGroupStore(targetEventName).clearGroups();
       return res.json({ ok: true, eventName: targetEventName || 'default', dbPath: targetDbPath, ...result });
     } catch (err) {

@@ -6,6 +6,8 @@ const { normalizeRank } = require('./rankNormalization');
 const { createCsvHeaderMapper, inspectMappedCsvHeaders } = require('./csvHeaderAliases');
 const { ageOnDate, validDate, lockAgeDate } = require('../backend/tournamentAge');
 const { resolveMemberPerson, deleteOrphanPeople } = require('../backend/eventPeople');
+const competitorCsvFields = ['firstName', 'lastName', 'parentFirstName', 'parentLastName', 'email', 'phone', 'dob',
+  'associationNumber', 'gender', 'rank', 'studio', 'specialNeeds', 'height', 'competitorId'];
 
 const defaultDbPath = path.join(__dirname, 'tournament.db');
 const weaponsEligibleRanks = new Set(['G2', 'G1', 'CDB', 'D1', 'D2', 'D3']);
@@ -123,8 +125,11 @@ function normalizeCompetitorRow(rawRow, generatedSequence = 1, tournamentDate) {
 }
 
 function importCSV(csvFilePath, targetDbPath = defaultDbPath, options = {}) {
-  const { clearExisting = false, tournamentDate } = options;
+  const { clearExisting = false, tournamentDate, registrationAliases = {} } = options;
   try { validDate(tournamentDate); } catch (error) { return Promise.reject(Object.assign(error, { statusCode: 400 })); }
+  let mapHeader;
+  try { mapHeader = createCsvHeaderMapper(competitorCsvFields, registrationAliases); }
+  catch (error) { return Promise.reject(Object.assign(error, { statusCode: 400 })); }
 
   if (!fs.existsSync(csvFilePath)) {
     return Promise.reject(new Error(`CSV file not found: ${csvFilePath}`));
@@ -160,9 +165,6 @@ function importCSV(csvFilePath, targetDbPath = defaultDbPath, options = {}) {
 
       const runImport = () => {
         const rows = [];
-        const fields = ['firstName', 'lastName', 'parentFirstName', 'parentLastName', 'email', 'phone', 'dob',
-          'associationNumber', 'gender', 'rank', 'studio', 'specialNeeds', 'height', 'competitorId'];
-        const mapHeader = createCsvHeaderMapper(fields);
         const parser = csv({ mapHeaders: ({ header }) => mapHeader(header) });
         parser.on('headers', (headers) => {
           const issues = inspectMappedCsvHeaders(headers, ['firstName', 'lastName', 'dob', 'associationNumber']);

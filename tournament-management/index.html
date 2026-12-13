@@ -304,6 +304,11 @@
     .db-danger-primary:hover { border-color: #7f0018; background: #8f1023; }
     .db-import-primary:disabled, .db-secondary-action:disabled, .db-danger-action:disabled, .db-danger-primary:disabled { opacity: .5; cursor: default; }
     #judgeManagementView .jm-panel { border: 1px solid var(--line); background: var(--panel); border-radius: 5px; padding: 16px; margin-bottom: 14px; }
+    #csvSettingsView .csv-settings-section { border: 1px solid var(--line); border-radius: 5px; padding: 14px; margin-bottom: 16px; }
+    #csvSettingsView .csv-alias-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    #csvSettingsView .csv-alias-field { display: grid; grid-template-columns: minmax(120px, 180px) minmax(0, 1fr); align-items: center; gap: 12px; }
+    #csvSettingsView .csv-alias-field input { width: 100%; min-width: 0; }
+    #csvSettingsView .csv-help-source { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
     #judgeManagementView #jmInHouseApproval[hidden] { display: none; }
     #judgeManagementView .jm-filters, #judgeManagementView .jm-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
     #judgeManagementView .jm-filters { grid-template-columns: 300px 140px 190px 220px 180px auto; justify-content: start; gap: 6px; align-items: end; }
@@ -1782,7 +1787,7 @@
             <button class="sidebar-item" type="button" data-nav-id="volunteers" data-nav-label="Volunteers" data-nav-parents="tournament"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-volunteers"></use></svg><span>Volunteers</span></button>
             <button class="sidebar-item" type="button" data-nav-id="team-management" data-nav-label="Teams" data-nav-parents="tournament"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-team"></use></svg><span>Teams</span></button>
             <button class="sidebar-item" type="button" data-nav-id="results" data-nav-label="Results" data-nav-parents="tournament"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-results"></use></svg><span>Results</span></button>
-            <button class="sidebar-item" type="button" data-nav-id="csv-settings" data-nav-label="CSV Settings" data-nav-parents="tournament" data-nav-planned="true" data-nav-admin-only="true" disabled="disabled" hidden="hidden" aria-disabled="true" title="Not available until implemented."><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-file"></use></svg><span>CSV Settings</span></button>
+            <button class="sidebar-item" type="button" data-nav-id="csv-settings" data-nav-label="CSV Settings" data-nav-parents="tournament" data-nav-admin-only="true"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-file"></use></svg><span>CSV Settings</span></button>
           </div>
           <button id="navRings" class="sidebar-disclosure" type="button" data-nav-group="rings" aria-expanded="true" aria-controls="navRingsChildren">
             <span>Day-of Operations</span>
@@ -2382,6 +2387,32 @@
               <div id="resultCards"></div>
               <p data-help-source="Running results">Read-only standings use this tournament's Competition Types, Medal Points and Grand Champion Categories. Simulation and live records are never mixed. Eligibility counts include competitors in completed result packets; zero-point competitors are not ranked. Team medals are excluded. Refresh to see new packets. Stored results are never modified.</p>
             </div>
+            <div class="view" id="csvSettingsView" data-help-page="csv-settings" data-help-title="CSV Settings" hidden>
+              <section class="workflow-panel" aria-label="Event CSV settings">
+                <div class="workflow-head">
+                  <h2>CSV Field Mapping</h2>
+                  <p id="csvSettingsEvent" role="status"></p>
+                </div>
+                <div class="workflow-body">
+                  <form id="csvSettingsForm">
+                    <section class="csv-settings-section" aria-labelledby="csvRegistrationHeading">
+                      <h3 id="csvRegistrationHeading">Registration CSV</h3>
+                      <div id="csvRegistrationAliases" class="csv-alias-list"></div>
+                    </section>
+                    <section class="csv-settings-section" aria-labelledby="csvVolunteerHeading">
+                      <h3 id="csvVolunteerHeading">Volunteer CSV</h3>
+                      <div id="csvVolunteerAliases" class="csv-alias-list"></div>
+                    </section>
+                    <div class="button-row">
+                      <button id="csvSettingsSave" type="submit" disabled data-help="Save the registration and volunteer CSV header mappings for this event.">Save</button>
+                      <button id="csvSettingsReload" type="button" disabled data-help="Reload saved aliases and discard any unsubmitted changes after confirmation.">Reload Saved</button>
+                    </div>
+                    <p id="csvSettingsNotice" role="status" aria-live="polite"></p>
+                  </form>
+                </div>
+                <p class="csv-help-source" data-help-source="CSV settings" data-help-for="csv-settings">These mappings apply only to the selected event and keep registration and volunteer imports separate. Each field shows its active header aliases as a comma-separated list. Header matching ignores case, spaces and punctuation; built-in aliases remain recognized even if removed from the list. Required-field checks and normal data validation still apply, and conflicting aliases are rejected. Missing optional team-registration columns do not opt competitors into team events.</p>
+              </section>
+            </div>
             <div class="view" id="competitionSettingsView" data-help-page="competition-settings" data-help-title="Competition Settings" hidden>
               <div class="actions"><button id="csAdd" type="button" data-help="Add a tournament-specific reference entry.">Add</button><button id="csReload" type="button" data-help="Reload this tournament's saved reference settings.">Reload Saved</button></div>
               <p id="csNotice" role="status" aria-live="polite"></p>
@@ -2621,6 +2652,7 @@
   <script src="/tournament-management/event-judge-roster-import.js"></script>
   <script src="/tournament-management/simulated-judge-history.js"></script>
   <script src="/tournament-management/volunteers.js"></script>
+  <script src="/tournament-management/event-csv-settings.js"></script>
   <script src="/assets/tournament-presentation.js" defer></script>
   <script>
     (function () {
@@ -2706,6 +2738,10 @@
         canApprove: () => Boolean(window.BrowserSession?.hasRole('judging-coordinator')) });
       const volunteersWorkspace = VolunteersWorkspace.create({ document, request: (url, options) => fetchJson(url, options),
         selectedEvent: () => state.selectedEventName, confirm: (message) => window.confirm(message) });
+      const eventCsvSettingsWorkspace = EventCsvSettingsWorkspace.create({
+        document, request: (url, options) => fetchJson(url, options), selectedEvent: () => state.selectedEventName,
+        confirm: (message) => window.confirm(message)
+      });
       const competitionSettings = CompetitionSettingsWorkspace.create({
         document, request: (url, options) => fetchJson(url, options), selectedEvent: () => state.selectedEventName,
         confirm: (message) => window.confirm(message)
@@ -2860,6 +2896,7 @@
       const viewSubtitles = {
         'event-setup': 'Manage tournaments.',
         'in-house-judge-draft': 'Prepare proposed In-House roster changes for manager review.',
+        'csv-settings': 'Configure event-specific headers for registration and volunteer CSV imports.',
         import: 'Load competitor registrations into the selected event.',
         groups: 'Build and adjust the competitor groups for the selected event.',
         'ring-assignment': 'Assign the active event\'s saved divisions to rings.',
@@ -4265,6 +4302,7 @@
       function allowLeavingTournamentForm() {
         if (!judgeAssignmentsWorkspace.canLeave()) return false;
         if (!judgeManagementWorkspace.canLeave()) return false;
+        if (!eventCsvSettingsWorkspace.canLeave()) return false;
         const accountFrame = document.getElementById('administrationToolFrame');
         if (['users', 'user-account-settings'].includes(currentView) &&
             accountFrame.contentWindow?.canLeaveAccountPage &&
@@ -4287,6 +4325,7 @@
       window.addEventListener('beforeunload', (event) => {
         if (judgeAssignmentsWorkspace.dirty() || judgeAssignmentsWorkspace.busy()) { event.preventDefault(); event.returnValue = ''; return; }
         if (judgeManagementWorkspace.dirty() || judgeManagementWorkspace.busy()) { event.preventDefault(); event.returnValue = ''; return; }
+        if (eventCsvSettingsWorkspace.dirty() || eventCsvSettingsWorkspace.busy()) { event.preventDefault(); event.returnValue = ''; return; }
         if (volunteersWorkspace.dirty() || volunteersWorkspace.busy()) { event.preventDefault(); event.returnValue = ''; return; }
         const dirty = tournamentSelectionHasUnsavedChanges();
         if (!dirty.metadataDirty && !dirty.teamDirty && !teamWorkspace.busy() && !visualDefinitions.dirty() && !visualDefinitions.busy() && !schoolsWorkspace.dirty() && !schoolsWorkspace.busy() && !ranksWorkspace.dirty() && !ranksWorkspace.busy() && !competitionSettings.dirty() && !competitionSettings.busy() && !ringJudgesWorkspace.dirty() && !ringJudgesWorkspace.busy()) return;
@@ -4374,7 +4413,7 @@
           return;
         }
         if (activationBusy) { showNotice('Wait for live activation to finish before changing pages.', 'warn'); return; }
-        if ((view !== currentView || judgeAssignmentsWorkspace.dirty() || judgeAssignmentsWorkspace.busy() || judgeManagementWorkspace.dirty() || judgeManagementWorkspace.busy() || view === 'event-setup' && state.metadataOpen || teamWorkspace.dirty() || visualDefinitions.dirty()) && !allowLeavingTournamentForm()) return;
+        if ((view !== currentView || judgeAssignmentsWorkspace.dirty() || judgeAssignmentsWorkspace.busy() || judgeManagementWorkspace.dirty() || judgeManagementWorkspace.busy() || eventCsvSettingsWorkspace.dirty() || eventCsvSettingsWorkspace.busy() || view === 'event-setup' && state.metadataOpen || teamWorkspace.dirty() || visualDefinitions.dirty()) && !allowLeavingTournamentForm()) return;
         if (view === 'event-setup' && state.metadataOpen) setMetadataPanelVisible(false);
         if (importBusy) {
           setImportNotice('Wait for the import to finish before changing pages.', 'warn');
@@ -4393,6 +4432,7 @@
         ringJudgesWorkspace.leave();
         judgeAssignmentsWorkspace.leave();
         volunteersWorkspace.leave();
+        eventCsvSettingsWorkspace.leave();
         judgeManagementWorkspace.leave();
         activeRequestToken += 1;
         syncTournamentReference();
@@ -4463,6 +4503,7 @@
         document.getElementById('ranksView').hidden = view !== 'ranks';
         document.getElementById('competitionSettingsView').hidden = !competitionSettingViews.includes(view);
         document.getElementById('resultsView').hidden = view !== 'results';
+        document.getElementById('csvSettingsView').hidden = view !== 'csv-settings';
         document.getElementById('ringJudgesView').hidden = view !== 'ring-judges';
         document.getElementById('judgeAssignmentsView').hidden = view !== 'judge-assignments';
         document.getElementById('judgeManagementView').hidden = !Object.hasOwn(judgeManagementPanels, view);
@@ -4526,6 +4567,7 @@
         if (view === 'in-house-judge-draft') { renderState(); inHouseJudgeDraftWorkspace.load(); return; }
         if (Object.hasOwn(judgeManagementPanels, view)) { renderState(); judgeManagementWorkspace.load(); return; }
         if (view === 'results') { renderState(); resultsWorkspace.load(); return; }
+        if (view === 'csv-settings') { renderState(); eventCsvSettingsWorkspace.load(); return; }
         if (view === 'ring-judges') { renderState(); ringJudgesWorkspace.load(); return; }
         if (view === 'judge-assignments') { renderState(); judgeAssignmentsWorkspace.load(); return; }
         if (['volunteers', 'volunteer-types'].includes(view)) { renderState(); volunteersWorkspace.load(view); return; }

@@ -297,7 +297,8 @@ test('completed integrated pages explain each primary, next-step and maintenance
     'htRefreshBtn', 'htAssignmentBtn', 'clRefreshBtn', 'clImportBtn',
     'clApplyFiltersBtn', 'clSortName', 'tmAdd', 'tmSave', 'tmDelete', 'tmSettingsSave',
     'vdSave', 'vdReload', 'vdDefaults', 'addSchool', 'schoolSave', 'schoolCancel',
-    'addRank', 'deleteRanks', 'rankSave', 'rankCancel', 'csAdd', 'csReload', 'csDelete', 'csSave', 'csCancel'
+    'addRank', 'deleteRanks', 'rankSave', 'rankCancel', 'csAdd', 'csReload', 'csDelete', 'csSave', 'csCancel',
+    'csvSettingsSave', 'csvSettingsReload'
   ]) {
     const tag = html.match(new RegExp(`<button\\b[^>]*\\bid="${id}"[^>]*>`));
     assert.ok(tag, id);
@@ -309,7 +310,7 @@ test('completed integrated pages explain each primary, next-step and maintenance
     [
       'event-setup', 'import', 'groups', 'ring-assignment', 'head-table', 'competitors',
       'teams', 'team-settings', 'visual-definitions', 'schools', 'ranks', 'volunteers',
-      'judge-assignments', 'ring-judges', 'results', 'competition-settings', 'judge-management',
+      'judge-assignments', 'ring-judges', 'results', 'csv-settings', 'competition-settings', 'judge-management',
       'in-house-judge-draft', 'simulated-judge-history'
     ]
   );

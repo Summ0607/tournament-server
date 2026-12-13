@@ -226,13 +226,15 @@ test('browser session shows identity, hides forbidden navigation and adds sessio
   assert.equal(change.body, '{}');
 });
 
-test('planned printing and CSV settings views are administrator-only', () => {
+test('printing and event CSV settings views are administrator-only', () => {
   for (const view of ['printing', 'csv-settings']) {
     assert.equal(allowedViews(['administrator']).includes(view), true);
     for (const role of ['event-coordinator', 'judging-coordinator', 'tournament-operator', 'viewer']) {
       assert.equal(allowedViews([role]).includes(view), false);
     }
   }
+  assert.deepEqual(apiRoles('GET', '/api/events/csv-settings'), ['administrator']);
+  assert.deepEqual(apiRoles('PUT', '/api/events/csv-settings'), ['administrator']);
 });
 
 test('Volunteer Types access is limited to Administrators and Event Coordinators', () => {

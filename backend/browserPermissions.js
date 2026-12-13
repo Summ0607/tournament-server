@@ -46,6 +46,7 @@ const rules = [];
 function rule(methods, pattern, roles) { rules.push({ methods: methods.split(' '), pattern, roles }); }
 rule('GET', /^\/api\/(?:events\/(list|active|config|readiness)|live-events\/list)$/, JUDGING.concat('tournament-operator'));
 rule('POST', /^\/api\/events\/(activate|import-csv|create|modify|delete|reset|reset-run)$/, EVENT);
+rule('GET PUT', /^\/api\/events\/csv-settings$/, ['administrator']);
 rule('GET PUT', /^\/api\/simulation$/, ['administrator']);
 rule('GET POST', /^\/api\/simulation\/events(?:\/import-setup)?$/, ['administrator']);
 rule('GET POST', /^\/api\/simulation\/participation$/, ['administrator']);

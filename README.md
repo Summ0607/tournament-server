@@ -861,6 +861,12 @@ Omitted optional
 columns preserve those values on matching existing records; a supplied blank
 clears the value (guardian validation still applies for minors).
 
+Administrators can use **Event Management → CSV Settings** to add event-specific
+header aliases for registration and volunteer imports. Registration and volunteer
+aliases are maintained separately. Each field shows its active header aliases as
+a comma-separated list; built-in aliases remain recognized. Import validation and
+required-column checks still apply, and conflicting aliases are rejected.
+
 The volunteer list has a compact filter bar for studio, rank, first/second
 choices and certification. Search matches names, membership numbers and contact
 numbers. Changing a filter clears row selections. Age remains in the editor,
@@ -1589,12 +1595,14 @@ Its hierarchy is:
   - **Teams**
   - **Results** — read-only selected-event standings with tournament/simulation
     source selection.
+  - **CSV Settings** — Administrator-only registration and volunteer header
+    mappings.
 - **Day-of Operations**: **Ring Judges**, **Judge Assignments**,
   **Division Assignments**, **Head Table**, **Audience Viewer**
 - **Offline Support**: **Tablet Pairing**, **Division QR Codes**
 - **Testing & Simulation**: **Tournament Simulator** (Administrator-only)
 - **Setup & Tools**: **Volunteer Types**, **Competition Settings**,
-  **Team Settings**, **Printing** and **CSV Settings** (planned)
+  **Team Settings**, **Printing** (planned)
 - **Judge Management** → **Judges**, **In-House Draft**, **Testing**,
   **Eligibility**, **Experience**, **CSV Settings**
 - **Judge Management** → **Simulated Judge Service History** (Administrator-only).

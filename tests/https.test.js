@@ -243,6 +243,8 @@ test('all five roles have enforced API permissions, including union of roles and
   }
   const cases = [
     ['GET', '/api/events/list', ['administrator', 'event-coordinator', 'judging-coordinator', 'tournament-operator']],
+    ['GET', '/api/events/csv-settings', ['administrator']],
+    ['PUT', '/api/events/csv-settings', ['administrator']],
     ['GET', '/api/live-events/list', ['administrator', 'event-coordinator', 'judging-coordinator', 'tournament-operator']],
     ['GET', '/api/version', Object.keys(ROLE_LABELS)],
     ['POST', '/api/events/create', ['administrator', 'event-coordinator']],
