@@ -27,6 +27,7 @@ test('activation primes the named cache before atomically publishing and preserv
       activeEventFile: 'mock-active',
       defaultJudgeDatabase: 'mock-judges',
       judgeDatabaseFileForEvent: undefined,
+      inHouseFeatureStore: undefined,
       eventJudgeFile: () => 'mock-judges',
       eventService: { getEventPaths: (name) => ({ eventDir: path.join('mock-events', name) }) },
       readAssignmentState: (name) => calls.push(['assignments', name]),
@@ -80,6 +81,7 @@ test('red Judge DB size blocks activation while yellow size allows proceeding', 
       activeEventFile: 'mock-active',
       defaultJudgeDatabase: 'mock-judges',
       judgeDatabaseFileForEvent: undefined,
+      inHouseFeatureStore: undefined,
       eventJudgeFile: () => 'mock-judges',
       eventService: { getEventPaths: (name) => ({ eventDir: path.join('mock-events', name) }) },
       readAssignmentState: (name) => calls.push(['assignments', name]),
@@ -120,6 +122,7 @@ test('readiness endpoint returns the named tournament checklist and Judge DB sta
     eventsRoot: 'mock-events',
     defaultJudgeDatabase: 'mock-judges',
     judgeDatabaseFileForEvent: undefined,
+    inHouseFeatureStore: undefined,
     eventJudgeFile: () => 'mock-judges',
     getTournamentReadinessSnapshot: async (options) => {
       assert.equal(options.eventName, 'Example Tournament');

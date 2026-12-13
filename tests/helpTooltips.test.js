@@ -310,7 +310,7 @@ test('completed integrated pages explain each primary, next-step and maintenance
       'event-setup', 'import', 'groups', 'ring-assignment', 'head-table', 'competitors',
       'teams', 'team-settings', 'visual-definitions', 'schools', 'ranks', 'volunteers',
       'judge-assignments', 'ring-judges', 'results', 'competition-settings', 'judge-management',
-      'simulated-judge-history'
+      'in-house-judge-draft', 'simulated-judge-history'
     ]
   );
 });
