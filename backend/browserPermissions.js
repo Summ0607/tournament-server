@@ -13,9 +13,8 @@ const VIEW_ROLES = {
   'event-setup': EVENT, competitors: EVENT, import: EVENT, groups: EVENT, results: EVENT,
   'team-management': EVENT, 'team-settings': EVENT,
   'competition-types': EVENT, 'grand-champion-categories': EVENT, 'medal-points': EVENT,
-  'in-house-judge-draft': JUDGING,
   volunteers: JUDGING, 'volunteer-types': EVENT, 'ring-judges': JUDGING, 'judge-assignments': JUDGING,
-  'judge-management': ['administrator', 'judging-coordinator'],
+  'judge-management': ['administrator', 'event-coordinator', 'judging-coordinator'],
   'judge-testing': ['administrator', 'judging-coordinator'],
   'judge-eligibility': ['administrator', 'judging-coordinator'],
   'judge-experience': ['administrator', 'judging-coordinator'],
@@ -67,13 +66,11 @@ rule('POST', /^\/api\/judge-assignments\/auto$/, JUDGING);
 rule('POST', /^\/api\/judge-assignments\/review-import\/(?:preview|apply)$/, JUDGING);
 rule('GET', /^\/api\/judge-management\/status$/, EVENT);
 rule('POST', /^\/api\/judge-management-event-import$/, JUDGING);
+rule('GET', /^\/api\/judge-management$/, EVENT);
+rule('POST', /^\/api\/judge-management-import$/, EVENT);
 rule('GET POST PUT', /^\/api\/judge-management(?:\/[^/]+(?:\/award)?|-settings|-import)?$/, ['administrator', 'judging-coordinator']);
 rule('GET', /^\/api\/in-house-judge-feature$/, JUDGING);
 rule('PUT', /^\/api\/in-house-judge-feature$/, ['administrator']);
-rule('GET POST', /^\/api\/in-house-judge-draft(?:\/(?:start|import|judges))?$/, JUDGING);
-rule('DELETE', /^\/api\/in-house-judge-draft$/, JUDGING);
-rule('PUT', /^\/api\/in-house-judge-draft\/judges\/[a-f0-9-]{36}$/, JUDGING);
-rule('POST', /^\/api\/in-house-judge-draft\/publish$/, ['administrator', 'judging-coordinator']);
 rule('GET', /^\/api\/judge-management\/service-packets$/, ['administrator', 'judging-coordinator']);
 rule('PUT', /^\/api\/judge-management\/service-packets\/[a-f0-9-]{36}\/replacement-reviews$/, ['administrator', 'judging-coordinator']);
 rule('POST', /^\/api\/judge-management\/service-packets\/[a-f0-9-]{36}\/import$/, ['administrator', 'judging-coordinator']);
@@ -81,7 +78,7 @@ rule('PUT DELETE', /^\/api\/judge-management\/experience\/[1-9]\d*$/, ['administ
 rule('POST', /^\/api\/judge-management\/experience\/[1-9]\d*\/reject$/, ['administrator', 'judging-coordinator']);
 rule('POST', /^\/api\/judge-management\/experience\/verify-simulation$/, ['administrator']);
 rule('DELETE', /^\/api\/judge-management\/experience\/simulation-reset$/, ['administrator', 'judging-coordinator']);
-rule('GET', /^\/api\/judge-management-environment$/, ['administrator', 'judging-coordinator']);
+rule('GET', /^\/api\/judge-management-environment$/, JUDGING);
 rule('POST DELETE', /^\/api\/judge-management-environment\/simulation$/, ['administrator']);
 rule('GET', /^\/api\/rings\/monitor$/, AUDIENCE);
 rule('GET', /^\/api\/tablet\/server-addresses$/, DAY);

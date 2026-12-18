@@ -9,6 +9,12 @@ const { initializeJudgeDatabase } = require('../db/judgeManagement');
 const { createJudgeManagementRouter, evaluateEligibility } = require('../backend/judgeManagementRoutes');
 const { apiRoles } = require('../backend/browserPermissions');
 
+test('In-House roster draft endpoints are no longer exposed', () => {
+  assert.equal(apiRoles('GET', '/api/in-house-judge-draft'), null);
+  assert.equal(apiRoles('POST', '/api/in-house-judge-draft/start'), null);
+  assert.equal(apiRoles('POST', '/api/in-house-judge-draft/publish'), null);
+});
+
 test('Judge Management selects the requested shared database without mixing records', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'judge-environments-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

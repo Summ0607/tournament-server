@@ -52,28 +52,64 @@
     }
     const matches = (search, values) => values.join(' ').toLowerCase().includes((node(search).value || '').trim().toLowerCase());
     const identity = (judge) => [judge.firstName, judge.lastName, judge.associationId];
+    const judgeFilterIds = ['jmFilterStatus', 'jmFilterCertification', 'jmFilterSchool', 'jmFilterExpiration'];
+    function syncJudgeFilterControls() {
+      for (const id of judgeFilterIds) {
+        const filter = node(id);
+        const details = filter.closest?.('details');
+        if (!details) continue;
+        const active = Boolean(filter.value);
+        details.setAttribute('data-active', String(active));
+        const summary = details.querySelector('summary');
+        if (summary) {
+          const label = details.getAttribute('data-filter-label') || 'column';
+          summary.textContent = active ? 'Filtered' : 'Filter';
+          summary.setAttribute('aria-label', `Filter by ${label.toLowerCase()}${active ? ', active' : ''}`);
+        }
+      }
+      node('jmClearFilters').disabled = !node('jmSearch').value.trim() &&
+        !judgeFilterIds.some((id) => node(id).value);
+    }
     function render() {
       if (!data) return;
+      syncJudgeFilterControls();
       const inHouse = data.judgeEnvironment === 'in-house';
+      const setupOnly = isEventCoordinatorSetupOnly();
       node('navJudgeExperience').hidden = inHouse;
-      node('jmInHouseExperienceNotice').hidden = !inHouse;
       if (inHouse) node('jmExperience').hidden = true;
-      node('jmDataSource').textContent = `Import target: ${
+      node('jmDataSource').textContent = inHouse ? '' : `Import target: ${
         data.simulationMode ? 'Simulation' : data.judgeEnvironment === 'in-house' ? 'In-House' : 'Tournament'
       } judge pool.`;
+      node('jmDataSource').hidden = inHouse;
       const inHouseApproval = data.inHouseApproval;
+      const inHouseEnabled = featureStatus?.enabled !== false;
+      const approvalStale = inHouseApproval?.judgeDatabaseRevision != null &&
+        inHouseApproval?.currentDatabaseRevision != null &&
+        inHouseApproval.judgeDatabaseRevision !== inHouseApproval.currentDatabaseRevision;
       node('jmInHouseApproval').hidden = data.judgeEnvironment !== 'in-house';
-      node('jmInHouseApprovalStatus').textContent = inHouseApproval?.message ||
-        'Approve the shared roster before using it for production In-House tournaments.';
+      const approvalStatus = node('jmInHouseApprovalStatus');
+      const approvalState = !inHouseEnabled ? 'disabled' : inHouseApproval?.status ||
+        (inHouseApproval?.approved ? 'approved' : approvalStale ? 'stale' : 'approval-required');
+      approvalStatus.textContent = approvalState === 'disabled'
+        ? 'In-House disabled'
+        : approvalState === 'empty'
+          ? 'Roster empty - import judges before approval'
+          : approvalState === 'approved'
+            ? `Approved${inHouseApproval.approvedBy ? ` by ${inHouseApproval.approvedBy}` : ''}`
+            : approvalState === 'stale' ? 'Approval stale' : 'Approval required';
+      approvalStatus.setAttribute('data-state', approvalState);
       node('jmApproveInHouseDb').hidden = !canManageJudges();
-      node('jmApproveInHouseDb').disabled = busy || !data.judges.length || Boolean(inHouseApproval?.approved);
+      node('jmApproveInHouseDb').disabled = busy || !inHouseEnabled ||
+        !data.judges.length || Boolean(inHouseApproval?.approved);
       node('jmApproveInHouseDb').textContent = inHouseApproval?.approved
-        ? 'Roster approved' : 'Approve shared In-House roster';
-      node('jmAddJudge').hidden = data.manualJudgeEntryAllowed === false;
+        ? 'Roster approved' : 'Approve roster';
+      node('jmAddJudge').hidden = data.manualJudgeEntryAllowed === false || setupOnly;
       node('jmImportJudges').hidden = data.manualJudgeEntryAllowed === false;
       node('jmResetDatabase').disabled = busy;
-      node('jmResetDatabase').hidden = Boolean(data.simulationMode) || data.manualJudgeEntryAllowed === false;
-      node('jmDelete').hidden = data.manualJudgeEntryAllowed === false;
+      const resetUnavailable = setupOnly || Boolean(data.simulationMode) || data.manualJudgeEntryAllowed === false;
+      node('jmDatabaseMaintenance').hidden = resetUnavailable;
+      node('jmResetDatabase').hidden = resetUnavailable;
+      node('jmDelete').hidden = data.manualJudgeEntryAllowed === false || setupOnly;
       const text = node('jmSearch').value.trim().toLowerCase();
       const status = node('jmFilterStatus').value, school = node('jmFilterSchool').value;
       const certification = node('jmFilterCertification').value, days = node('jmFilterExpiration').value;
@@ -86,7 +122,7 @@
           (!certification || j.certification === certification) && (!days || expiry && expiry <= end);
       });
       visibleJudges = rows;
-      node('jmBody').innerHTML = rows.map((j) => `<tr><td><input type="checkbox" data-jm-select="${j.id}" aria-label="Select ${esc(j.firstName)} ${esc(j.lastName)}" ${selected.has(j.id) ? 'checked' : ''}></td><td>${data.manualJudgeEntryAllowed === false ? 'Import-only' : `<button type="button" data-jm-edit="${j.id}">Edit</button>`}</td><td>${esc(j.associationId)}</td><td>${esc(j.lastName)}</td><td>${esc(j.firstName)}</td><td>${esc(j.school)}</td><td>${esc((data.ranks || []).find((rank) => rank.code === j.rank)?.label || j.rank || '')}</td><td>${esc(label(j.certification))}</td><td>${esc(j.expiration)}</td><td>${esc(j.status)}</td></tr>`).join('') || '<tr><td colspan="10">No matching judges.</td></tr>';
+      node('jmBody').innerHTML = rows.map((j) => `<tr><td><input type="checkbox" data-jm-select="${j.id}" aria-label="Select ${esc(j.firstName)} ${esc(j.lastName)}" ${selected.has(j.id) ? 'checked' : ''}></td><td>${data.manualJudgeEntryAllowed === false || setupOnly ? 'Import-only' : `<button type="button" data-jm-edit="${j.id}">Edit</button>`}</td><td>${esc(j.associationId)}</td><td>${esc(j.lastName)}</td><td>${esc(j.firstName)}</td><td>${esc(j.school)}</td><td>${esc((data.ranks || []).find((rank) => rank.code === j.rank)?.label || j.rank || '')}</td><td>${esc(label(j.certification))}</td><td>${esc(j.expiration)}</td><td>${esc(j.status)}</td></tr>`).join('') || '<tr><td colspan="10">No matching judges.</td></tr>';
       node('jmCount').textContent = `${rows.length} of ${data.judges.length} judges`;
       const history = (data.certificationHistory || []).filter((entry) => Number(entry.judgeId) === Number(editId));
       node('jmCertificationAudit').hidden = data.judgeEnvironment !== 'in-house' || !editing;
@@ -220,9 +256,9 @@
       simulationResetSelection.clear();
       options('jm-rank', data.ranks.map((r) => ({ value: r.code, label: r.label })), '-- Select --');
       options('jm-certification', data.certificationLevels.map((c) => ({ value: c.code, label: c.label })));
-      options('jmFilterCertification', data.certificationLevels.map((c) => ({ value: c.code, label: c.label })), 'Any');
+      options('jmFilterCertification', data.certificationLevels.map((c) => ({ value: c.code, label: c.label })), 'All');
       for (const [id, field] of [['jmFilterSchool', 'school'], ['jmFilterStatus', 'status']]) {
-        options(id, [...new Set(data.judges.map((j) => j[field]).filter(Boolean))].sort().map((v) => ({ value: v, label: v })), 'Any');
+        options(id, [...new Set(data.judges.map((j) => j[field]).filter(Boolean))].sort().map((v) => ({ value: v, label: v })), 'All');
       }
       for (const field of fields) node(`jmAlias-${field}`).value = data.aliases[field].join(', ');
       options('jmService-associationId', data.judges.map((judge) => ({
@@ -235,6 +271,12 @@
     }
     async function load() {
       const current = ++token;
+      if (isEventCoordinatorSetupOnly() && root.location && root.history) {
+        const url = new URL(root.location.href);
+        url.searchParams.set('judgeEnvironment', 'in-house');
+        url.searchParams.delete('simulationWorkspaceId');
+        root.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+      }
       notice('Loading judge directory...');
       try {
         const environmentStatus = await request('/api/judge-management-environment');
@@ -278,6 +320,10 @@
       } catch (error) { if (current === token) notice(error.message, 'error'); return false; }
     }
     node('jmEnvironment').addEventListener('change', () => {
+      if (isEventCoordinatorSetupOnly()) {
+        node('jmEnvironment').value = 'in-house';
+        return;
+      }
       if (!canLeave()) {
         node('jmEnvironment').value = selectedEnvironment();
         return;
@@ -470,7 +516,10 @@
     }
     const isAdministrator = () => Boolean(root.BrowserSession?.hasRole?.('administrator'));
     const canManageJudges = () => isAdministrator() || Boolean(root.BrowserSession?.hasRole?.('judging-coordinator'));
+    const isEventCoordinatorSetupOnly = () => Boolean(root.BrowserSession?.hasRole?.('event-coordinator')) &&
+      !canManageJudges();
     function selectedEnvironment() {
+      if (isEventCoordinatorSetupOnly()) return 'in-house';
       const current = new URL(root.location?.href || 'http://localhost/tournament-management/');
       return current.searchParams.get('judgeEnvironment') ||
         (current.searchParams.has('simulationWorkspaceId') ? 'simulation' : 'live');
@@ -483,10 +532,13 @@
     }
     function updateEnvironmentControls(status) {
       const administrator = isAdministrator(), manager = canManageJudges();
+      const setupOnly = isEventCoordinatorSetupOnly();
       const environment = selectedEnvironment();
       environmentStatus = status;
       featureStatus = status.inHouseFeature || { enabled: true, approvalRequired: false, revision: 0 };
-      node('jmEnvironmentControls').hidden = !manager;
+      node('jmEnvironmentControls').hidden = !manager && !setupOnly;
+      node('jmEnvironment').hidden = setupOnly;
+      node('jmEventCoordinatorEnvironment').hidden = !setupOnly;
       node('jmEnvironment').value = environment;
       node('jmSimulationDateLabel').hidden = !administrator || environment !== 'simulation' || status.simulationConfigured;
       node('jmSimulationJudgeCountLabel').hidden = !administrator || environment !== 'simulation' || status.simulationConfigured;
@@ -494,13 +546,16 @@
       node('jmSimulationDelete').hidden = !administrator || environment !== 'simulation' || !status.simulationConfigured;
       node('jmSimulationDelete').disabled = busy;
       node('jmInHouseFeatureControls').hidden = !administrator;
-      node('jmInHouseFeatureStatus').textContent = !featureStatus.enabled
-        ? 'In-House functionality is disabled. Enabling it requires a fresh roster approval.'
+      const featureStatusNode = node('jmInHouseFeatureStatus');
+      featureStatusNode.textContent = !featureStatus.enabled
+        ? 'In-House disabled'
         : featureStatus.approvalRequired
-          ? 'In-House functionality is enabled, but the roster must be approved before use.'
-          : 'In-House functionality is enabled. Disabling it will require a fresh roster approval before reuse.';
+          ? 'In-House enabled - approval required'
+          : 'In-House enabled';
+      featureStatusNode.setAttribute('data-state', !featureStatus.enabled
+        ? 'disabled' : featureStatus.approvalRequired ? 'approval-required' : 'enabled');
       node('jmInHouseFeatureToggle').textContent = featureStatus.enabled
-        ? 'Disable In-House Functionality' : 'Enable In-House Functionality';
+        ? 'Disable In-House' : 'Enable In-House';
       node('jmInHouseFeatureToggle').disabled = busy;
       if (!node('jmSimulationDate').value) node('jmSimulationDate').value = new Date().toISOString().slice(0, 10);
       if (!node('jmSimulationJudgeCount').value) node('jmSimulationJudgeCount').value = '180';
@@ -535,7 +590,17 @@
         ? target.value === '' ? '' : target.value === 'true'
         : target.value;
     }
-    node('jmFilter').addEventListener('click', render);
+    node('jmSearch').addEventListener('input', render);
+    for (const id of judgeFilterIds) node(id).addEventListener('change', render);
+    node('jmClearFilters').addEventListener('click', () => {
+      node('jmSearch').value = '';
+      for (const id of judgeFilterIds) {
+        node(id).value = '';
+        const details = node(id).closest?.('details');
+        if (details) details.open = false;
+      }
+      render();
+    });
     for (const section of ['Testing', 'Eligibility', 'Experience']) {
       node(`jm${section}Search`).addEventListener('input', render);
       node(`jm${section}Clear`).addEventListener('click', () => {

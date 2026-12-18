@@ -145,14 +145,14 @@ test('only an Administrator can enable In-House functionality and the setting re
   });
   await workspace.load();
   assert.equal(node('jmInHouseFeatureControls').hidden, false);
-  assert.equal(node('jmInHouseFeatureToggle').textContent, 'Enable In-House Functionality');
+  assert.equal(node('jmInHouseFeatureToggle').textContent, 'Enable In-House');
 
   await node('jmInHouseFeatureToggle').handlers.click();
   const update = calls.find((call) => call.url === '/api/in-house-judge-feature');
   assert.equal(update.options.method, 'PUT');
   assert.deepEqual(JSON.parse(update.options.body), { enabled: true, revision: 0 });
   assert.equal(node('jmInHouseFeatureStatus').textContent,
-    'In-House functionality is enabled, but the roster must be approved before use.');
+    'In-House enabled - approval required');
   assert.match(node('jmNotice').textContent, /Approve the current roster/);
 });
 
@@ -212,7 +212,7 @@ test('In-House roster approval is managed once from Judge Management', async (t)
         return { approved: true };
       }
       return approved
-        ? { ...state, inHouseApproval: { approved: true, message: 'Approved by studio-coordinator.' } }
+        ? { ...state, inHouseApproval: { approved: true, approvedBy: 'studio-coordinator', message: 'Approved by studio-coordinator.' } }
         : state;
     }
   });
@@ -221,15 +221,15 @@ test('In-House roster approval is managed once from Judge Management', async (t)
   assert.equal(node('jmInHouseApproval').hidden, false);
   assert.equal(node('navJudgeExperience').hidden, true);
   assert.equal(node('jmExperience').hidden, true);
-  assert.equal(node('jmInHouseExperienceNotice').hidden, false);
-  assert.equal(node('jmInHouseApprovalStatus').textContent, 'Approve the shared roster before using it.');
+  assert.equal(node('jmDataSource').hidden, true);
+  assert.equal(node('jmInHouseApprovalStatus').textContent, 'Approval required');
   assert.equal(node('jmApproveInHouseDb').disabled, false);
 
   await node('jmApproveInHouseDb').handlers.click();
   const approvalRequest = calls.find((call) => call.url === '/api/judge-management/approval');
   assert.equal(approvalRequest.options.method, 'POST');
   assert.deepEqual(JSON.parse(approvalRequest.options.body), { revision: 4 });
-  assert.equal(node('jmInHouseApprovalStatus').textContent, 'Approved by studio-coordinator.');
+  assert.equal(node('jmInHouseApprovalStatus').textContent, 'Approved by studio-coordinator');
   assert.equal(node('jmApproveInHouseDb').disabled, true);
 
   node('jmBody').handlers.click({ target: { closest: () => ({ getAttribute: () => '1' }) } });
@@ -240,12 +240,65 @@ test('In-House roster approval is managed once from Judge Management', async (t)
   assert.equal(Object.hasOwn(JSON.parse(savedJudge.options.body), 'experience'), false);
 });
 
+test('Event Coordinators see only the In-House roster setup and import controls', async () => {
+  const previousSession = global.BrowserSession;
+  global.BrowserSession = { hasRole: (role) => role === 'event-coordinator' };
+  try {
+    const nodes = new Map(), calls = [];
+    const node = (id) => {
+      if (!nodes.has(id)) nodes.set(id, {
+        value: '', innerHTML: '', textContent: '', handlers: {}, files: [], disabled: false,
+        hidden: false, attributes: {}, addEventListener(name, fn) { this.handlers[name] = fn; },
+        setAttribute(name, value) { this.attributes[name] = value; }, querySelectorAll() { return []; }
+      });
+      return nodes.get(id);
+    };
+    const judge = {
+      id: 1, associationId: 'EC-1', firstName: 'Event', lastName: 'Judge',
+      school: 'Studio', rank: 'D1', certification: 'UNCERTIFIED', expiration: '', status: 'Active'
+    };
+    const state = {
+      asOf: '2026-12-07', revision: 3, aliases: defaults, ranks: judgeRankOptions(),
+      certificationLevels: certificationLevels(), judges: [judge], tests: [{ judgeId: 1 }],
+      experience: [{ judgeId: 1 }], eligibility: [{ judgeId: 1 }],
+      certificationHistory: [{ judgeId: 1 }], manualJudgeEntryAllowed: true,
+      judgeEnvironment: 'in-house', inHouseApproval: { status: 'empty', approved: false }
+    };
+    const workspace = create({
+      document: { getElementById: node }, confirm: () => true,
+      request: async (url, options) => {
+        calls.push({ url, options });
+        return url === '/api/judge-management-environment'
+          ? { inHouseConfigured: true, inHouseFeature: { enabled: true, approvalRequired: true, revision: 2 } }
+          : state;
+      }
+    });
+    await workspace.load();
+    assert.equal(node('jmEnvironmentControls').hidden, false);
+    assert.equal(node('jmEnvironment').hidden, true);
+    assert.equal(node('jmEnvironment').value, 'in-house');
+    assert.equal(node('jmEventCoordinatorEnvironment').hidden, false);
+    assert.equal(node('jmImportJudges').hidden, false);
+    assert.equal(node('jmAddJudge').hidden, true);
+    assert.equal(node('jmDelete').hidden, true);
+    assert.equal(node('jmDatabaseMaintenance').hidden, true);
+    assert.equal(node('jmResetDatabase').hidden, true);
+    assert.equal(node('jmApproveInHouseDb').hidden, true);
+    assert.equal(node('jmInHouseApprovalStatus').textContent, 'Roster empty - import judges before approval');
+    assert.match(node('jmBody').innerHTML, /Import-only/);
+    assert.doesNotMatch(node('jmBody').innerHTML, /data-jm-edit=/);
+  } finally {
+    if (previousSession === undefined) delete global.BrowserSession;
+    else global.BrowserSession = previousSession;
+  }
+});
+
 test('Judge pool selector uses event-type labels and aligns its control row', () => {
   const fs = require('node:fs'), path = require('node:path');
   const html = fs.readFileSync(path.join(__dirname, '..', 'tournament-management', 'index.html'), 'utf8');
   assert.match(html, /<label>Judge DB<select id="jmEnvironment"><option value="live">Tournament<\/option><option value="in-house">In-House<\/option><option value="simulation">Simulation<\/option><\/select><\/label>/);
   assert.match(html, /id="jmEnvironmentControls" class="jm-toolbar jm-environment-toolbar"/);
-  assert.match(html, /#judgeManagementView \.jm-environment-toolbar \{ align-items: flex-start; \}/);
+  assert.match(html, /#judgeManagementView \.jm-environment-toolbar \{ align-items: flex-start; margin-bottom: 8px; \}/);
   assert.doesNotMatch(html, /id="jmEnvironmentStatus"/);
   assert.match(html, /#judgeManagementView \.jm-environment-toolbar\[hidden\],[\s\S]*?#judgeManagementView \.jm-environment-toolbar > \[hidden\] \{ display: none; \}/);
 });
@@ -272,9 +325,23 @@ test('Live Judge Management leaves trusted roster import to Event Setup', async 
   assert.match(html, /id="jmDataSource"/);
   const judgeList = html.match(/<section id="jmJudges" hidden>([\s\S]*?)<\/section>/)?.[1] || '';
   assert.ok(judgeList.indexOf('id="jmDelete"') < judgeList.indexOf('<div class="table-wrap">'), 'selected actions are above the judge list');
-  assert.ok(judgeList.indexOf('id="jmResetDatabase"') > judgeList.indexOf('id="jmDataSource"') &&
-    judgeList.indexOf('id="jmResetDatabase"') < judgeList.indexOf('id="jmFilter"'), 'database reset is visible above filters and the judge list');
-  assert.match(judgeList, /class="jm-danger-actions"[\s\S]*id="jmResetDatabase"[\s\S]*<\/div>/);
+  const maintenance = judgeList.match(/<details id="jmDatabaseMaintenance" class="jm-database-maintenance">[\s\S]*?<\/details>/)?.[0] || '';
+  assert.match(maintenance, /<summary>Database maintenance<\/summary>[\s\S]*id="jmResetDatabase"/);
+  assert.doesNotMatch(maintenance.match(/^<details[^>]*>/)?.[0] || '', /\bopen\b/,
+    'database reset details are collapsed by default');
+  assert.ok(judgeList.indexOf('id="jmDatabaseMaintenance"') > judgeList.indexOf('id="jmDataSource"') &&
+    judgeList.indexOf('id="jmResetDatabase"') < judgeList.indexOf('id="jmClearFilters"'), 'database reset is visible above filters and the judge list');
+  assert.match(html, /#judgeManagementView #jmJudges > \.jm-panel \{ padding: 8px 10px; margin-bottom: 8px; \}/);
+  assert.match(html, /class="jm-in-house-status-row"/);
+  assert.match(html, /#judgeManagementView \.jm-database-maintenance \{ width: fit-content; max-width: 100%;/);
+  assert.match(html, /<th scope="col">School <details class="db-column-filter"[\s\S]*?id="jmFilterSchool"/);
+  assert.match(html, /<th scope="col">Certification <details class="db-column-filter"[\s\S]*?id="jmFilterCertification"/);
+  assert.match(html, /<th scope="col">Expiration <details class="db-column-filter"[\s\S]*?id="jmFilterExpiration"/);
+  assert.match(html, /<th scope="col">Status <details class="db-column-filter"[\s\S]*?id="jmFilterStatus"/);
+  assert.match(html, /data-help-source="In-House roster approval" data-help-for="judge-management"/);
+  assert.match(html, /data-help-source="Database maintenance" data-help-for="judge-management"/);
+  const judgeManagementJs = fs.readFileSync(path.join(__dirname, '..', 'tournament-management', 'judge-management.js'), 'utf8');
+  assert.match(judgeManagementJs, /Type CLEAR ALL JUDGES to continue/);
 
   const nodes = new Map(), calls = [];
   const node = (id) => {
@@ -305,6 +372,7 @@ test('Live Judge Management leaves trusted roster import to Event Setup', async 
   assert.equal(calls.some((call) => call.url === '/api/judge-management-import'), false);
   assert.equal(node('jmDataSource').textContent, 'Import target: Tournament judge pool.');
   assert.equal(node('jmDelete').hidden, true);
+  assert.equal(node('jmDatabaseMaintenance').hidden, true);
   assert.equal(node('jmResetDatabase').hidden, true);
   assert.equal(calls.some((call) => call.url === '/api/judge-management/delete'), false);
   assert.equal(calls.some((call) => call.url === '/api/judge-management/reset'), false);
@@ -452,9 +520,11 @@ test('judge workspace saves, protects unsaved edits, filters, escapes and surfac
     } });
   await workspace.load();
   assert.match(node('jmBody').innerHTML, /&lt;Smith&gt;/);
-  node('jmSearch').value = 'nobody'; node('jmFilter').handlers.click();
+  node('jmSearch').value = 'nobody'; node('jmSearch').handlers.input();
   assert.match(node('jmBody').innerHTML, /No matching judges/);
-  node('jmSearch').value = ''; node('jmFilter').handlers.click();
+  node('jmClearFilters').handlers.click();
+  assert.match(node('jmBody').innerHTML, /&lt;Smith&gt;/);
+  assert.equal(node('jmClearFilters').disabled, true);
   workspace.begin('judge-management');
   node('jm-associationId').value = 'ID2';
   node('jm-firstName').value = 'John';
@@ -544,7 +614,7 @@ test('judge expiration filters and award defaults follow the server evaluation d
   await workspace.load();
   assert.match(node('jmEligibilityBody').innerHTML, /value="2040-01-15"/);
   node('jmFilterExpiration').value = '30';
-  node('jmFilter').handlers.click();
+  node('jmFilterExpiration').handlers.change();
   assert.match(node('jmBody').innerHTML, /SIM-1/);
   state.asOf = '2039-01-15';
   await workspace.load();
