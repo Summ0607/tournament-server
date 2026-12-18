@@ -164,12 +164,13 @@ test('coordinator review CSV merges phase priorities and availability with stale
   assert.equal(stale.status, 409);
 });
 
-test('default 180-member directory respects P1 rank limits and two-SK/TK targets when sizing rings', async (t) => {
+test('default 180-member directory respects the P1 Corner floor and two-SK/TK targets when sizing rings', async (t) => {
   const { request } = await setup(t);
   const response = await request(url);
   assert.equal(response.status, 200);
   const data = response.data;
   assert.equal(data.judges.length, 180);
+  assert.ok(data.judges.every((judge) => judge.p1SamDanCompetitor === false));
   assert.deepEqual(data.judgeRanks.find((rank) => rank.code === 'D1'), { code: 'D1', label: 'Cho Dan' });
   assert.ok(data.judges.every((judge) => !Object.hasOwn(judge, 'dateOfBirth')));
   assert.equal(data.judges.filter((judge) => judge.roles.center).length, 55);
@@ -183,7 +184,7 @@ test('default 180-member directory respects P1 rank limits and two-SK/TK targets
       revision: data.revision, sourceRevision: data.sourceRevision, phase: draft
     });
     assert.equal(result.status, 200);
-    const expectedRings = Math.min(count, 8);
+    const expectedRings = count;
     assert.equal(result.data.operatingRings, expectedRings);
     const used = Object.values(result.data.assignments).flatMap((ring) => Object.values(ring).flat());
     assert.equal(new Set(used).size, used.length);
@@ -194,7 +195,7 @@ test('default 180-member directory respects P1 rank limits and two-SK/TK targets
       assert.equal(ring.corner.length, 4);
       assert.equal(ring.sktk.length, 2);
       assert.ok(ring.center.every((id) => /^D[3-8]$/.test(data.judges.find((judge) => judge.id === id).rank)));
-      assert.ok(ring.corner.every((id) => /^D[3-8]$/.test(data.judges.find((judge) => judge.id === id).rank)));
+      assert.ok(ring.corner.every((id) => /^D[2-8]$/.test(data.judges.find((judge) => judge.id === id).rank)));
     }
   }
   const other = await request('/judge-assignments?eventName=B');
@@ -287,7 +288,7 @@ test('ring judge plan slices are read-only and preserve the saved qualification 
     phases: { P1: draft, P2: data.phases.P2 }
   });
 
-  test('live assignments require Judging Coordinator approval and restrict approved edits to that role', async (t) => {
+  test('live assignments allow Administrators and Judging Coordinators to approve and amend approved plans', async (t) => {
     const { request } = await setup(t);
     const data = (await request(url)).data;
     const center = data.judges.find((judge) => judge.roles.center);
@@ -313,12 +314,11 @@ test('ring judge plan slices are read-only and preserve the saved qualification 
       phases: proposal.data.phases
     };
     assert.equal((await request(url, 'PUT', proposalBody, 'event-coordinator')).status, 403);
-    assert.equal((await request(url, 'PUT', proposalBody, 'administrator')).status, 403);
 
-    const approved = await request(url, 'PUT', proposalBody, 'judging-coordinator', 'judge-one');
+    const approved = await request(url, 'PUT', proposalBody, 'administrator', 'admin-one');
     assert.equal(approved.status, 200);
     assert.equal(approved.data.approvalStatus, 'approved');
-    assert.equal(approved.data.approvedBy, 'judge-one');
+    assert.equal(approved.data.approvedBy, 'admin-one');
     assert.ok(Number.isFinite(Date.parse(approved.data.approvedAt)));
     assert.equal(approved.data.submittedBy, 'event-proposer');
     assert.equal((await request(`/rings/${draft.rings[0]}/judge-plan?eventName=A&phase=P1`)).status, 200);
@@ -340,12 +340,23 @@ test('ring judge plan slices are read-only and preserve the saved qualification 
     const amended = await request(url, 'PUT', {
       ...approvedBody,
       phases: amendedPhases
-    }, 'judging-coordinator', 'judge-two');
+    }, 'administrator', 'admin-two');
     assert.equal(amended.status, 200);
     assert.equal(amended.data.approvalStatus, 'approved');
-    assert.equal(amended.data.approvedBy, 'judge-two');
+    assert.equal(amended.data.approvedBy, 'admin-two');
     assert.ok(Number.isFinite(Date.parse(amended.data.approvedAt)));
     assert.equal((await request(`/rings/${draft.rings[0]}/judge-plan?eventName=A&phase=P1`)).status, 200);
+
+    const coordinatorAmendment = structuredClone(amended.data.phases);
+    coordinatorAmendment.P2.discipline = 'gup';
+    const coordinatorApproved = await request(url, 'PUT', {
+      revision: amended.data.revision,
+      sourceRevision: amended.data.sourceRevision,
+      phases: coordinatorAmendment
+    }, 'judging-coordinator', 'judge-two');
+    assert.equal(coordinatorApproved.status, 200);
+    assert.equal(coordinatorApproved.data.approvalStatus, 'approved');
+    assert.equal(coordinatorApproved.data.approvedBy, 'judge-two');
   });
 
   test('simulation assignment plans do not require approval', async (t) => {
@@ -559,6 +570,23 @@ test('Gup competitors who volunteer for SK/TK are unavailable only in Gup phases
   });
   assert.equal(rejectedInHouse.status, 400);
   assert.match(rejectedInHouse.data.error, /competing in this phase/);
+
+  const eligibilityDb = new sqlite3.Database(eventFile);
+  try {
+    await run(eligibilityDb, 'UPDATE competitors SET individualCompetitionOptIn=0 WHERE id=1');
+  } finally { await new Promise((resolve, reject) => eligibilityDb.close(error => error ? reject(error) : resolve())); }
+  data = (await request(url)).data;
+  const teamOnlyCandidate = data.judges.find((judge) => judge.id === member.associationId);
+  assert.equal(teamOnlyCandidate.individualCompetitionOptIn, false);
+  const teamOnlyBlackBeltPhase = phase(data, [teamOnlyCandidate.id], 'black-belt', 1);
+  const teamOnlyGupPhase = phase(data, [teamOnlyCandidate.id], 'gup', 1);
+  result = await request(url, 'PUT', {
+    revision: data.revision, sourceRevision: data.sourceRevision,
+    phases: { P1: teamOnlyBlackBeltPhase, P2: teamOnlyGupPhase }
+  });
+  assert.equal(result.status, 200, 'a team-only competitor may be available for both individual phases');
+  assert.deepEqual(result.data.phases.P1.available, [teamOnlyCandidate.id]);
+  assert.deepEqual(result.data.phases.P2.available, [teamOnlyCandidate.id]);
 });
 
 test('In-House competitor approval adds only to Ring Judges and never assigns uncertified competitors', async (t) => {
@@ -660,17 +688,21 @@ test('date-based rank, age, expiration and identity issues block assignments wit
   assert.equal(cdb.roles.sktk, true);
 });
 
-test('P1 requires Sam Dan or higher for Center and Corner, while qualified lower ranks may serve SK/TK', async (t) => {
-  const { request } = await setup(t);
+test('P1 keeps Center at D3+ and lowers the Corner floor to D2 only without an individual D3 competitor', async (t) => {
+  const { request, eventFile } = await setup(t);
   let data = (await request(url)).data;
-  for (const rank of ['D1', 'D2']) {
-    const qualified = { rank, sources: [], roles: { center: true, corner: true, sktk: true } };
-    assert.equal(canServe(qualified, { discipline: 'black-belt' }, 'center', 'P1'), false);
-    assert.equal(canServe(qualified, { discipline: 'black-belt' }, 'corner', 'P1'), false);
-    assert.equal(canServe(qualified, { discipline: 'black-belt' }, 'sktk', 'P1'), true);
-    assert.equal(canServe(qualified, { discipline: 'gup' }, 'corner', 'P2'), true);
+  const choDan = { rank: 'D1', p1SamDanCompetitor: false, sources: [], roles: { center: true, corner: true, sktk: true } };
+  const eDanWithoutSamDans = { rank: 'D2', p1SamDanCompetitor: false, sources: [], roles: { center: true, corner: true, sktk: true } };
+  const eDanWithSamDans = { ...eDanWithoutSamDans, p1SamDanCompetitor: true };
+  assert.equal(canServe(choDan, { discipline: 'black-belt' }, 'corner', 'P1'), false);
+  assert.equal(canServe(eDanWithoutSamDans, { discipline: 'black-belt' }, 'corner', 'P1'), true);
+  assert.equal(canServe(eDanWithSamDans, { discipline: 'black-belt' }, 'corner', 'P1'), false);
+  for (const judge of [choDan, eDanWithoutSamDans, eDanWithSamDans]) {
+    assert.equal(canServe(judge, { discipline: 'black-belt' }, 'center', 'P1'), false);
+    assert.equal(canServe(judge, { discipline: 'black-belt' }, 'sktk', 'P1'), true);
+    assert.equal(canServe(judge, { discipline: 'gup' }, 'corner', 'P2'), true);
   }
-  const lowRankCenter = { id: 'LOW-CENTER', rank: 'D2', sources: ['volunteer'],
+  const lowRankCenter = { id: 'LOW-CENTER', rank: 'D2', p1SamDanCompetitor: false, sources: ['volunteer'],
     roles: { center: true, corner: true, sktk: true } };
   assert.throws(() => validatePhase({
     discipline: 'black-belt', rings: ['A1'], available: ['LOW-CENTER'], arbitrators: [],
@@ -683,15 +715,57 @@ test('P1 requires Sam Dan or higher for Center and Corner, while qualified lower
     assert.ok(judge, `expected a ${rank} Corner judge eligible for SK/TK`);
     return judge;
   });
-  for (const judge of restricted) {
-    const p1 = phase(data, [judge.id], 'black-belt', 1);
-    p1.assignments = { A1: { center: [], corner: [judge.id], sktk: [] } };
-    const rejected = await request(url, 'PUT', {
-      revision: data.revision, sourceRevision: data.sourceRevision, approvalAction: 'submit',
-      phases: { P1: p1, P2: data.phases.P2 }
-    });
-    assert.equal(rejected.status, 400, `${judge.rank} cannot fill a Black Belt Corner position`);
-  }
+  assert.equal(restricted.find((judge) => judge.rank === 'D2').p1SamDanCompetitor, false);
+  const choDanCandidate = restricted.find((judge) => judge.rank === 'D1');
+  const eDanCandidate = restricted.find((judge) => judge.rank === 'D2');
+  const choDanPhase = phase(data, [choDanCandidate.id], 'black-belt', 1);
+  choDanPhase.assignments = { A1: { center: [], corner: [choDanCandidate.id], sktk: [] } };
+  const rejectedChoDan = await request(url, 'PUT', {
+    revision: data.revision, sourceRevision: data.sourceRevision,
+    phases: { P1: choDanPhase, P2: data.phases.P2 }
+  });
+  assert.equal(rejectedChoDan.status, 400, 'Cho Dan remains below the P1 Corner floor');
+
+  const eDanPhase = phase(data, [eDanCandidate.id], 'black-belt', 1);
+  eDanPhase.assignments = { A1: { center: [], corner: [eDanCandidate.id], sktk: [] } };
+  const eDanAllowed = await request(url, 'PUT', {
+    revision: data.revision, sourceRevision: data.sourceRevision,
+    phases: { P1: eDanPhase, P2: data.phases.P2 }
+  });
+  assert.equal(eDanAllowed.status, 200, 'E Dan may corner when no individual Sam Dan competes in P1');
+
+  const rosterDb = new sqlite3.Database(eventFile);
+  try {
+    await run(rosterDb, `INSERT INTO competitors(id,firstName,lastName,associationNumber,rank,age,ageAsOf)
+      VALUES(1,'Sam','Competitor','UNMATCHED-SAM','D3',18,'2026-01-15')`);
+  } finally { await new Promise((resolve, reject) => rosterDb.close(error => error ? reject(error) : resolve())); }
+  data = (await request(url)).data;
+  assert.equal(data.judges[0].p1SamDanCompetitor, true);
+  const restrictedDan = data.judges.find((judge) => judge.id === eDanCandidate.id);
+  const restrictedPhase = phase(data, [restrictedDan.id], 'black-belt', 1);
+  restrictedPhase.assignments = { A1: { center: [], corner: [restrictedDan.id], sktk: [] } };
+  const rejectedEDan = await request(url, 'PUT', {
+    revision: data.revision, sourceRevision: data.sourceRevision,
+    phases: { P1: restrictedPhase, P2: data.phases.P2 }
+  });
+  assert.equal(rejectedEDan.status, 400, 'an individual Sam Dan keeps the Corner floor at D3');
+
+  const participationDb = new sqlite3.Database(eventFile);
+  try {
+    await run(participationDb, 'UPDATE competitors SET individualCompetitionOptIn=0 WHERE id=1');
+  } finally { await new Promise((resolve, reject) => participationDb.close(error => error ? reject(error) : resolve())); }
+  data = (await request(url)).data;
+  assert.equal(data.judges[0].p1SamDanCompetitor, false, 'team-only Sam Dans do not raise the Individual Corner floor');
+  const teamOnlyEDan = data.judges.find((judge) => judge.id === eDanCandidate.id);
+  const teamOnlyPhase = phase(data, [teamOnlyEDan.id], 'black-belt', 1);
+  teamOnlyPhase.assignments = { A1: { center: [], corner: [teamOnlyEDan.id], sktk: [] } };
+  const teamOnlyEDanAllowed = await request(url, 'PUT', {
+    revision: data.revision, sourceRevision: data.sourceRevision,
+    phases: { P1: teamOnlyPhase, P2: data.phases.P2 }
+  });
+  assert.equal(teamOnlyEDanAllowed.status, 200);
+
+  data = teamOnlyEDanAllowed.data;
   const p1 = phase(data, restricted.map((judge) => judge.id), 'black-belt', 1);
   p1.assignments = { A1: { center: [], corner: [], sktk: restricted.map((judge) => judge.id) } };
   const allowed = await request(url, 'PUT', {
@@ -811,6 +885,54 @@ test('Black Belt auto-assignment targets two SK/TKs and falls back to one when n
     [...centerJudges, ...cornerJudges, ...scorekeepers.slice(0, 3)], ['A1', 'A2'], 'black-belt');
   assert.equal(mixed.operatingRings, 2);
   assert.deepEqual(['A1', 'A2'].map((ring) => mixed.assignments[ring].sktk.length).sort(), [1, 2]);
+});
+
+test('Black Belt auto-assignment maximizes minimum-staffed rings before filling SK/TK targets', () => {
+  const centers = Array.from({ length: 3 }, (_, index) => ({
+    id: `center-${index}`, certification: 'REGIONAL',
+    roles: { center: true, corner: false, sktk: false }
+  }));
+  const corners = Array.from({ length: 12 }, (_, index) => ({
+    id: `corner-${index}`, certification: 'CORNER',
+    roles: { center: false, corner: true, sktk: false }
+  }));
+  const scorekeepers = Array.from({ length: 4 }, (_, index) => ({
+    id: `sktk-${index}`, certification: 'SK_TK',
+    roles: { center: false, corner: false, sktk: true }
+  }));
+
+  const result = autoAssign([...centers, ...corners, ...scorekeepers], ['A1', 'A2', 'B1'], 'black-belt');
+
+  assert.equal(result.operatingRings, 3);
+  for (const ring of Object.values(result.assignments)) {
+    assert.equal(ring.center.length, 1);
+    assert.equal(ring.corner.length, 4);
+    assert.ok(ring.sktk.length >= 1);
+  }
+  assert.deepEqual(['A1', 'A2', 'B1'].map((ring) => result.assignments[ring].sktk.length).sort(), [1, 1, 2]);
+});
+
+test('Black Belt auto-assignment staffs only the resource-supported rings when all rings are selected', () => {
+  const centers = Array.from({ length: 3 }, (_, index) => ({
+    id: `center-${index}`, roles: { center: true, corner: false, sktk: false }
+  }));
+  const corners = Array.from({ length: 12 }, (_, index) => ({
+    id: `corner-${index}`, roles: { center: false, corner: true, sktk: false }
+  }));
+  const scorekeepers = Array.from({ length: 3 }, (_, index) => ({
+    id: `sktk-${index}`, roles: { center: false, corner: false, sktk: true }
+  }));
+  const rings = ['A1', 'A2', 'B1', 'B2'];
+
+  const result = autoAssign([...centers, ...corners, ...scorekeepers], rings, 'black-belt');
+
+  assert.equal(result.operatingRings, 3);
+  for (const ring of rings.slice(0, 3)) {
+    assert.equal(result.assignments[ring].center.length, 1);
+    assert.equal(result.assignments[ring].corner.length, 4);
+    assert.equal(result.assignments[ring].sktk.length, 1);
+  }
+  assert.deepEqual(result.assignments.B2, { center: [], corner: [], sktk: [] });
 });
 
 test('Gup auto-assignment targets two SK/TKs with one as fallback', () => {

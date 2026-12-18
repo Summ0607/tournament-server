@@ -5,9 +5,13 @@ const minimums = (discipline) => ({
 const preferred = { center: 1, corner: 4, sktk: 2 };
 const maximums = () => ({ ...preferred });
 const certificationPriority = { SK_TK: 3, CORNER: 2, REGIONAL: 1, INTERNATIONAL: 0 };
-function roleAllowedForDiscipline(judge, _discipline, role, phaseName = 'P1') {
+function roleAllowedForDiscipline(judge, discipline, role, phaseName = 'P1') {
   const rank = String(judge?.rank || '').trim().toUpperCase();
-  return !(phaseName === 'P1' && ['center', 'corner'].includes(role) && !/^D[3-8]$/.test(rank));
+  if (phaseName !== 'P1' || !['center', 'corner'].includes(role)) return true;
+  const minimumDan = role === 'corner' && discipline === 'black-belt' &&
+    judge?.p1SamDanCompetitor === false ? 2 : 3;
+  const match = /^D([1-8])$/.exec(rank);
+  return Boolean(match && Number(match[1]) >= minimumDan);
 }
 function validGupRing(assignment) {
   return Array.isArray(assignment?.center) && assignment.center.length === 1 &&
@@ -105,17 +109,7 @@ function autoAssign(judges, rings, discipline) {
       }
     }
   };
-  const plans = [];
-  if (discipline === 'black-belt' || discipline === 'gup') {
-    const preferredPlan = plan(judges, rings, preferred);
-    plans.push(preferredPlan);
-    const preferredUsed = new Set(preferredPlan.selected.assignments.map(({ judge }) => judge.id));
-    const remainingJudges = judges.filter((judge) => !preferredUsed.has(judge.id));
-    const remainingRings = rings.filter((ring) => !preferredPlan.operating.includes(ring));
-    plans.push(plan(remainingJudges, remainingRings, minimum));
-  } else {
-    plans.push(plan(judges, rings, minimum));
-  }
+  const plans = [plan(judges, rings, minimum)];
   const assignments = Object.fromEntries(rings.map((ring) => [ring, { center: [], corner: [], sktk: [] }]));
   const used = new Set();
   for (const assignmentPlan of plans) {

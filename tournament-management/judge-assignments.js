@@ -32,15 +32,22 @@
     }
     const competitionDiscipline = (judge) => {
       if (!judge.sources.includes('competitor')) return '';
+      if (judge.individualCompetitionOptIn === 0 || judge.individualCompetitionOptIn === false ||
+          judge.individualCompetitionOptIn === '0') return '';
       const rank = String(judge.rank || '').trim().toUpperCase();
       if (/^D[1-8]$/.test(rank)) return 'black-belt';
       if (/^(?:G(?:10|[1-9])|CDB)$/.test(rank)) return 'gup';
       return '';
     };
     const competingInPhase = (judge, draft) => competitionDiscipline(judge) === draft.discipline;
-    const eligible = (judge, role, draft) => !(phase === 'P1' && ['center', 'corner'].includes(role) &&
-      !/^D[3-8]$/.test(String(judge.rank || '').trim().toUpperCase())) &&
-      judge.roles[role] && !competingInPhase(judge, draft);
+    const eligible = (judge, role, draft) => {
+      const rank = /^D([1-8])$/.exec(String(judge.rank || '').trim().toUpperCase());
+      const minimumDan = role === 'corner' && draft.discipline === 'black-belt' &&
+        judge.p1SamDanCompetitor === false ? 2 : 3;
+      const rankAllowed = phase !== 'P1' || !['center', 'corner'].includes(role) ||
+        Boolean(rank && Number(rank[1]) >= minimumDan);
+      return rankAllowed && judge.roles[role] && !competingInPhase(judge, draft);
+    };
     const findAssignmentPosition = (id, draft) => {
       for (const ring of draft.rings) {
         for (const role of roles) {
@@ -188,6 +195,7 @@
         node('jaStaffingStatus').textContent = '';
         node('jaApprovalState').textContent = '';
         node('jaAvailabilityPanel').innerHTML = '<p class="ja-empty">No judge list is loaded.</p>';
+        node('jaArbitratorPlanning').innerHTML = '<p class="ja-empty">No judge list is loaded.</p>';
         node('jaRingPlanning').innerHTML = '<p class="ja-empty">No tournament rings are loaded.</p>';
         return;
       }
@@ -237,7 +245,7 @@
       node('jaBuildHint').textContent = !draft.rings.length ? 'Select at least one ring to build assignments.'
         : !draft.available.length ? `Mark at least one judge available for ${phase} to build assignments.`
           : phase === 'P1' && draft.discipline === 'black-belt'
-            ? 'P1 auto-assignment targets one Center, four Corners and two SK/TKs per ring; it falls back to one SK/TK if needed.'
+            ? 'Auto-assignment staffs as many rings as possible with one qualified SK/TK, then adds a second where available.'
           : phase === 'P2' ? 'P2 auto-assignment prioritizes judges not used at their highest role in P1, then favors lower certifications.' : '';
       const person = (id) => byId.has(id) ? `${byId.get(id).name} (${byId.get(id).associationId})` : `Missing member: ${id}`;
       const assignedPerson = (id) => {
@@ -299,15 +307,7 @@
             ${ring[role].length < limits[role] ? `<p class="ja-drop-zone" data-ja-role-target data-ring="${esc(ringId)}" data-role="${role}">Drop an available judge here to add to ${labels[role]}.</p>` : ''}
           </fieldset>`).join('')}</article>`;
       }).join('');
-      node('jaRingPlanning').innerHTML = `<div class="ja-ring-selection">
-        <h4>Select tournament rings</h4>
-        <button type="button" data-ja-all-rings ${disabled}>Select all rings</button>
-        <button type="button" data-ja-clear-rings ${disabled}>Clear rings</button>
-        <div class="ja-ring-list">${ringChecks || '<span class="ja-empty">No rings available for this tournament.</span>'}</div>
-      </div>
-      ${draft.rings.length ? `<div class="ja-grid">${ringCards}</div>` :
-        '<p class="ja-empty">Select rings above to assign judges.</p>'}
-        <section class="ja-arbitrator-section"><h4>Arbitrator reserves (${draft.arbitrators.length})</h4>
+      node('jaArbitratorPlanning').innerHTML = `<section class="ja-arbitrator-section"><h4>Arbitrator reserves (${draft.arbitrators.length})</h4>
         <div class="ja-arbitrator-reserves">${draft.arbitrators.map((id) =>
           `<p class="ja-arbitrator-reserve">${esc(person(id))} <button type="button" data-ja-unarb="${esc(id)}" aria-label="Remove ${esc(person(id))} from arbitrator reserves" ${disabled}>Remove</button></p>`).join('')}</div>
         <details id="jaArbitrators"${arbitratorsOpen ? ' open' : ''}><summary>Add or remove arbitrator reservations</summary>
@@ -316,6 +316,14 @@
           draft.available.includes(judge.id) && !used.has(judge.id) && eligible(judge, 'arbitrator', draft)).map((judge, index) =>
           `<label><input id="jaArbitrator-${index}" type="checkbox" data-ja-arbitrator="${esc(judge.id)}" ${draft.arbitrators.includes(judge.id) ? 'checked' : ''} ${disabled}> ${esc(judge.name)} (${esc(judge.associationId)}; ${esc(judge.certification)})</label>`).join('') ||
           '<p>No eligible available officials. Confirm availability or remove ring assignments to reserve someone.</p>'}</div></details></section>`;
+      node('jaRingPlanning').innerHTML = `<div class="ja-ring-selection">
+        <h4>Select tournament rings</h4>
+        <button type="button" data-ja-all-rings ${disabled}>Select all rings</button>
+        <button type="button" data-ja-clear-rings ${disabled}>Clear rings</button>
+        <div class="ja-ring-list">${ringChecks || '<span class="ja-empty">No rings available for this tournament.</span>'}</div>
+      </div>
+      ${draft.rings.length ? `<div class="ja-grid">${ringCards}</div>` :
+        '<p class="ja-empty">Select rings above to assign judges.</p>'}`;
       if (node('jaAvailabilityList')) node('jaAvailabilityList').scrollTop = availabilityScroll;
       if (node('jaArbitratorList')) node('jaArbitratorList').scrollTop = arbitratorsScroll;
       if (focused?.startsWith('ja')) node(focused)?.focus?.({ preventScroll: true });
