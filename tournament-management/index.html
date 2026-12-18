@@ -270,7 +270,7 @@
     #judgeAssignmentsView .ja-assigned-official[draggable="true"]:active, #judgeAssignmentsView .ja-roster-table tr[data-ja-candidate][draggable="true"]:active { cursor: grabbing; }
     #judgeAssignmentsView .ja-drop-target { outline: 2px solid #477faf; outline-offset: -2px; background: #eaf4ff; }
     #judgeAssignmentsView button[data-ja-unarb] { min-height: 22px !important; height: auto; padding: 0 4px !important; border: 1px solid #718096 !important; border-radius: 3px; background: #e8edf3; color: #1d2734; font-size: 10px; line-height: 1; white-space: nowrap; }
-    #judgeAssignmentsView .ja-arbitrator-section { margin: 6px 0 0; }
+    #judgeAssignmentsView .ja-arbitrator-section { margin: 0; }
     #judgeAssignmentsView .ja-arbitrator-section h4 { margin: 0 0 3px; font-size: .9rem; }
     #judgeAssignmentsView .ja-arbitrator-reserves { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; margin: 3px 0; }
     #judgeAssignmentsView .ja-arbitrator-reserve { display: inline-flex; align-items: center; gap: 4px; margin: 0; font-size: .82rem; line-height: 1.15; }
@@ -292,7 +292,23 @@
     #jaNotice[data-state="error"] { color: #9b1c1c; }
     #judgeManagementView .jm-toolbar, #judgeManagementView .jm-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-bottom: 12px; }
     #judgeManagementView .jm-list-actions { align-items: center; }
-    #judgeManagementView .jm-danger-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 12px; padding: 10px 12px; border: 1px solid #e6b8c0; border-radius: 6px; background: #fff6f7; }
+    #judgeManagementView .jm-database-maintenance { width: fit-content; max-width: 100%; margin: 4px 0 12px; border: 1px solid var(--line); border-radius: 5px; }
+    #judgeManagementView .jm-database-maintenance > summary { padding: 4px 8px; color: var(--text-soft); font-weight: 600; cursor: pointer; }
+    #judgeManagementView .jm-database-maintenance .jm-danger-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin: 0 6px 6px; padding: 6px 8px; border: 1px solid #e6b8c0; border-radius: 6px; background: #fff6f7; }
+    .db-list-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 8px 0; }
+    .db-list-toolbar label { display: grid; flex: 1 1 240px; max-width: 360px; min-width: 0; gap: 4px; margin: 0; }
+    .db-list-toolbar .db-search-field { flex-basis: 320px; max-width: 420px; }
+    .db-list-toolbar .db-page-size { flex: 0 1 120px; max-width: 150px; }
+    .db-list-toolbar input, .db-list-toolbar select { box-sizing: border-box; width: 100%; min-width: 0; min-height: 34px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel, #fff); color: var(--text); font: inherit; }
+    .db-list-toolbar input:focus-visible, .db-list-toolbar select:focus-visible, .db-column-filter-menu select:focus-visible { outline: 2px solid #2f66c8; outline-offset: 2px; }
+    .db-column-filter { display: inline-block; margin-left: 4px; vertical-align: middle; font-size: 11px; font-weight: 400; letter-spacing: normal; text-transform: none; }
+    .db-column-filter summary { list-style: none; padding: 2px 5px; border: 1px solid #bac7d8; border-radius: 4px; background: #fff; color: #29415f; cursor: pointer; white-space: nowrap; }
+    .db-column-filter summary::-webkit-details-marker { display: none; }
+    .db-column-filter summary:focus-visible { outline: 2px solid #2f66c8; outline-offset: 2px; }
+    .db-column-filter[data-active="true"] > summary { border-color: #7b9ac8; background: #eaf2ff; color: #1d4f91; }
+    .db-column-filter-menu { display: grid; gap: 4px; min-width: 150px; padding-top: 6px; color: var(--text); font-size: 12px; letter-spacing: normal; text-transform: none; }
+    .db-column-filter-menu label { min-width: 0; gap: 3px; color: var(--text); font-size: 11px; font-weight: 400; letter-spacing: normal; text-transform: none; }
+    .db-column-filter-menu select { box-sizing: border-box; width: 100%; min-width: 0; min-height: 30px; padding: 3px 5px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel, #fff); color: var(--text); font: inherit; }
     .db-import-primary, .db-secondary-action, .db-danger-action, .db-danger-primary { min-height: 34px; padding: 6px 10px; border: 1px solid #bac7d8; border-radius: 7px; font: inherit; font-size: 13px; line-height: 18px; font-weight: 600; cursor: pointer; }
     .db-import-primary { border-color: #2b61b3; background: #2b61b3; color: #fff; }
     .db-import-primary:hover { border-color: #204e94; background: #204e94; }
@@ -304,17 +320,28 @@
     .db-danger-primary:hover { border-color: #7f0018; background: #8f1023; }
     .db-import-primary:disabled, .db-secondary-action:disabled, .db-danger-action:disabled, .db-danger-primary:disabled { opacity: .5; cursor: default; }
     #judgeManagementView .jm-panel { border: 1px solid var(--line); background: var(--panel); border-radius: 5px; padding: 16px; margin-bottom: 14px; }
+    #judgeManagementView #jmJudges > .jm-toolbar { gap: 6px; margin-bottom: 6px; }
+    #judgeManagementView #jmJudges > .jm-note { margin: 0 0 6px; }
+    #judgeManagementView #jmJudges > .jm-panel { padding: 8px 10px; margin-bottom: 8px; }
+    #judgeManagementView #jmJudges #jmCount { margin: 4px 0; }
+    #judgeManagementView #jmJudges .jm-list-actions { margin-bottom: 6px; }
+    #judgeManagementView .jm-in-house-status-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; max-width: 960px; margin: 4px 0 12px; }
+    #judgeManagementView .jm-in-house-status-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; box-sizing: border-box; width: 100%; min-width: 0; padding: 5px 8px; border: 1px solid var(--line); border-left: 3px solid #718096; border-radius: 5px; background: #f7f9fc; }
+    #judgeManagementView #jmInHouseFeatureControls { margin: 0; }
+    #judgeManagementView #jmInHouseFeatureControls[hidden], #judgeManagementView #jmInHouseApproval[hidden] { display: none; }
+    #judgeManagementView .jm-inline-status { flex: 1 1 240px; min-width: 0; margin: 0; padding: 3px 6px; border-left: 3px solid #718096; border-radius: 3px; background: #f7f9fc; font-weight: 600; }
+    #judgeManagementView .jm-inline-status[data-state="enabled"], #judgeManagementView .jm-inline-status[data-state="approved"] { border-left-color: #2f7d32; background: #eff8ef; color: #205c24; }
+    #judgeManagementView .jm-inline-status[data-state="approval-required"],
+    #judgeManagementView .jm-inline-status[data-state="stale"] { border-left-color: #b7791f; background: #fff8e9; color: #76520c; }
+    #judgeManagementView .jm-inline-status[data-state="disabled"] { border-left-color: #718096; background: #f2f4f7; color: var(--text-soft); }
+    #judgeManagementView .jm-help-sources { display: none; }
     #csvSettingsView .csv-settings-section { border: 1px solid var(--line); border-radius: 5px; padding: 14px; margin-bottom: 16px; }
     #csvSettingsView .csv-alias-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
     #csvSettingsView .csv-alias-field { display: grid; grid-template-columns: minmax(120px, 180px) minmax(0, 1fr); align-items: center; gap: 12px; }
     #csvSettingsView .csv-alias-field input { width: 100%; min-width: 0; }
     #csvSettingsView .csv-help-source { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
     #judgeManagementView #jmInHouseApproval[hidden] { display: none; }
-    #judgeManagementView .jm-filters, #judgeManagementView .jm-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-    #judgeManagementView .jm-filters { grid-template-columns: 300px 140px 190px 220px 180px auto; justify-content: start; gap: 6px; align-items: end; }
-    #judgeManagementView .jm-filters label { min-width: 0; gap: 2px; }
-    #judgeManagementView .jm-filters input, #judgeManagementView .jm-filters select { min-width: 0; min-height: 28px; padding: 3px 6px; }
-    #judgeManagementView .jm-filters button { min-height: 28px; padding: 4px 10px; }
+    #judgeManagementView .jm-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
     #judgeManagementView label { display: flex; flex-direction: column; gap: 4px; }
     #judgeManagementView label.jm-check { display: inline-flex; flex-direction: row; align-items: center; margin-right: 12px; }
     #judgeManagementView input:not([type="checkbox"]):not([type="file"]), #judgeManagementView select, #judgeManagementView textarea { width: 100%; }
@@ -333,9 +360,9 @@
     #judgeManagementView fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
     #judgeManagementView h2 { font-size: 1.1rem; margin: 0 0 12px; }
     #judgeManagementView h3 { font-size: 1rem; margin: 14px 0 8px; }
-    @media (max-width: 1200px) { #judgeManagementView .jm-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-    @media (max-width: 760px) { #judgeManagementView .jm-filters, #judgeManagementView .jm-form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-    @media (max-width: 480px) { #judgeManagementView .jm-filters, #judgeManagementView .jm-form-grid { grid-template-columns: 1fr; } }
+    @media (max-width: 760px) { #judgeManagementView .jm-form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 760px) { #judgeManagementView .jm-in-house-status-grid { grid-template-columns: minmax(0, 1fr); } }
+    @media (max-width: 480px) { #judgeManagementView .jm-form-grid { grid-template-columns: 1fr; } }
     #ringJudgesView .table-wrap table { width: 962px; min-width: 0; table-layout: fixed; }
     #ringJudgesView .actions, #rjSearchForm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     #ringJudgesView thead tr:first-child th { vertical-align: top; }
@@ -372,7 +399,7 @@
     }
     #rjAdd, #rjPopulate, #rjReviewCompetitors, #rjPopulateVolunteers, #rjSave, #vmSave { background: #45698b; color: #fff; border: 1px solid #45698b; }
     #volunteersView .table-wrap { max-height: none; }
-    #volunteersView .actions, #vmSearchForm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    #volunteersView .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     #volunteersView #vmImportDialog { width: min(520px, calc(100vw - 32px)); padding: 18px; border: 1px solid var(--line-strong); border-radius: 10px; color: var(--text); box-shadow: var(--shadow); }
     #volunteersView #vmImportDialog::backdrop { background: rgba(24, 39, 75, .38); }
     #volunteersView #vmImportArea { display: grid; gap: 12px; }
@@ -385,10 +412,7 @@
     #volunteersView .vm-list-actions { justify-content: flex-start; }
     #volunteersView .vm-list-actions #vmCount { margin-right: auto; }
     #volunteersView .table-wrap th { position: static; }
-    #vmColumnFilters:not([hidden]) { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
-    #vmColumnFilters label { display: grid; gap: 4px; flex: 1 1 140px; }
-    #vmColumnFilters select, #vmSearch { min-height: var(--vd-control-height, 28px); padding: 4px 8px; font: inherit; border: 1px solid var(--line); border-radius: var(--vd-radius, 5px); }
-    #vmSearch { flex: 1 1 260px; }
+    #vmSearch { min-height: 34px; padding: 4px 8px; font: inherit; border: 1px solid var(--line); border-radius: var(--vd-radius, 5px); }
     #vmCount { margin: 0; }
     #vmPrintReport { display: none; }
     @media print {
@@ -544,12 +568,6 @@
     }
     #competitorLookupView { container-type: inline-size; }
     .cl-page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 10px; margin-bottom: 12px; }
-    .cl-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; padding: 12px; margin-bottom: 12px; background: #f6f8fc; border: 1px solid #d8e1ed; border-radius: 8px; }
-    .cl-toolbar label { display: grid; gap: 5px; min-width: 0; flex: 1 1 125px; color: #344a67; font-size: 12px; font-weight: 600; }
-    .cl-toolbar .cl-search-field { flex: 2 1 210px; }
-    .cl-toolbar .cl-page-size { flex: 0 1 90px; }
-    .cl-toolbar input, .cl-toolbar select { box-sizing: border-box; width: 100%; min-width: 0; height: 36px; border: 1px solid #bac7d8; border-radius: 6px; padding: 5px 8px; background: #fff; color: #20334e; font: inherit; font-size: 13px; }
-    .cl-toolbar input:focus-visible, .cl-toolbar select:focus-visible { outline: 2px solid #2f66c8; outline-offset: 2px; }
     #competitorLookupView button, #competitorLookupDetails button { border: 1px solid #bac7d8; border-radius: 7px; background: #fff; color: #29415f; padding: 6px 10px; min-height: 34px; cursor: pointer; font-family: inherit; font-size: 13px; line-height: 18px; font-weight: 600; }
     #competitorLookupView button:hover, #competitorLookupDetails button:hover { background: #edf3fc; }
     #competitorLookupView button:focus-visible, #competitorLookupDetails button:focus-visible { outline: 2px solid #2f66c8; outline-offset: 2px; }
@@ -1076,8 +1094,11 @@
     .sidebar :focus-visible { outline: 3px solid #a9d0ff; outline-offset: -3px; }
     .nav-toggle { display: none; }
 
-    .sidebar-item.locked {
+    .sidebar-item.locked,
+    .sidebar-item.locked:hover {
+      background: transparent;
       color: #a7b5c8;
+      cursor: not-allowed;
     }
 
     .sidebar-item.active {
@@ -1085,6 +1106,8 @@
       color: var(--nav-active-text);
       box-shadow: inset 3px 0 0 rgba(255, 255, 255, 0.28);
     }
+    .team-event-choice { display: flex; align-items: center; gap: 8px; }
+    .team-event-choice input { width: auto; min-height: 0; }
 
     .sidebar-icon {
       width: 18px;
@@ -1688,12 +1711,11 @@
     #judgeManagementView .table-wrap thead, #volunteersView .table-wrap thead, #ringJudgesView .table-wrap thead, #judgeAssignmentsView .table-wrap thead { position: sticky; top: 0; z-index: 2; background: var(--panel, #f3f6fa); }
     #judgeManagementView .table-wrap th, #volunteersView .table-wrap th, #ringJudgesView .table-wrap th, #judgeAssignmentsView .table-wrap th { position: static; background: var(--panel, #f3f6fa); color: inherit; }
     #judgeManagementView .jm-toolbar label { min-width: 180px; }
-    #judgeManagementView .jm-environment-toolbar { align-items: flex-start; }
+    #judgeManagementView .jm-environment-toolbar { align-items: flex-start; margin-bottom: 8px; }
     #judgeManagementView .jm-environment-toolbar[hidden],
     #judgeManagementView .jm-environment-toolbar > [hidden] { display: none; }
     #judgeManagementView .jm-environment-toolbar > #jmSimulationSetup,
     #judgeManagementView .jm-environment-toolbar > #jmSimulationDelete { align-self: center; }
-    #judgeManagementView #jmInHouseFeatureControls { flex-basis: 100%; }
     #judgeAssignmentsView .actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 12px 0; }
     #judgeAssignmentsView .ja-plan-context { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding: 12px; border: 1px solid #748196; border-radius: 8px; background: #eef2f7; }
     #judgeAssignmentsView .ja-plan-context label { display: grid; gap: 4px; margin: 0; font-weight: 700; }
@@ -1825,12 +1847,11 @@
             <button class="sidebar-item" type="button" data-nav-id="simulator" data-nav-label="Tournament Simulator" data-nav-parents="setup-tools"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-play"></use></svg><span>Tournament Simulator</span></button>
             <button class="sidebar-item" type="button" data-nav-id="printing" data-nav-label="Printing" data-nav-parents="setup-tools" data-nav-planned="true" data-nav-admin-only="true" disabled="disabled" hidden="hidden" aria-disabled="true" title="Not available until implemented."><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-printer"></use></svg><span>Printing</span></button>
           </div>
-          <button id="navJudgeManagement" class="sidebar-disclosure" type="button" data-nav-group="judge-management" aria-expanded="false" aria-controls="navJudgeManagementChildren">
+          <button id="navJudgeManagement" class="sidebar-disclosure" type="button" data-nav-group="judge-management" aria-expanded="true" aria-controls="navJudgeManagementChildren">
             <span>Judge Management</span>
           </button>
-          <div id="navJudgeManagementChildren" class="sidebar-children" hidden>
+          <div id="navJudgeManagementChildren" class="sidebar-children">
             <button class="sidebar-item" type="button" data-nav-id="judge-management" data-nav-label="Judges" data-nav-parents="judge-management"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-id"></use></svg><span>Judges</span></button>
-            <button class="sidebar-item" type="button" data-nav-id="in-house-judge-draft" data-nav-label="In-House Draft" data-nav-parents="judge-management"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-id"></use></svg><span>In-House Draft</span></button>
             <button class="sidebar-item" type="button" data-nav-id="judge-testing" data-nav-label="Testing" data-nav-parents="judge-management"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-check"></use></svg><span>Testing</span></button>
             <button class="sidebar-item" type="button" data-nav-id="judge-eligibility" data-nav-label="Eligibility" data-nav-parents="judge-management"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-shield"></use></svg><span>Eligibility</span></button>
             <button id="navJudgeExperience" class="sidebar-item" type="button" data-nav-id="judge-experience" data-nav-label="Experience" data-nav-parents="judge-management"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#nav-icon-chart"></use></svg><span>Experience</span></button>
@@ -1987,6 +2008,33 @@
                 <output id="ringCountSummary" aria-live="polite"></output>
                 <p id="eventConfigurationHelp" class="help-text"></p>
               </section>
+              <section class="tournament-form-section" aria-labelledby="teamEventSettingsHeading">
+                <h3 id="teamEventSettingsHeading">Team competitions</h3>
+                <label class="team-event-choice"><input id="teamSparringEnabledInput" type="checkbox"> Enable Team Sparring</label>
+                <label class="team-event-choice"><input id="teamHyungEnabledInput" type="checkbox"> Enable Team Hyung</label>
+                <div id="teamSparringAgeLimitField">
+                  <h4>In-House age limits (inclusive)</h4>
+                  <div class="tournament-ring-grid">
+                    <div class="field-stack">
+                      <label for="teamSparringBlackBeltMaxAgeInput">Team Sparring - Black Belt</label>
+                      <input id="teamSparringBlackBeltMaxAgeInput" type="number" min="0" max="120" step="1" value="18">
+                    </div>
+                    <div class="field-stack">
+                      <label for="teamSparringMaxAgeInput">Team Sparring - Gup</label>
+                      <input id="teamSparringMaxAgeInput" type="number" min="0" max="120" step="1" value="18">
+                    </div>
+                    <div class="field-stack">
+                      <label for="individualBlackBeltMaxAgeInput">Individual - Black Belt</label>
+                      <input id="individualBlackBeltMaxAgeInput" type="number" min="0" max="120" step="1" placeholder="No limit">
+                    </div>
+                    <div class="field-stack">
+                      <label for="individualGupMaxAgeInput">Individual - Gup</label>
+                      <input id="individualGupMaxAgeInput" type="number" min="0" max="120" step="1" placeholder="No limit">
+                    </div>
+                  </div>
+                  <p class="help-text">Age is calculated on the event date. Team Sparring defaults to 18 (under 19); blank removes that limit. Individual participation opt-out applies to all events; In-House individual age limits default to unlimited. Over-limit competitors and registrants marked No for Individual competition remain registered but cannot be assigned to individual divisions. Team Hyung has no age limit. Age-limit settings apply only to In-House events.</p>
+                </div>
+              </section>
               <div class="button-row metadata-form-actions">
                 <button class="primary" id="saveMetadataBtn" type="button" data-help="Save tournament settings; operational rings synchronize before operational use begins.">Save</button>
                 <button id="resetEventBtn" type="button" data-help="Return to the list, confirming before discarding unsaved edits.">Cancel / Back</button>
@@ -2122,16 +2170,16 @@
                 <button id="clImportBtn" class="cl-primary db-import-primary" type="button" data-help="Open Import for the currently selected tournament.">Import Competitors</button>
               </div>
               <p id="clSimulationNotice" class="notice" role="status" hidden></p>
-              <form id="clToolbar" class="cl-toolbar" aria-label="Filter competitors">
-                <label class="cl-search-field">Search
+              <form id="clToolbar" class="db-list-toolbar" aria-label="Filter competitors">
+                <label class="db-search-field">Search
                   <input id="clSearch" type="search" autocomplete="off" placeholder="Search competitors or contacts" aria-describedby="clStatus">
                 </label>
-                <label class="cl-page-size">Per page<select id="clPageSize"><option>25</option><option>50</option><option>100</option><option selected>250</option></select></label>
-                <button id="clApplyFiltersBtn" type="submit" data-help="Apply search together with the Gender, Rank, and School column filters. Enter also applies these filters.">Filter</button>
+                <label class="db-page-size">Per page<select id="clPageSize"><option>25</option><option>50</option><option>100</option><option selected>250</option></select></label>
+                <button id="clClearFilters" class="db-secondary-action" type="button" disabled data-help="Clear search and all column filters.">Clear filters</button>
               </form>
               <p id="clStatus" role="status" aria-live="polite"></p>
               <div id="clNotice" class="notice" role="status" aria-live="polite"></div>
-              <p data-help-source="Competitor roster">Browse the selected tournament's saved roster, including saved parent/guardian contact name and phone, 250 per page by default. Gender, Rank, and School filters are in the column headings and apply immediately. Filter or Enter applies search together with those column filters. Comma-separated search terms match displayed columns, including age, full rank names and contacts, with OR; terms shorter than two characters are ignored. Per page changes immediately. Pagination follows filtering and surname sorting. Saved division links open Divisions for this same tournament, not unsaved drafts. The roster refreshes every ten seconds.</p>
+              <p data-help-source="Competitor roster">Browse the selected tournament's saved roster, including saved parent/guardian contact name and phone, 250 per page by default. Search and the Gender, Rank, and School column filters apply immediately; Clear filters resets them together. Comma-separated search terms match displayed columns, including age, full rank names and contacts, with OR; terms shorter than two characters are ignored. Per page changes immediately. Pagination follows filtering and surname sorting. Saved division links open Divisions for this same tournament, not unsaved drafts. The roster refreshes every ten seconds.</p>
               <p data-help-source="Competitor details">Select a competitor name to inspect registration details. This directory does not edit registrations; use Import Competitors to replace the saved roster.</p>
               <div class="cl-results-bar">
                 <span id="clResultCount" role="status" aria-live="polite"></span>
@@ -2145,9 +2193,9 @@
                     <th scope="col">TSD ID</th>
                     <th scope="col" id="clNameHeading" aria-sort="ascending"><button id="clSortName" class="cl-sort" type="button" data-help="Reverse competitor surname order.">Competitor <span id="clSortIndicator" aria-hidden="true">&#8593;</span></button></th>
                     <th scope="col">Age</th>
-                    <th scope="col"><label for="clFilterGender">Gender</label><select id="clFilterGender"><option value="">All</option></select></th>
-                    <th scope="col"><label for="clFilterRank">Rank</label><select id="clFilterRank"><option value="">All</option></select></th>
-                    <th scope="col"><label for="clFilterStudio">Studio / School</label><select id="clFilterStudio"><option value="">All</option></select></th>
+                    <th scope="col">Gender <details class="db-column-filter" data-filter-label="Gender"><summary aria-label="Filter by gender">Filter</summary><div class="db-column-filter-menu"><label>Gender<select id="clFilterGender"><option value="">All</option></select></label></div></details></th>
+                    <th scope="col">Rank <details class="db-column-filter" data-filter-label="Rank"><summary aria-label="Filter by rank">Filter</summary><div class="db-column-filter-menu"><label>Rank<select id="clFilterRank"><option value="">All</option></select></label></div></details></th>
+                    <th scope="col">Studio / School <details class="db-column-filter" data-filter-label="Studio / School"><summary aria-label="Filter by studio or school">Filter</summary><div class="db-column-filter-menu"><label>Studio / School<select id="clFilterStudio"><option value="">All</option></select></label></div></details></th>
                     <th scope="col">Division</th><th scope="col">Contact name</th><th scope="col">Contact phone</th>
                   </tr></thead>
                   <tbody id="clResults"></tbody>
@@ -2167,8 +2215,8 @@
                 <h2 id="tmFormTitle">Add Team</h2>
                 <label>Team name <input id="tmName" maxlength="100" required></label>
                 <label>Type <select id="tmDiscipline"><option value="TS">Team Sparring</option><option value="TH">Team Hyung</option></select></label>
-                <p data-help-source="Team rules">Choose any registered competitors in this tournament. Mixed studios, ages and ranks are allowed. Each competitor can belong to one team per discipline, and may compete in both. Captain is automatic: highest rank, then oldest age, then lowest competitor ID. Unknown ranks, genders or invalid ages must be corrected in the roster.</p>
-                <p id="tmSelected" aria-live="polite"></p><p id="tmCaptain" aria-live="polite"></p>
+                <p data-help-source="Team rules">Only registered competitors who opted into this enabled discipline can be assigned. Teams have exactly three members from one Gup or Black Belt division. TTLD and Special Needs competitors are not eligible. Team Sparring Gup teams must be single-gender; Black Belt teams may be mixed. Team Hyung allows mixed genders and ages. The default sparring lineup is rank-ordered and can be changed. Captain is automatic: highest rank, then oldest age, then lowest competitor ID.</p>
+                <p id="tmSelected" aria-live="polite"></p><ol id="tmLineup" aria-label="Team lineup"></ol><p id="tmCaptain" aria-live="polite"></p>
                 <label>Search registered competitors <input id="tmSearch" type="search" placeholder="Name, ID, age, gender, rank or studio"></label>
                 <div class="table-wrap"><table><thead><tr><th>Select</th><th>Name</th><th>ID</th><th>Age</th><th>Gender</th><th>Rank</th><th>Studio</th></tr></thead><tbody id="tmRosterBody"></tbody></table></div>
                 <div class="actions"><button id="tmPrev" type="button">Previous</button> <span id="tmPage"></span> <button id="tmNext" type="button">Next</button></div>
@@ -2177,22 +2225,11 @@
               </form>
             </div>
             <div class="view" id="teamSettingsView" data-help-page="team-settings" data-help-title="Team Settings" hidden>
-              <h2>Team Management Settings</h2>
-              <p class="tm-settings-intro">These rules are enforced when manually creating or editing a team.</p>
+              <h2>Team Competition Contract</h2>
+              <p>Enable Team Sparring and Team Hyung, and configure the In-House sparring age limit, in the selected tournament's Event Setup.</p>
               <p id="tmSettingsLock" role="status"></p><p id="tmSettingsNotice" role="status" aria-live="polite"></p>
-              <form id="tmSettingsForm" class="tm-settings-card">
-                <h3>Team Sparring</h3>
-                <label>Gender <select id="tmPolicy"><option value="single">Separate (teams must be a single gender)</option><option value="mixed">Mixed (single or mixed gender teams allowed)</option></select></label>
-                <label class="tm-size-label">Team Size <input id="tmSize" type="number" min="1" max="50" step="1" value="3" required></label>
-                <button id="tmSettingsSave" type="submit" data-help="Save Team Sparring rules only; changes that invalidate existing teams are rejected.">Save</button>
-              </form>
-              <form id="tmHyungSettingsForm" class="tm-settings-card">
-                <h3>Team Hyung</h3>
-                <label>Gender <select id="tmHyungPolicy"><option value="single">Separate (teams must be a single gender)</option><option value="mixed">Mixed (single or mixed gender teams allowed)</option></select></label>
-                <label class="tm-size-label">Team Size <input id="tmHyungSize" type="number" min="1" max="50" step="1" value="3" required></label>
-                <button id="tmHyungSettingsSave" type="submit" data-help="Save Team Hyung rules only; changes that invalidate existing teams are rejected.">Save</button>
-              </form>
-                <p data-help-source="Tournament-specific settings">Save separate team size and gender policy for Team Sparring and Team Hyung. Settings changes must keep all existing teams valid. Operational use locks writes until Reset Run; resetting preserves teams and settings.</p>
+              <div id="tmContractSummary"></div>
+              <p data-help-source="Team competition contract">Team rules are fixed across events; Event Setup controls which team disciplines are enabled and the In-House Team Sparring maximum age. Only the server rules contract is implemented here. Team brackets, scoring and tablet workflows remain future work.</p>
             </div>
             <div class="view" id="visualDefinitionsView" data-help-page="visual-definitions" data-help-title="Visual Definitions" hidden>
               <p>Typography, style and dimensions are used by Event Management System and its integrated pages on refresh. Saved colors apply to the Audience Monitor trial on refresh; other pages keep their existing colors. The preview below updates as you edit.</p>
@@ -2263,16 +2300,11 @@
                   <div class="actions"><button id="vmImport" class="db-import-primary" type="button" data-help="Validate the entire CSV, then add or update volunteers by Assoc ID. Blank IDs always add.">Import CSV</button><button id="vmImportCancel" class="db-secondary-action" type="button">Cancel</button></div>
                 </section>
               </dialog>
-              <form id="vmSearchForm"><label for="vmSearch">Search</label><input id="vmSearch" type="search"><button type="submit" data-help="Search names, membership numbers and contact numbers.">Search</button><button id="vmClearFilters" type="button" data-help="Clear search and all dropdown filters.">Clear filters</button></form>
-              <div id="vmColumnFilters" role="group" aria-label="Volunteer filters">
-                <label>Studio<select id="vmFilter-school"></select></label><label>Rank<select id="vmFilter-rank"></select></label>
-                <label>Certification<select id="vmFilter-certification"></select></label>
-                <label>First choice<select id="vmFilter-primaryType"></select></label><label>Second choice<select id="vmFilter-secondaryType"></select></label>
-              </div>
+              <form id="vmSearchForm" class="db-list-toolbar" aria-label="Filter volunteers"><label class="db-search-field" for="vmSearch">Search<input id="vmSearch" type="search" placeholder="Name, membership number or contact"></label><button id="vmClearFilters" class="db-secondary-action" type="button" data-help="Clear search and all column filters.">Clear filters</button></form>
               <p id="vmNotice" role="status"></p>
               <div class="actions vm-list-actions"><p id="vmCount" aria-live="polite"></p><button id="vmDelete" class="db-danger-action" type="button" disabled data-help="Delete selected entries after confirmation. Types in use cannot be deleted.">Delete selected</button><button id="vmPrint" class="db-secondary-action" type="button" data-help="Print every matching volunteer, regardless of row selection.">Print filtered list</button></div>
-              <details><summary>Filter and printing help</summary><p data-help-source="Volunteer filters and printing">Search matches names, membership numbers and contact numbers. The five dropdown filters combine with Search and remain applied on Reload Saved. Clear filters resets them; changing tournament or switching to Volunteer Types also resets them. Print filtered list includes every matching volunteer, regardless of selection. Age and guardian details remain in the editor and are not printed. Printing and filtering remain available when preparation is locked.</p></details>
-              <div class="table-wrap"><table aria-label="Volunteer management"><thead><tr><th><input id="vmAll" type="checkbox" aria-label="Select all filtered entries"></th><th>Name</th><th id="vmCol0">Contact number</th><th id="vmCol1">First choice</th><th id="vmCol2">Second choice</th><th id="vmCol3">Studio</th><th id="vmCol4">Rank</th><th id="vmCol5">Certification</th><th id="vmCol6">Membership number</th></tr></thead><tbody id="vmBody"></tbody></table></div>
+              <details><summary>Filter and printing help</summary><p data-help-source="Volunteer filters and printing">Search matches names, membership numbers and contact numbers. Search and the five column filters apply immediately and remain applied on Reload Saved. Clear filters resets them; changing tournament or switching to Volunteer Types also resets them. Print filtered list includes every matching volunteer, regardless of selection. Age and guardian details remain in the editor and are not printed. Printing and filtering remain available when preparation is locked.</p></details>
+              <div class="table-wrap"><table aria-label="Volunteer management"><thead><tr><th><input id="vmAll" type="checkbox" aria-label="Select all filtered entries"></th><th>Name</th><th id="vmCol0">Contact number</th><th id="vmCol1">First choice <details class="db-column-filter" data-filter-label="First choice"><summary aria-label="Filter by first choice">Filter</summary><div class="db-column-filter-menu"><label>First choice<select id="vmFilter-primaryType"></select></label></div></details></th><th id="vmCol2">Second choice <details class="db-column-filter" data-filter-label="Second choice"><summary aria-label="Filter by second choice">Filter</summary><div class="db-column-filter-menu"><label>Second choice<select id="vmFilter-secondaryType"></select></label></div></details></th><th id="vmCol3">Studio <details class="db-column-filter" data-filter-label="Studio"><summary aria-label="Filter by studio">Filter</summary><div class="db-column-filter-menu"><label>Studio<select id="vmFilter-school"></select></label></div></details></th><th id="vmCol4">Rank <details class="db-column-filter" data-filter-label="Rank"><summary aria-label="Filter by rank">Filter</summary><div class="db-column-filter-menu"><label>Rank<select id="vmFilter-rank"></select></label></div></details></th><th id="vmCol5">Certification <details class="db-column-filter" data-filter-label="Certification"><summary aria-label="Filter by certification">Filter</summary><div class="db-column-filter-menu"><label>Certification<select id="vmFilter-certification"></select></label></div></details></th><th id="vmCol6">Membership number</th></tr></thead><tbody id="vmBody"></tbody></table></div>
               <details><summary>Volunteer preparation rules</summary><p data-help-source="Volunteer preparation">Volunteers and editable types belong to the selected tournament. Operational use locks changes until Reset Run. CSV imports validate completely before saving; duplicate nonblank Assoc IDs within a file are rejected. Existing nonblank IDs update; blank IDs always add. Primary type is required; secondary is optional and must differ. Type names in CSV must match existing types (case-insensitive). SK/TK certification requires G5 or higher at age 16+, or CDB at age 14+, on the tournament date. Only volunteers with an Association ID can be added to Ring Judges; non-member In-House volunteers are never judges. The Ring Judges directory can include lower-ranked SK/TK volunteers when they are assigned the Judging type; Dan-ranked volunteers aged 18+ remain eligible as judge candidates. Population copies supplied certification and does not confirm availability. Ring Judges edits update linked volunteers with qualification validation; edits or deletion on the Volunteers page do not automatically change copied judges.</p><p data-help-source="Volunteer CSV import">Required columns: first name, last name, DOB, Association ID, school, rank, certification, and primary volunteer choice; secondary choice may be blank. Common header aliases are accepted, matching ignores case and punctuation, and unrelated extra columns are ignored. Optional columns include Parent/Guardian Name, Contact Number, Gender, and Email; omitted optional columns preserve existing values. DOB accepts YYYY-MM-DD or MM/DD/YYYY and is converted to age on the tournament date, not stored. Certification uses the shared levels; unrecognized values become Unknown. Age and rank requirements apply to certifications. Association ID is required except for In-House volunteers, where blank IDs are add-only.</p></details>
               <dialog id="vmDialog" aria-labelledby="vmDialogTitle"><h2 id="vmDialogTitle">Add Volunteer</h2><form id="vmForm">
                 <div id="vmTypeFields" hidden><label>Type Name<input id="vm-typeName" maxlength="100"></label></div>
@@ -2314,6 +2346,7 @@
                 <section id="jaAssignmentPanel" class="ja-panel" aria-labelledby="jaAssignmentTitle">
                   <div class="ja-panel-heading">
                     <h3 id="jaAssignmentTitle">Tournament Ring Assignments</h3>
+                    <div id="jaArbitratorPlanning"><p class="ja-empty">No judge roster loaded.</p></div>
                     <div class="ja-assignment-toolbar">
                       <div class="ja-assignment-actions">
                         <button id="jaAuto" type="button" data-help="Build assignments using confirmed available judges. P2 favors judges who did not serve at their highest role in P1 and lower certifications; then submit the live plan for approval or approve it if you are a Judging Coordinator.">Build ring assignments</button>
@@ -2334,8 +2367,8 @@
               </div>
               <div class="ja-help-sources">
                 <p data-help-source="Planning P1 and P2">P1 and P2 are separate assignment plans. Choose the phase and its Black Belt or Gup discipline together at the top of the page. Select rings and confirm which judges are available for that phase; availability is never assumed, and competitor candidates need coordinator confirmation. A competitor cannot be available in the phase that matches their competition rank. A judge can serve in both phases, but only once per phase.</p>
-                <p data-help-source="Building and saving assignments">Build ring assignments uses only selected rings and judges confirmed available for the selected phase. P1 Centers and Corners require Sam Dan (D3) or higher. Qualified Cho Dan, E Dan and Gup-rank SK/TK judges may fill SK/TK positions in either phase. P2 may use qualified Cho Dan and E Dan judges as Corners. Black Belt auto-assignment targets one Center, four Corners and two SK/TKs per ring, then fills remaining rings with one SK/TK when needed. Gup auto-assignment also targets two SK/TKs per ring, falling back to one if needed. Review the result and make allowed adjustments. Building changes a draft only; saving persists both phase plans. Empty rings and incomplete Black Belt staffing can be saved, but any staffed Gup ring must have one Center, either two or four Corners, and one or two SK/TKs.</p>
-                <p data-help-source="Staffing and arbitrators">Black Belt rings require one Center, four Corners and at least one SK/TK; the auto-assignment target is two SK/TKs. Gup rings use one Center, either two or four Corners, and one or two SK/TKs. Both disciplines target two SK/TKs when staffing allows. Drag an assigned judge to another assigned judge to swap; drag to the available list to unassign; drag an available judge onto an open ring role to assign them. Their phase availability remains confirmed. Reserve arbitrators only after confirming availability; reserved judges cannot also fill ring positions in that phase. Removing availability also removes that judge from the phase's positions and arbitrator reservations.</p>
+                <p data-help-source="Building and saving assignments">Build ring assignments uses only selected rings and judges confirmed available for the selected phase. P1 Black Belt Centers require Sam Dan (D3) or higher. Corners require D3+ if an eligible D3 competitor is entered in Individual; otherwise qualified E Dans (D2) or higher may corner, but Cho Dans remain ineligible. Qualified Cho Dan, E Dan and Gup-rank SK/TK judges may fill SK/TK positions in either phase. P2 may use qualified Cho Dan and E Dan judges as Corners. Black Belt and Gup auto-assignment first maximizes the number of minimum-staffed rings, then adds a second SK/TK and additional Gup Corners where staffing allows. Review the result and make allowed adjustments. Building changes a draft only; saving persists both phase plans. Empty rings and incomplete Black Belt staffing can be saved, but any staffed Gup ring must have one Center, either two or four Corners, and one or two SK/TKs.</p>
+                <p data-help-source="Staffing and arbitrators">Black Belt rings require one Center, four Corners and at least one SK/TK; the auto-assignment target is two SK/TKs. Gup rings use one Center, either two or four Corners, and one or two SK/TKs. Both disciplines target two SK/TKs when staffing allows. Confirm availability and reserve arbitrators before building ring assignments; reserved judges cannot also fill ring positions in that phase. Drag an assigned judge to another assigned judge to swap; drag to the available list to unassign; drag an available judge onto an open ring role to assign them. Removing availability also removes that judge from the phase's positions and arbitrator reservations.</p>
                 <p data-help-source="Eligibility and experience">Role eligibility uses the event date and authoritative Judge Management certification, rank and age rules. A promotion opportunity does not substitute for an awarded certification. Assignments are plans only; they do not record completed service, verify experience, pass tests or award certification.</p>
                 <p data-help-source="Tablet replacement PIN">The four-character replacement PIN is used only to authorize a tablet judge replacement. Set it before tablets load ring plans if that workflow will be used. It is optional for assignment planning; a blank field leaves an existing PIN unchanged. The saved PIN is never shown again.</p>
               </div>
@@ -2412,7 +2445,7 @@
                     <p id="csvSettingsNotice" role="status" aria-live="polite"></p>
                   </form>
                 </div>
-                <p class="csv-help-source" data-help-source="CSV settings" data-help-for="csv-settings">These mappings apply only to the selected event and keep registration and volunteer imports separate. Each field shows its active header aliases as a comma-separated list. Header matching ignores case, spaces and punctuation; built-in aliases remain recognized even if removed from the list. Required-field checks and normal data validation still apply, and conflicting aliases are rejected. Missing optional team-registration columns do not opt competitors into team events.</p>
+                <p class="csv-help-source" data-help-source="CSV settings" data-help-for="csv-settings">These mappings apply only to the selected event and keep registration and volunteer imports separate. Each field shows its active header aliases as a comma-separated list. Header matching ignores case, spaces and punctuation; built-in aliases remain recognized even if removed from the list. Required-field checks and normal data validation still apply, and conflicting aliases are rejected. Individual competition defaults to Yes when omitted; missing optional team-registration columns do not opt competitors into team events.</p>
               </section>
             </div>
             <div class="view" id="competitionSettingsView" data-help-page="competition-settings" data-help-title="Competition Settings" hidden>
@@ -2427,36 +2460,38 @@
               <p id="jmNotice" class="jm-note" role="status" aria-live="polite"></p>
               <div id="jmEnvironmentControls" class="jm-toolbar jm-environment-toolbar" hidden>
                 <label>Judge DB<select id="jmEnvironment"><option value="live">Tournament</option><option value="in-house">In-House</option><option value="simulation">Simulation</option></select></label>
+                <span id="jmEventCoordinatorEnvironment" class="jm-inline-status" role="status" hidden>In-House Judge DB</span>
                 <label id="jmSimulationDateLabel" hidden>Simulation judge pool date<input id="jmSimulationDate" type="date"></label>
                 <label id="jmSimulationJudgeCountLabel" hidden>Simulation judge count<input id="jmSimulationJudgeCount" type="number" min="1" max="250" step="1" value="180"><small>1-250 judges; default 180</small></label>
                 <button type="button" id="jmSimulationSetup" hidden>Set Up Simulation Judge Pool</button>
                 <button type="button" id="jmSimulationDelete" class="danger" hidden>Delete Simulation Judge Pool</button>
-                <div id="jmInHouseFeatureControls" class="jm-panel" hidden>
-                  <p id="jmInHouseFeatureStatus" class="jm-note" role="status"></p>
-                  <button type="button" id="jmInHouseFeatureToggle"></button>
-                </div>
               </div>
               <section id="jmJudges" hidden>
                 <div class="jm-toolbar"><button type="button" id="jmImportJudges" class="db-import-primary" data-help="Open the focused Judge CSV import panel.">Import Judges</button><button type="button" id="jmAddJudge" class="db-secondary-action">Add Judge</button></div>
                 <p id="jmDataSource" class="jm-note" role="status"></p>
-                <p id="jmInHouseExperienceNotice" class="jm-note" hidden>In-House practice service is not retained as Judge DB experience; experience entry and review are unavailable.</p>
-                <div id="jmInHouseApproval" class="jm-panel" hidden>
-                  <p id="jmInHouseApprovalStatus" class="jm-note" role="status"></p>
-                  <button type="button" id="jmApproveInHouseDb">Approve shared In-House roster</button>
-                  <p class="jm-note">Approval applies to all production In-House tournaments. Any roster change requires reapproval.</p>
+                <div class="jm-in-house-status-grid">
+                  <div id="jmInHouseFeatureControls" class="jm-in-house-status-row" hidden>
+                    <span id="jmInHouseFeatureStatus" class="jm-inline-status" role="status"></span>
+                    <button type="button" id="jmInHouseFeatureToggle" class="db-secondary-action"></button>
+                  </div>
+                  <div id="jmInHouseApproval" class="jm-in-house-status-row" hidden>
+                    <span id="jmInHouseApprovalStatus" class="jm-inline-status" role="status"></span>
+                    <button type="button" id="jmApproveInHouseDb" class="db-secondary-action">Approve roster</button>
+                  </div>
                 </div>
-                <div class="jm-danger-actions"><span><strong>Database-wide reset</strong><br><span class="jm-note">Clears judge, testing, and service-history records; CSV import settings remain.</span></span><button type="button" id="jmResetDatabase" class="db-danger-primary">Reset Judge Database</button></div>
-                <div class="jm-panel"><div class="jm-filters">
-                  <label>Search name or WTSDA ID<input id="jmSearch" type="search"></label>
-                  <label>Status<select id="jmFilterStatus"><option value="">Any</option></select></label>
-                  <label>Certification Level<select id="jmFilterCertification"><option value="">Any</option></select></label>
-                  <label>School<select id="jmFilterSchool"><option value="">Any</option></select></label>
-                  <label>Expiration Within<select id="jmFilterExpiration"><option value="">Any</option><option value="30">30 days</option><option value="60">60 days</option><option value="90">90 days</option><option value="365">1 year</option></select></label>
-                  <button type="button" id="jmFilter">Filter</button>
-                </div></div>
-                <p id="jmCount" class="jm-note" role="status"></p>
-                <div class="jm-actions jm-list-actions"><button type="button" class="db-secondary-action" disabled>Merge Records</button><button type="button" id="jmDelete" class="db-danger-action" disabled>Delete Selected</button></div>
-                <div class="table-wrap"><table aria-label="Judges"><thead><tr><th scope="col"><input id="jmSelectAll" type="checkbox" aria-label="Select all filtered judges" data-help="Select or clear all judges currently shown by the selected filters."></th><th scope="col">Details</th><th scope="col">WTSDA ID</th><th scope="col">Last Name</th><th scope="col">First Name</th><th scope="col">School</th><th scope="col">Rank</th><th scope="col">Certification</th><th scope="col">Expiration</th><th scope="col">Status</th></tr></thead><tbody id="jmBody"><tr><td colspan="10">Loading judges...</td></tr></tbody></table></div>
+                <div class="jm-help-sources">
+                  <p data-help-source="In-House database" data-help-for="judge-management">Only an Administrator can enable or disable In-House functionality. Disabling preserves the shared Judge DB but blocks production In-House use. Re-enabling requires approval of the current roster before use.</p>
+                  <p data-help-source="In-House roster approval" data-help-for="judge-management">An Administrator or Judging Coordinator approves the shared roster once for all production In-House tournaments. A roster change makes approval stale; a full reset shows an empty-roster state, and approval is required again after reimport. Roster approval does not grant judge certification or approve ring assignments.</p>
+                  <p data-help-source="In-House experience" data-help-for="judge-management">In-House practice service is not retained as Judge DB experience; experience entry and review are unavailable for this database.</p>
+                  <p data-help-source="Database maintenance" data-help-for="judge-management">Reset permanently clears every judge, testing record, and service-history record in the selected database; CSV import settings remain. Back up data before resetting. The confirmation phrase is CLEAR ALL JUDGES.</p>
+                </div>
+                <details id="jmDatabaseMaintenance" class="jm-database-maintenance"><summary>Database maintenance</summary><div class="jm-danger-actions"><span><strong>Reset all judge data</strong><br><span class="jm-note">Permanently deletes judges, testing, and service history. CSV settings remain.</span></span><button type="button" id="jmResetDatabase" class="db-danger-primary">Reset Judge Database</button></div></details>
+                <div class="db-list-toolbar">
+                  <label class="db-search-field">Search<input id="jmSearch" type="search" placeholder="Name or WTSDA ID"></label>
+                  <button type="button" id="jmClearFilters" class="db-secondary-action" disabled data-help="Clear search and all column filters.">Clear filters</button>
+                </div>
+                <div class="jm-actions jm-list-actions"><p id="jmCount" class="jm-note" role="status"></p><button type="button" class="db-secondary-action" disabled>Merge Records</button><button type="button" id="jmDelete" class="db-danger-action" disabled>Delete Selected</button></div>
+                <div class="table-wrap"><table aria-label="Judges"><thead><tr><th scope="col"><input id="jmSelectAll" type="checkbox" aria-label="Select all filtered judges" data-help="Select or clear all judges currently shown by the selected filters."></th><th scope="col">Details</th><th scope="col">WTSDA ID</th><th scope="col">Last Name</th><th scope="col">First Name</th><th scope="col">School <details class="db-column-filter" data-filter-label="School"><summary aria-label="Filter by school">Filter</summary><div class="db-column-filter-menu"><label>School<select id="jmFilterSchool"><option value="">All</option></select></label></div></details></th><th scope="col">Rank</th><th scope="col">Certification <details class="db-column-filter" data-filter-label="Certification"><summary aria-label="Filter by certification">Filter</summary><div class="db-column-filter-menu"><label>Certification<select id="jmFilterCertification"><option value="">All</option></select></label></div></details></th><th scope="col">Expiration <details class="db-column-filter" data-filter-label="Expiration"><summary aria-label="Filter by expiration">Filter</summary><div class="db-column-filter-menu"><label>Expiration within<select id="jmFilterExpiration"><option value="">All</option><option value="30">30 days</option><option value="60">60 days</option><option value="90">90 days</option><option value="365">1 year</option></select></label></div></details></th><th scope="col">Status <details class="db-column-filter" data-filter-label="Status"><summary aria-label="Filter by status">Filter</summary><div class="db-column-filter-menu"><label>Status<select id="jmFilterStatus"><option value="">All</option></select></label></div></details></th></tr></thead><tbody id="jmBody"><tr><td colspan="10">Loading judges...</td></tr></tbody></table></div>
               </section>
               <section id="jmTesting" hidden>
                 <div class="jm-toolbar"><button type="button" disabled>Generate Submission Sheet</button><button type="button" id="jmTestingAdd">Add Judge</button></div>
@@ -2543,37 +2578,6 @@
                 </div>
               </section>
             </div>
-            <div class="view" id="inHouseJudgeDraftView" data-help-page="in-house-judge-draft" data-help-title="In-House Judge Draft" hidden>
-              <p id="ihDraftNotice" class="jm-note" role="status" aria-live="polite"></p>
-              <div class="jm-panel">
-                <p class="jm-note">Prepare proposed In-House roster changes here. This draft is separate from the shared roster until an Administrator or Judging Coordinator publishes it. Certification values in imported files are ignored; new judges remain Uncertified until a manager updates the published roster.</p>
-                <p id="ihDraftStatus" class="jm-note" role="status"></p>
-                <div class="jm-toolbar">
-                  <button type="button" id="ihDraftStart">Start Draft from Current Roster</button>
-                  <label>Draft CSV<input id="ihDraftCsv" type="file" accept=".csv,text/csv"></label>
-                  <button type="button" id="ihDraftImport">Import CSV</button>
-                  <button type="button" id="ihDraftAdd">Add Judge</button>
-                  <button type="button" id="ihDraftDiscard">Discard Draft</button>
-                  <button type="button" id="ihDraftPublish">Publish Draft</button>
-                </div>
-                <form id="ihDraftForm" hidden>
-                  <h2 id="ihDraftFormTitle">Add Judge to Draft</h2>
-                  <div class="jm-form-grid">
-                    <label>WTSDA ID<input id="ihDraft-associationId" required maxlength="200"></label>
-                    <label>First Name<input id="ihDraft-firstName" required maxlength="200"></label>
-                    <label>Last Name<input id="ihDraft-lastName" required maxlength="200"></label>
-                    <label>School<input id="ihDraft-school" maxlength="200"></label>
-                    <label>Rank<input id="ihDraft-rank" maxlength="200"></label>
-                    <label>Status<input id="ihDraft-status" maxlength="200"></label>
-                    <label class="jm-wide">Notes<textarea id="ihDraft-notes" rows="3" maxlength="2000"></textarea></label>
-                  </div>
-                  <p id="ihDraftFormError" role="alert"></p>
-                  <div class="jm-actions"><button type="submit" id="ihDraftSave">Save Draft Judge</button><button type="button" id="ihDraftCancel">Cancel</button></div>
-                </form>
-                <p id="ihDraftCount" class="jm-note" role="status"></p>
-                <div class="table-wrap"><table aria-label="In-House Judge draft"><thead><tr><th>Actions</th><th>WTSDA ID</th><th>Last Name</th><th>First Name</th><th>School</th><th>Rank</th><th>Status</th><th>Notes</th></tr></thead><tbody id="ihDraftBody"><tr><td colspan="8">No draft started.</td></tr></tbody></table></div>
-              </div>
-            </div>
             <div class="view" id="simulatedJudgeHistoryView" data-help-page="simulated-judge-history" data-help-title="Simulated Judge Service History" hidden>
               <h2>Simulated Judge Service History</h2>
               <p class="jm-note">Fabricated, unverified judge service is added when a simulated tournament completes. These records are isolated from the Live Judge DB.</p>
@@ -2650,7 +2654,6 @@
   <script src="/tournament-management/judge-roster-review.js"></script>
   <script src="/tournament-management/judge-assignments.js"></script>
   <script src="/tournament-management/judge-management.js"></script>
-  <script src="/tournament-management/in-house-judge-draft.js"></script>
   <script src="/tournament-management/event-judge-roster-import.js"></script>
   <script src="/tournament-management/simulated-judge-history.js"></script>
   <script src="/tournament-management/volunteers.js"></script>
@@ -2689,6 +2692,13 @@
         ringConfigX: '',
         ringConfigY: '',
         tournamentDays: 1,
+        teamSparringEnabled: false,
+        teamHyungEnabled: false,
+        teamSparringMaxAge: 18,
+        teamSparringBlackBeltMaxAge: 18,
+        teamSparringGupMaxAge: 18,
+        individualBlackBeltMaxAge: null,
+        individualGupMaxAge: null,
         configurationLocked: false,
         configurationLockReason: ''
       });
@@ -2737,7 +2747,8 @@
       });
       const judgeAssignmentsWorkspace = JudgeAssignmentsWorkspace.create({ document, request: (url, options) => fetchJson(url, options),
         selectedEvent: () => state.selectedEventName, confirm: (message) => window.confirm(message),
-        canApprove: () => Boolean(window.BrowserSession?.hasRole('judging-coordinator')) });
+        canApprove: () => Boolean(window.BrowserSession?.hasRole('administrator') ||
+          window.BrowserSession?.hasRole('judging-coordinator')) });
       const volunteersWorkspace = VolunteersWorkspace.create({ document, request: (url, options) => fetchJson(url, options),
         selectedEvent: () => state.selectedEventName, confirm: (message) => window.confirm(message) });
       const eventCsvSettingsWorkspace = EventCsvSettingsWorkspace.create({
@@ -2897,7 +2908,6 @@
       const importWarningList = document.getElementById('importWarningList');
       const viewSubtitles = {
         'event-setup': 'Manage tournaments.',
-        'in-house-judge-draft': 'Prepare proposed In-House roster changes for manager review.',
         'csv-settings': 'Configure event-specific headers for registration and volunteer CSV imports.',
         import: 'Load competitor registrations into the selected event.',
         groups: 'Build and adjust the competitor groups for the selected event.',
@@ -2929,7 +2939,9 @@
       let activationBusy = false;
       let activeRequestToken = 0;
       let eventJudgeRosterImport = null;
-      const dayOfViews = ['tablet-pairing', 'division-qr', 'ring-assignment', 'head-table'];
+      const dayOfViews = ['tablet-pairing', 'division-qr', 'ring-assignment', 'head-table', 'audience-viewer'];
+      const activeEventViews = new Set(['ring-assignment', 'head-table', 'audience-viewer']);
+      const simulationDayOfViews = new Set(['ring-assignment', 'head-table']);
       const createEventBtn = document.getElementById('createEventBtn');
       const createSimulationBtn = document.getElementById('createSimulationBtn');
       const savedSimulationPanel = document.getElementById('savedSimulationPanel');
@@ -2946,6 +2958,15 @@
       const tournamentDaysInputEl = document.getElementById('tournamentDaysInput');
       const ringConfigXInputEl = document.getElementById('ringConfigXInput');
       const ringConfigYInputEl = document.getElementById('ringConfigYInput');
+      const teamSparringEnabledInputEl = document.getElementById('teamSparringEnabledInput');
+      const teamHyungEnabledInputEl = document.getElementById('teamHyungEnabledInput');
+      const teamSparringBlackBeltMaxAgeInputEl = document.getElementById('teamSparringBlackBeltMaxAgeInput');
+      const teamSparringMaxAgeInputEl = document.getElementById('teamSparringMaxAgeInput');
+      const individualBlackBeltMaxAgeInputEl = document.getElementById('individualBlackBeltMaxAgeInput');
+      const individualGupMaxAgeInputEl = document.getElementById('individualGupMaxAgeInput');
+      const ageLimitInputs = [teamSparringBlackBeltMaxAgeInputEl, teamSparringMaxAgeInputEl,
+        individualBlackBeltMaxAgeInputEl, individualGupMaxAgeInputEl];
+      const teamSparringAgeLimitFieldEl = document.getElementById('teamSparringAgeLimitField');
       const saveMetadataBtn = document.getElementById('saveMetadataBtn');
       const eventConfigurationHelpEl = document.getElementById('eventConfigurationHelp');
 
@@ -2964,6 +2985,17 @@
         return Number.isFinite(parsed) ? String(parsed) : '';
       }
 
+      function maximumAgeValue(value) {
+        const normalized = normalizeNumberInput(value);
+        return normalized === '' ? null : Number(normalized);
+      }
+
+      function configuredMaximumAge(config, field, fallback) {
+        return config && Object.hasOwn(config, field)
+          ? maximumAgeValue(config[field])
+          : maximumAgeValue(fallback);
+      }
+
       function normalizeTournamentDays(value) {
         return Number(value) === 2 ? 2 : 1;
       }
@@ -2979,6 +3011,15 @@
           ringConfigX,
           ringConfigY,
           tournamentDays: normalizeTournamentDays(config && config.tournamentDays),
+          teamSparringEnabled: Boolean(config && config.teamSparringEnabled),
+          teamHyungEnabled: Boolean(config && config.teamHyungEnabled),
+          teamSparringMaxAge: configuredMaximumAge(config, 'teamSparringMaxAge', 18),
+          teamSparringBlackBeltMaxAge: configuredMaximumAge(config, 'teamSparringBlackBeltMaxAge',
+            config && config.teamSparringMaxAge != null ? config.teamSparringMaxAge : 18),
+          teamSparringGupMaxAge: configuredMaximumAge(config, 'teamSparringGupMaxAge',
+            config && config.teamSparringMaxAge != null ? config.teamSparringMaxAge : 18),
+          individualBlackBeltMaxAge: configuredMaximumAge(config, 'individualBlackBeltMaxAge', null),
+          individualGupMaxAge: configuredMaximumAge(config, 'individualGupMaxAge', null),
           configurationLocked: Boolean(config && config.configurationLocked),
           ageDateLocked: Boolean(config && config.ageDateLocked),
           configurationLockReason: normalizeTextValue(config && config.configurationLockReason),
@@ -3049,6 +3090,13 @@
           ringConfigYInputEl.value = '';
           tournamentDaysInputEl.value = '1';
           scopeInputEl.value = '';
+          teamSparringEnabledInputEl.checked = false;
+          teamHyungEnabledInputEl.checked = false;
+          teamSparringBlackBeltMaxAgeInputEl.value = '18';
+          teamSparringMaxAgeInputEl.value = '18';
+          individualBlackBeltMaxAgeInputEl.value = '';
+          individualGupMaxAgeInputEl.value = '';
+          teamSparringAgeLimitFieldEl.hidden = true;
         }
         workspaceTitle.textContent = visible ? state.metadataMode === 'create' ? 'Create Tournament' : 'Edit Tournament' : 'Events';
       }
@@ -3060,6 +3108,17 @@
         ringConfigYInputEl.value = normalizeNumberInput(meta && meta.ringConfigY);
         tournamentDaysInputEl.value = String(normalizeTournamentDays(meta && meta.tournamentDays));
         scopeInputEl.value = normalizeTextValue(meta && meta.scope);
+        teamSparringEnabledInputEl.checked = Boolean(meta && meta.teamSparringEnabled);
+        teamHyungEnabledInputEl.checked = Boolean(meta && meta.teamHyungEnabled);
+        teamSparringBlackBeltMaxAgeInputEl.value = meta && meta.teamSparringBlackBeltMaxAge != null
+          ? String(meta.teamSparringBlackBeltMaxAge) : '18';
+        teamSparringMaxAgeInputEl.value = meta && meta.teamSparringGupMaxAge != null
+          ? String(meta.teamSparringGupMaxAge) : '18';
+        individualBlackBeltMaxAgeInputEl.value = meta && meta.individualBlackBeltMaxAge != null
+          ? String(meta.individualBlackBeltMaxAge) : '';
+        individualGupMaxAgeInputEl.value = meta && meta.individualGupMaxAge != null
+          ? String(meta.individualGupMaxAge) : '';
+        teamSparringAgeLimitFieldEl.hidden = scopeInputEl.value !== 'in-house';
         updateRingSummary();
       }
 
@@ -3073,13 +3132,24 @@
             throw new Error('Ring columns must be whole numbers from 0 to 26, and rows from 0 to 50. Zero leaves the layout unconfigured.');
           }
         }
+        if (scopeInputEl.value === 'in-house' && ageLimitInputs.some((input) => !input.checkValidity())) {
+          ageLimitInputs.find((input) => !input.checkValidity()).reportValidity();
+          throw new Error('In-House age limits must be whole numbers from 0 to 120, or blank for no limit.');
+        }
         return {
           location: normalizeTextValue(locationInputEl.value),
           scope: scopeInputEl.value,
           date: normalizeTextValue(dateInputEl.value),
           ringConfigX: Number(ringConfigXInputEl.value),
           ringConfigY: Number(ringConfigYInputEl.value),
-          tournamentDays: normalizeTournamentDays(tournamentDaysInputEl.value)
+          tournamentDays: normalizeTournamentDays(tournamentDaysInputEl.value),
+          teamSparringEnabled: teamSparringEnabledInputEl.checked,
+          teamHyungEnabled: teamHyungEnabledInputEl.checked,
+          teamSparringMaxAge: maximumAgeValue(teamSparringMaxAgeInputEl.value),
+          teamSparringBlackBeltMaxAge: maximumAgeValue(teamSparringBlackBeltMaxAgeInputEl.value),
+          teamSparringGupMaxAge: maximumAgeValue(teamSparringMaxAgeInputEl.value),
+          individualBlackBeltMaxAge: maximumAgeValue(individualBlackBeltMaxAgeInputEl.value),
+          individualGupMaxAge: maximumAgeValue(individualGupMaxAgeInputEl.value)
         };
       }
 
@@ -3094,7 +3164,6 @@
             : 'All divisions run in one continuous event: BB oldest to youngest, then TT/SD, then Gup youngest to oldest. The format is locked once competition starts.';
       }
       tournamentDaysInputEl.addEventListener('change', updateFormatHint);
-
       function renderBanner() {
         updateFormatHint();
         const dayOf = dayOfViews.includes(currentView);
@@ -3122,7 +3191,13 @@
           dateInputEl.value !== meta.date ||
           Number(ringConfigXInputEl.value) !== Number(meta.ringConfigX) ||
           Number(ringConfigYInputEl.value) !== Number(meta.ringConfigY) ||
-          normalizeTournamentDays(tournamentDaysInputEl.value) !== normalizeTournamentDays(meta.tournamentDays)
+          normalizeTournamentDays(tournamentDaysInputEl.value) !== normalizeTournamentDays(meta.tournamentDays) ||
+          teamSparringEnabledInputEl.checked !== meta.teamSparringEnabled ||
+          teamHyungEnabledInputEl.checked !== meta.teamHyungEnabled ||
+          maximumAgeValue(teamSparringBlackBeltMaxAgeInputEl.value) !== meta.teamSparringBlackBeltMaxAge ||
+          maximumAgeValue(teamSparringMaxAgeInputEl.value) !== meta.teamSparringGupMaxAge ||
+          maximumAgeValue(individualBlackBeltMaxAgeInputEl.value) !== meta.individualBlackBeltMaxAge ||
+          maximumAgeValue(individualGupMaxAgeInputEl.value) !== meta.individualGupMaxAge
         );
         const groupChanges = name && (gb.eventName === name
           ? !gb.saved && (gb.groups.length > 0 || gb.unassigned.length > 0 || gb.flagged.length > 0 || Boolean(gbReadDraft(name)))
@@ -3190,7 +3265,9 @@
         document.getElementById('eventNameHelp').textContent = state.metadataMode === 'modify'
           ? 'The name identifies the tournament folder and cannot be renamed.' : 'Required. This name identifies the tournament folder.';
         document.getElementById('tournamentSavedActions').hidden = !existsNow || state.metadataMode === 'create';
-        for (const input of [locationInputEl, scopeInputEl, dateInputEl, tournamentDaysInputEl, ringConfigXInputEl, ringConfigYInputEl]) {
+        for (const input of [locationInputEl, scopeInputEl, dateInputEl, tournamentDaysInputEl,
+          ringConfigXInputEl, ringConfigYInputEl, teamSparringEnabledInputEl, teamHyungEnabledInputEl,
+          ...ageLimitInputs]) {
           input.disabled = configurationLocked;
         }
         dateInputEl.disabled = configurationLocked || Boolean(existsNow && state.selectedEventMeta.ageDateLocked);
@@ -3216,7 +3293,7 @@
       const tournamentReadinessItems = [
         { key: 'judge-database', title: 'Live Judge DB', detail: 'The Judging Coordinator must create and populate the shared Live Judge DB.', view: 'judge-management', action: 'Open Judge Management' },
         { key: 'competitors', title: 'Competitors', detail: 'Import the competitor roster and confirm registrations.', view: 'competitors', action: 'Open Competitors' },
-        { key: 'saved-divisions', title: 'Saved divisions', detail: 'Assign every competitor to a division and save the divisions.', view: 'groups', action: 'Open Divisions' },
+        { key: 'saved-divisions', title: 'Saved divisions', detail: 'Assign every competitor eligible for Individual competition to a division and save the divisions.', view: 'groups', action: 'Open Divisions' },
         { key: 'volunteers', title: 'Volunteers', detail: 'Add the event volunteers, including those serving as judges.', view: 'volunteers', action: 'Open Volunteers' },
         { key: 'validated-judging-volunteer', title: 'Judging volunteer match', detail: 'Confirm at least one Judging volunteer matches a qualified record in the Live Judge DB.', view: 'ring-judges', action: 'Review Candidates' },
         { key: 'assigned-ring-judges', title: 'Ring judge assignments', detail: 'Fully staff at least half of the configured rings in each phase, then save the current assignment plan. Complete or clear any partially staffed rings.', view: 'judge-assignments', action: 'Open Judge Assignments' },
@@ -3779,6 +3856,12 @@
           || Number(ringConfigXInputEl.value) !== Number(meta.ringConfigX)
           || Number(ringConfigYInputEl.value) !== Number(meta.ringConfigY)
           || normalizeTournamentDays(tournamentDaysInputEl.value) !== normalizeTournamentDays(meta.tournamentDays)
+          || teamSparringEnabledInputEl.checked !== meta.teamSparringEnabled
+          || teamHyungEnabledInputEl.checked !== meta.teamHyungEnabled
+          || maximumAgeValue(teamSparringBlackBeltMaxAgeInputEl.value) !== meta.teamSparringBlackBeltMaxAge
+          || maximumAgeValue(teamSparringMaxAgeInputEl.value) !== meta.teamSparringGupMaxAge
+          || maximumAgeValue(individualBlackBeltMaxAgeInputEl.value) !== meta.individualBlackBeltMaxAge
+          || maximumAgeValue(individualGupMaxAgeInputEl.value) !== meta.individualGupMaxAge
         );
         const currentName = state.selectedEventName;
         const groupDraftDirty = currentName && (gb.eventName === currentName
@@ -3945,7 +4028,14 @@
                 date: metadata.date,
                 ringConfigX: metadata.ringConfigX,
                 ringConfigY: metadata.ringConfigY,
-                tournamentDays: metadata.tournamentDays
+                tournamentDays: metadata.tournamentDays,
+                teamSparringEnabled: metadata.teamSparringEnabled,
+                teamHyungEnabled: metadata.teamHyungEnabled,
+                teamSparringMaxAge: metadata.teamSparringMaxAge,
+                teamSparringBlackBeltMaxAge: metadata.teamSparringBlackBeltMaxAge,
+                teamSparringGupMaxAge: metadata.teamSparringGupMaxAge,
+                individualBlackBeltMaxAge: metadata.individualBlackBeltMaxAge,
+                individualGupMaxAge: metadata.individualGupMaxAge
               })
             });
             state.metadataMode = 'modify';
@@ -3963,7 +4053,14 @@
                 date: metadata.date,
                 ringConfigX: metadata.ringConfigX,
                 ringConfigY: metadata.ringConfigY,
-                tournamentDays: metadata.tournamentDays
+                tournamentDays: metadata.tournamentDays,
+                teamSparringEnabled: metadata.teamSparringEnabled,
+                teamHyungEnabled: metadata.teamHyungEnabled,
+                teamSparringMaxAge: metadata.teamSparringMaxAge,
+                teamSparringBlackBeltMaxAge: metadata.teamSparringBlackBeltMaxAge,
+                teamSparringGupMaxAge: metadata.teamSparringGupMaxAge,
+                individualBlackBeltMaxAge: metadata.individualBlackBeltMaxAge,
+                individualGupMaxAge: metadata.individualGupMaxAge
               })
             });
             showNotice(`Saved ${selectedName}.`, 'ok');
@@ -4297,9 +4394,14 @@
         document.getElementById('ringCountSummary').textContent = Number.isInteger(x) && Number.isInteger(y) && x >= 0 && x <= 26 && y >= 0 && y <= 50
           ? `${x} × ${y} = ${x * y} rings${x * y === 0 ? ' (Unconfigured)' : ''}` : 'Enter valid ring dimensions.';
       }
-      [locationInputEl, scopeInputEl, dateInputEl, tournamentDaysInputEl, ringConfigXInputEl, ringConfigYInputEl].forEach((input) => {
+      [locationInputEl, scopeInputEl, dateInputEl, tournamentDaysInputEl, ringConfigXInputEl, ringConfigYInputEl,
+        teamSparringEnabledInputEl, teamHyungEnabledInputEl, ...ageLimitInputs].forEach((input) => {
         input.addEventListener('input', () => { renderBanner(); updateRingSummary(); });
-        input.addEventListener('change', () => { renderBanner(); updateRingSummary(); });
+        input.addEventListener('change', () => {
+          if (input === scopeInputEl) teamSparringAgeLimitFieldEl.hidden = scopeInputEl.value !== 'in-house';
+          renderBanner();
+          updateRingSummary();
+        });
       });
       function allowLeavingTournamentForm() {
         if (!judgeAssignmentsWorkspace.canLeave()) return false;
@@ -4361,16 +4463,27 @@
         workspaceTitle.textContent = title;
         document.getElementById('workspacePanel').setAttribute('aria-label', `${title} workspace`);
       }
+      function judgeManagementRequest(url, options = {}) {
+        const setupOnly = window.BrowserSession?.hasRole?.('event-coordinator') &&
+          !window.BrowserSession?.hasRole?.('administrator') &&
+          !window.BrowserSession?.hasRole?.('judging-coordinator');
+        const pageUrl = new URL(window.location.href);
+        const environment = setupOnly ? 'in-house' : pageUrl.searchParams.get('judgeEnvironment') ||
+          (pageUrl.searchParams.has('simulationWorkspaceId') ? 'simulation' : 'live');
+        const headers = { ...(options.headers || {}) };
+        for (const name of Object.keys(headers)) {
+          if (name.toLowerCase() === 'x-judge-environment') delete headers[name];
+        }
+        if (environment !== 'live') headers['X-Judge-Environment'] = environment;
+        return fetchJson(url, { ...options, headers });
+      }
       const judgeManagementWorkspace = JudgeManagementWorkspace.create({
-        document, request: (url, options) => fetchJson(url, options), confirm: (message) => window.confirm(message),
+        document, request: judgeManagementRequest, confirm: (message) => window.confirm(message),
         showPanel: (panel, title) => {
           if (Object.hasOwn(judgeManagementPanels, panel)) {
             showJudgeManagementPanel(judgeManagementPanels[panel], navLabel(navById.get(panel)));
           } else showJudgeManagementPanel(panel, title);
         }
-      });
-      const inHouseJudgeDraftWorkspace = InHouseJudgeDraftWorkspace.create({
-        document, request: (url, options) => fetchJson(url, options), confirm: (message) => window.confirm(message)
       });
       eventJudgeRosterImport = EventJudgeRosterImport.create({
         document,
@@ -4509,7 +4622,6 @@
         document.getElementById('ringJudgesView').hidden = view !== 'ring-judges';
         document.getElementById('judgeAssignmentsView').hidden = view !== 'judge-assignments';
         document.getElementById('judgeManagementView').hidden = !Object.hasOwn(judgeManagementPanels, view);
-        document.getElementById('inHouseJudgeDraftView').hidden = view !== 'in-house-judge-draft';
         document.getElementById('simulatedJudgeHistoryView').hidden = view !== 'simulated-judge-history';
         document.getElementById('volunteersView').hidden = !['volunteers', 'volunteer-types'].includes(view);
         const volunteerSimulationNotice = document.getElementById('vmSimulationNotice');
@@ -4566,7 +4678,6 @@
         }
         if (toolPaths[view]) { renderState(); return; }
         if (view === 'simulated-judge-history') { renderState(); simulatedJudgeHistory.load(); return; }
-        if (view === 'in-house-judge-draft') { renderState(); inHouseJudgeDraftWorkspace.load(); return; }
         if (Object.hasOwn(judgeManagementPanels, view)) { renderState(); judgeManagementWorkspace.load(); return; }
         if (view === 'results') { renderState(); resultsWorkspace.load(); return; }
         if (view === 'csv-settings') { renderState(); eventCsvSettingsWorkspace.load(); return; }
@@ -4820,8 +4931,9 @@
       const GB_MIN = 4;
       const GB_UNASSIGNED = '__unassigned__';
       const GB_FLAGGED = '__flagged__';
+      const GB_AGE_INELIGIBLE = '__age_ineligible__';
       const GB_DRAFT_KEY = 'tournamentSetup.groupReviewDraft';
-      const gb = { eventName: '', competitors: [], groups: [], unassigned: [], flagged: [], selectedId: '', maxSize: 6, busy: false, saved: false, requestToken: 0 };
+      const gb = { eventName: '', competitors: [], groups: [], unassigned: [], flagged: [], ineligible: [], selectedId: '', maxSize: 6, busy: false, saved: false, requestToken: 0 };
       let gbDrag = null;
       const gbStatsEl = document.getElementById('gbStats');
       const gbMaxSizeEl = document.getElementById('gbMaxSize');
@@ -4960,8 +5072,42 @@
       function gbList(id) {
         if (id === GB_UNASSIGNED) return gb.unassigned;
         if (id === GB_FLAGGED) return gb.flagged;
+        if (id === GB_AGE_INELIGIBLE) return gb.ineligible;
         const group = gb.groups.find((g) => g.id === id);
         return group ? group.competitors : null;
+      }
+
+      function gbAgeLimitReason(competitor) {
+        const meta = state.selectedEventMeta;
+        if (meta.scope !== 'in-house') return '';
+        const division = TeamRules.teamRankDivision(competitor.rank);
+        const maximumAge = division === 'Black Belt' ? meta.individualBlackBeltMaxAge
+          : division === 'Gup' ? meta.individualGupMaxAge : null;
+        return maximumAge != null && competitor.age > maximumAge
+          ? `Age ${competitor.age} exceeds the In-House Individual ${division} maximum age of ${maximumAge}.`
+          : '';
+      }
+
+      function gbIndividualIneligibilityReason(competitor) {
+        if (competitor.individualCompetitionOptIn === 0 || competitor.individualCompetitionOptIn === false ||
+            competitor.individualCompetitionOptIn === '0') return { reason: 'Not entered in Individual competition.' };
+        const ageLimitReason = gbAgeLimitReason(competitor);
+        return ageLimitReason ? { reason: ageLimitReason, ageLimitReason } : null;
+      }
+
+      function gbPartitionByIndividualEligibility(competitors) {
+        const eligible = [];
+        const ineligible = [];
+        competitors.forEach((competitor) => {
+          const issue = gbIndividualIneligibilityReason(competitor);
+          if (issue) ineligible.push({
+            ...competitor,
+            individualIneligibilityReason: issue.reason,
+            ...(issue.ageLimitReason ? { ageLimitReason: issue.ageLimitReason } : {})
+          });
+          else eligible.push(competitor);
+        });
+        return { eligible, ineligible };
       }
 
       function gbHasSelection() {
@@ -4984,6 +5130,7 @@
             groups: gb.groups,
             unassigned: gb.unassigned,
             reviewCompetitors: gb.flagged,
+            ageIneligibleCompetitors: gb.ineligible,
             builtAt: new Date().toISOString(),
             source: 'group-builder',
             minGroupSize: GB_MIN,
@@ -5047,6 +5194,7 @@
         ];
         if (gb.unassigned.length) chips.push(['Unassigned', gb.unassigned.length]);
         if (gb.flagged.length) chips.push(['Flagged', gb.flagged.length]);
+        if (gb.ineligible.length) chips.push(['Excluded from Individual', gb.ineligible.length]);
         if (undersized) chips.push(['Undersized', undersized]);
         gbStatsEl.innerHTML = chips.map(([label, value]) => `<span class="chip">${gbEsc(label)}: <strong>${gbEsc(value)}</strong></span>`).join('');
       }
@@ -5094,6 +5242,9 @@
         if (gb.flagged.length) {
           html.push(gbBannerHtml({ id: GB_FLAGGED, pseudo: true, title: 'Flagged for review', sub: 'Correct the rank to release', count: gb.flagged.length, warn: true }));
         }
+        if (gb.ineligible.length) {
+          html.push(gbBannerHtml({ id: GB_AGE_INELIGIBLE, pseudo: true, title: 'Excluded from Individual', sub: 'Still registered; cannot be assigned', count: gb.ineligible.length, warn: true }));
+        }
         if (gb.unassigned.length) {
           html.push(gbBannerHtml({ id: GB_UNASSIGNED, pseudo: true, title: 'Unassigned', sub: 'Drop here to remove from a group', count: gb.unassigned.length }));
         }
@@ -5134,7 +5285,9 @@
         const id = gb.selectedId;
         const list = gbList(id);
         const group = gb.groups.find((g) => g.id === id);
-        gdNameEl.textContent = id === GB_UNASSIGNED ? 'Unassigned' : id === GB_FLAGGED ? 'Flagged for review' : gbDivLabel(group);
+        gdNameEl.textContent = id === GB_UNASSIGNED ? 'Unassigned'
+          : id === GB_FLAGGED ? 'Flagged for review'
+            : id === GB_AGE_INELIGIBLE ? 'Excluded from Individual' : gbDivLabel(group);
         const plan = group && gb.plan[group.id];
         const subs = plan ? `<span>${plan.weapons != null ? `Weapons ${plan.weapons} · ` : ''}Hyungs ${plan.hyungs} · Sparring ${plan.sparring}</span>` : '';
         gdMetaEl.innerHTML = `<span>${list.length} competitor${list.length === 1 ? '' : 's'}</span>${group && group.specialNeeds && list.length ? '<span>Special Dragons</span>' : ''}${group && list.length ? `<span>${gbEsc(gbRankRange(list))}</span><span>${gbEsc(gbAgeRange(list))}</span>` : ''}${subs}`;
@@ -5146,6 +5299,9 @@
         }
         gdMembersEl.innerHTML = list.map((c) => {
           const sub = `<div class="gd-sub"><span class="gd-badge">${gbEsc(c.gender.charAt(0))}</span><span class="gd-badge">${gbEsc(c.rank || '?')}</span><span>Age ${c.age}</span>${DivisionRules.isSpecialNeeds(c) ? '<span class="gd-badge">Special Dragons</span>' : ''}</div>`;
+          if (id === GB_AGE_INELIGIBLE) {
+            return `<div class="gd-row static" data-comp="${gbEsc(c.id)}"><div><div class="gd-name">${gbEsc(c.fullName)}</div>${sub}<div class="gd-sub">${gbEsc(c.individualIneligibilityReason || c.ageLimitReason || 'Excluded from Individual competition.')}</div></div></div>`;
+          }
           if (id === GB_FLAGGED) {
             const options = ['<option value="">Corrected rank…</option>'].concat(GB_RANKS.map((r) => `<option value="${r}">${r}</option>`)).join('');
             return `<div class="gd-row static" data-comp="${gbEsc(c.id)}"><div><div class="gd-name">${gbEsc(c.fullName)}</div>${sub}<div class="gd-sub">${gbEsc(c.reviewReason || 'review required')}</div></div><div class="gd-fix"><select>${options}</select><button class="gd-apply" type="button" data-apply data-help="Apply the corrected rank and move this competitor to Unassigned for grouping.">Apply</button></div></div>`;
@@ -5174,6 +5330,7 @@
         gb.groups = [];
         gb.unassigned = [];
         gb.flagged = [];
+        gb.ineligible = [];
         gb.selectedId = '';
       }
 
@@ -5199,6 +5356,7 @@
           const result = await fetchJson(`/api/competitors?eventName=${encodeURIComponent(name)}`);
           const raw = Array.isArray(result) ? result : (result && Array.isArray(result.competitors) ? result.competitors : []);
           const competitors = raw.map(gbComp);
+          const individualPartition = gbPartitionByIndividualEligibility(competitors);
           let groups = [];
           let unassigned = [];
           let flagged = [];
@@ -5218,13 +5376,22 @@
               unassigned = competitors.filter((c) => !placed.has(c.id));
             }
           }
+          const ineligibleIds = new Set(individualPartition.ineligible.map((competitor) => competitor.id));
+          const hadAssignedIneligible = groups.some((group) => group.competitors.some((competitor) => ineligibleIds.has(competitor.id)));
+          groups = groups.map((group) => gbGroup({
+            ...group,
+            competitors: group.competitors.filter((competitor) => !ineligibleIds.has(competitor.id))
+          }));
+          unassigned = unassigned.filter((competitor) => !ineligibleIds.has(competitor.id));
+          flagged = flagged.filter((competitor) => !ineligibleIds.has(competitor.id));
           if (requestToken !== gb.requestToken || currentView !== 'groups' || getSelectedEventName() !== name) return;
           gb.eventName = name;
           gb.competitors = competitors;
           gb.groups = groups;
           gb.unassigned = unassigned;
           gb.flagged = flagged;
-          gb.saved = !draft && groups.length > 0 && unassigned.length === 0 && flagged.length === 0;
+          gb.ineligible = individualPartition.ineligible;
+          gb.saved = !draft && !hadAssignedIneligible && groups.length > 0 && unassigned.length === 0 && flagged.length === 0;
           gb.maxSize = maxSize;
           gbMaxSizeEl.value = String(maxSize);
           if (pendingDivisionSelection) {
@@ -5263,12 +5430,15 @@
           });
           gb.groups = Array.isArray(built.groups) ? built.groups.map(gbGroup) : [];
           gb.flagged = Array.isArray(built.reviewCompetitors) ? built.reviewCompetitors.map(gbComp) : [];
+          gb.ineligible = Array.isArray(built.ineligibleCompetitors)
+            ? built.ineligibleCompetitors.map(gbComp) : gbPartitionByIndividualEligibility(gb.competitors).ineligible;
           gb.unassigned = [];
           gb.maxSize = maxSize;
           gbMaxSizeEl.value = String(maxSize);
           gb.selectedId = '';
           gbPersist();
-          gbNotice(gb.groups.length ? `Built ${gb.groups.length} groups.` : 'No groups were built. Check the flagged entries.', gb.groups.length ? 'ok' : 'warn');
+          const excluded = gb.ineligible.length ? ` ${gb.ineligible.length} competitor${gb.ineligible.length === 1 ? '' : 's'} excluded from Individual competition.` : '';
+          gbNotice(gb.groups.length ? `Built ${gb.groups.length} groups.${excluded}` : `No groups were built. Check the flagged entries.${excluded}`, gb.groups.length ? 'ok' : 'warn');
         } catch (error) {
           gbNotice(error.message, 'error');
         } finally {
@@ -5311,6 +5481,7 @@
       }
 
       function gbMove(compId, fromId, toId) {
+        if (fromId === GB_AGE_INELIGIBLE) return false;
         const from = gbList(fromId);
         const to = gbList(toId);
         if (!from || !to || fromId === toId) return false;
@@ -5369,7 +5540,7 @@
         if (gbDrag.type === 'group') {
           return targetId !== gbDrag.id && gb.groups.some((g) => g.id === targetId);
         }
-        if (targetId === gbDrag.from || targetId === GB_FLAGGED) return false;
+        if (targetId === gbDrag.from || targetId === GB_FLAGGED || targetId === GB_AGE_INELIGIBLE) return false;
         if (targetId === GB_UNASSIGNED) return true;
         const target = gb.groups.find((g) => g.id === targetId);
         return gbCanAccept(target, gbFindMember(gbDrag.from, gbDrag.compId));
@@ -6650,7 +6821,8 @@
       function clQuery() { return cl.query; }
       function clTerms() { return [...new Set(clQuery().split(',').map((term) => term.trim()).filter((term) => term.length >= 2))]; }
       function clMatches(person) {
-        return !clQuery() || clTerms().some((term) =>
+        const terms = clTerms();
+        return !terms.length || terms.some((term) =>
           [person.firstName, person.lastName, [person.firstName, person.lastName].filter(Boolean).join(' '),
             person.associationNumber, person.rank, clRank(person.rank), person.gender, person.studio,
             clAge(person), clDivision(person), clContact(person), person.phone, clPhone(person.phone)]
@@ -6700,6 +6872,22 @@
       function clHasFilters() {
         return Object.values(cl.filters).some(Boolean);
       }
+      function clSyncFilterControls() {
+        for (const [id, field] of [['clFilterGender', 'gender'], ['clFilterRank', 'rank'], ['clFilterStudio', 'studio']]) {
+          const filter = document.getElementById(id);
+          const details = filter.closest?.('details');
+          if (!details) continue;
+          const active = Boolean(cl.filters[field]);
+          details.setAttribute('data-active', String(active));
+          const summary = details.querySelector('summary');
+          if (summary) {
+            const label = details.getAttribute('data-filter-label') || 'column';
+            summary.textContent = active ? 'Filtered' : 'Filter';
+            summary.setAttribute('aria-label', `Filter by ${label.toLowerCase()}${active ? ', active' : ''}`);
+          }
+        }
+        document.getElementById('clClearFilters').disabled = !clQuery() && !clHasFilters();
+      }
       function clFilterMatches(person) {
         const filter = cl.filters;
         return (!filter.studio || String(person.studio || '') === filter.studio)
@@ -6729,6 +6917,7 @@
         for (const id of ['clFilterStudio', 'clFilterGender', 'clFilterRank']) document.getElementById(id).value = '';
       }
       function clRender() {
+        clSyncFilterControls();
         const matches = cl.ready ? cl.roster.filter((person) => clMatches(person) && clFilterMatches(person)).sort((a, b) =>
           (cl.descending ? -1 : 1) * (String(a.lastName || '').localeCompare(String(b.lastName || ''))
           || String(a.firstName || '').localeCompare(String(b.firstName || ''))
@@ -6741,7 +6930,7 @@
         document.getElementById('clTableWrap').setAttribute('aria-busy', String(cl.busy));
         document.getElementById('clRefreshBtn').disabled = cl.busy;
         document.getElementById('clStatus').textContent = !cl.ready ? 'Competitor roster unavailable or loading.'
-          : `${matches.length} competitor${matches.length === 1 ? '' : 's'} - ${cl.eventName || 'no tournament selected'}${clQuery() ? ' - search applied' : ''}${clHasFilters() ? ' - filters applied' : ''}${cl.busy ? ' - refreshing' : ''}`;
+          : `${matches.length} competitor${matches.length === 1 ? '' : 's'} - ${cl.eventName || 'no tournament selected'}${clTerms().length ? ' - search applied' : ''}${clHasFilters() ? ' - filters applied' : ''}${cl.busy ? ' - refreshing' : ''}`;
         const number = (value) => value.toLocaleString('en-US');
         document.getElementById('clResultCount').textContent = `Showing ${number(matches.length ? start + 1 : 0)}–${number(start + pageMatches.length)} of ${number(matches.length)}`;
         const pageButton = (page, label, disabled = false) => `<button type="button" data-cl-page="${page}" aria-label="${label === 'Previous' || label === 'Next' ? label + ' page' : 'Page ' + page}"${page === cl.page && typeof label === 'number' ? ' aria-current="page"' : ''}${disabled ? ' disabled' : ''}>${label}</button>`;
@@ -6801,7 +6990,10 @@
           if (!eventName || !eventExists(eventName)) {
             cl.eventName = '';
             cl.roster = []; cl.savedGroups = []; cl.selectedId = ''; cl.ready = false;
-            throw new Error('Select a tournament from the page reference above.');
+            notice.textContent = '';
+            notice.className = 'notice';
+            clRender();
+            return;
           }
           if (cl.eventName !== eventName) {
             clClearFilters();
@@ -6856,6 +7048,11 @@
         };
         clRender();
       });
+      clSearch.addEventListener('input', () => {
+        cl.query = clSearch.value.trim().toLowerCase();
+        cl.page = 1;
+        clRender();
+      });
       for (const [id, field] of [['clFilterStudio', 'studio'], ['clFilterGender', 'gender'], ['clFilterRank', 'rank']]) {
         document.getElementById(id).addEventListener('change', () => {
           cl.filters[field] = document.getElementById(id).value;
@@ -6863,6 +7060,17 @@
           clRender();
         });
       }
+      document.getElementById('clClearFilters').addEventListener('click', () => {
+        clClearFilters();
+        cl.query = '';
+        clSearch.value = '';
+        cl.page = 1;
+        for (const id of ['clFilterStudio', 'clFilterGender', 'clFilterRank']) {
+          const details = document.getElementById(id).closest?.('details');
+          if (details) details.open = false;
+        }
+        clRender();
+      });
       document.getElementById('clPageSize').addEventListener('change', () => {
         const size = Number(document.getElementById('clPageSize').value);
         cl.pageSize = [25, 50, 100, 250].includes(size) ? size : 250;
@@ -6920,11 +7128,25 @@
       document.getElementById('clImportBtn').addEventListener('click', () => showView('import', importNavItem));
 
       function syncDayOfNav() {
+        const activeEventAvailable = Boolean(state.activeEventName && !state.activeEventError);
+        const simulationAvailable = Boolean(simulationWorkspaceId);
         navItems.forEach((item) => {
-          if (!dayOfViews.includes(item.getAttribute('data-nav-id'))) return;
-          item.classList.remove('locked');
-          item.setAttribute('aria-disabled', 'false');
-          item.title = `Open ${navLabel(item)} and choose the Active Tournament for live operations.`;
+          const view = item.getAttribute('data-nav-id');
+          if (!dayOfViews.includes(view)) return;
+          const needsActiveContext = activeEventViews.has(view);
+          const simulationContextAllowed = simulationDayOfViews.has(view) && simulationAvailable;
+          const unavailable = needsActiveContext && !activeEventAvailable && !simulationContextAllowed;
+          item.classList.toggle('locked', unavailable);
+          item.setAttribute('aria-disabled', String(unavailable));
+          const help = unavailable
+            ? simulationDayOfViews.has(view)
+              ? 'Requires an active tournament or simulation workspace.'
+              : 'Requires an active tournament.'
+            : needsActiveContext
+              ? `Open ${navLabel(item)} for ${activeEventAvailable ? 'the active tournament' : 'the simulation workspace'}.`
+              : `Open ${navLabel(item)} and choose the Active Tournament for live operations.`;
+          item.title = help;
+          item.setAttribute('data-help', help);
         });
       }
 
