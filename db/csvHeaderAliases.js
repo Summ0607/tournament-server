@@ -68,7 +68,12 @@ const CSV_HEADER_ALIASES = Object.freeze({
   ],
   specialNeeds: ['Special Needs', 'Special Needs (Y|N)', 'Special Needs Y/N', 'Special Accommodations', 'Accommodation Needs'],
   height: ['Height', 'Height (inches)', 'Height Inches'],
-  competitorId: ['ID', 'Competitor ID', 'Competitor Number', 'Registration ID', 'CompetitorId', 'Competitor_ID']
+  competitorId: ['ID', 'Competitor ID', 'Competitor Number', 'Registration ID', 'CompetitorId', 'Competitor_ID'],
+  individualCompetitionOptIn: ['Individual Competition', 'Individual?', 'Individual Participation', 'Participate in Individual Competition', 'Individual Competition Yes/No'],
+  teamSparringOptIn: ['Team Sparring', 'Team Sparring?', 'Team Sparring Participation', 'Participate in Team Sparring', 'Team Sparring Yes/No'],
+  teamSparringRequestedTeam: ['Team Sparring Team Name', 'Requested Team Sparring Team', 'Team Sparring Request'],
+  teamHyungOptIn: ['Team Hyung', 'Team Hyung?', 'Team Hyung Participation', 'Participate in Team Hyung', 'Team Hyung Yes/No'],
+  teamHyungRequestedTeam: ['Team Hyung Team Name', 'Requested Team Hyung Team', 'Team Hyung Request']
 });
 
 function normalizeCsvHeader(header) {

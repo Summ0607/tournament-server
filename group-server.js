@@ -273,7 +273,7 @@ app.use('/api', simulatorRouter);
 app.use(createResultReadRouter({ resultPacketStore }));
 app.use(createCompetitorLookupRouter({ createCompetitorStore, resolveEventDbPath }));
 
-app.use('/api', createTeamRouter({ eventsRoot: EVENTS_ROOT, configurationStatus }));
+app.use('/api', createTeamRouter({ eventsRoot: EVENTS_ROOT, configurationStatus, readEventConfig }));
 app.use('/api', createVisualDefinitionRouter(path.join(ROOT_DIR, 'visual-definitions.json')));
 app.use('/api', createSchoolRouter(path.join(ROOT_DIR, 'schools.json')));
 app.use('/api', createRankRouter(path.join(ROOT_DIR, 'ranks.json')));
@@ -292,7 +292,8 @@ app.use('/api', createDivisionRouter({
   groupStore,
   loadSavedGroups: primeGroupCacheFromDatabase,
   buildGroups,
-  buildGroupsWithReview
+  buildGroupsWithReview,
+  readEventConfig
 }));
 
 app.use('/api', createDivisionPackageRouter({

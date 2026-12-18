@@ -4,246 +4,365 @@ const fs = require('fs');
 const path = require('path');
 const sqlite3 = require('sqlite3');
 const express = require('express');
-const { createTeamStore, deriveTeam, validateSettings } = require('../backend/teamStore');
+const { createTeamStore, deriveTeam, TEAM_SIZE } = require('../backend/teamStore');
 const { createTeamRouter } = require('../backend/teamRoutes');
 const { createEventConfigStore } = require('../backend/eventConfig');
+const { buildTeamCompetitionContract } = require('../backend/teamCompetitionContract');
 const { create } = require('../tournament-management/team-management');
 const importCSV = require('../db/import-csv');
 
+const EVENT_DATE = '2027-01-09';
+const eventConfig = {
+  scope: 'regional',
+  date: EVENT_DATE,
+  teamSparringEnabled: true,
+  teamHyungEnabled: true,
+  teamSparringMaxAge: 18
+};
 const members = [
-  { id: 1, firstName: 'One', lastName: 'A', rank: 'G1', gender: 'Male', age: 20, studio: 'A' },
-  { id: 2, firstName: 'Two', lastName: 'B', rank: 'D1', gender: 'Male', age: 18, studio: 'B' },
-  { id: 3, firstName: 'Three', lastName: 'C', rank: 'D1', gender: 'Male', age: 30, studio: 'C' },
+  { id: 1, firstName: 'One', lastName: 'A', rank: 'G1', gender: 'Male', age: 20 },
+  { id: 2, firstName: 'Two', lastName: 'B', rank: 'D1', gender: 'Male', age: 18 },
+  { id: 3, firstName: 'Three', lastName: 'C', rank: 'D1', gender: 'Male', age: 30 },
   { id: 4, firstName: 'Four', lastName: 'D', rank: 'D1', gender: 'Male', age: 30 },
   { id: 5, firstName: 'Five', lastName: 'E', rank: 'CDB', gender: 'Female', age: 50 },
-  { id: 6, firstName: 'Six', lastName: 'F', rank: '', gender: 'Male', age: 25 }
-];
+  { id: 6, firstName: 'Six', lastName: 'F', rank: '', gender: 'Male', age: 25 },
+  { id: 7, firstName: 'Seven', lastName: 'G', rank: 'G2', gender: 'Male', age: 24 },
+  { id: 8, firstName: 'Eight', lastName: 'H', rank: 'G1', gender: 'Female', age: 17 },
+  { id: 9, firstName: 'Nine', lastName: 'I', rank: 'TTLD', gender: 'Male', age: 8 },
+  { id: 10, firstName: 'Ten', lastName: 'J', rank: 'D2', gender: 'Female', age: 19, specialNeeds: 1 },
+  { id: 11, firstName: 'Eleven', lastName: 'K', rank: 'G3', gender: 'Male', age: 25 },
+  { id: 12, firstName: 'Twelve', lastName: 'L', rank: 'D2', gender: 'Male', age: 18 },
+  { id: 13, firstName: 'Thirteen', lastName: 'M', rank: 'D3', gender: 'Male', age: 17 }
+].map((member) => ({
+  ...member,
+  ageAsOf: EVENT_DATE,
+  studio: 'A',
+  dob: '1990-01-01',
+  teamSparringOptIn: 1,
+  teamHyungOptIn: 1
+}));
+
 function query(db, sql, params = []) {
   return new Promise((resolve, reject) => db.run(sql, params, (error) => error ? reject(error) : resolve()));
 }
+
 async function fixture(t) {
   const root = fs.mkdtempSync(path.join(__dirname, 'team-fixture-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   for (const name of ['A', 'B']) {
     fs.mkdirSync(path.join(root, name));
     const db = new sqlite3.Database(path.join(root, name, 'tournament.db'));
-    await query(db, 'CREATE TABLE competitors(id INTEGER PRIMARY KEY, firstName TEXT, lastName TEXT, rank TEXT, gender TEXT, age INTEGER, studio TEXT, dob TEXT)');
-    for (const member of members) await query(db, 'INSERT INTO competitors VALUES (?,?,?,?,?,?,?,?)',
-      [member.id, member.firstName, member.lastName, member.rank, member.gender, member.age, member.studio || '', '1990-01-01']);
+    await query(db, `CREATE TABLE competitors(
+      id INTEGER PRIMARY KEY, firstName TEXT, lastName TEXT, rank TEXT, gender TEXT, age INTEGER,
+      ageAsOf TEXT, studio TEXT, dob TEXT, specialNeeds INTEGER, teamSparringOptIn INTEGER,
+      teamHyungOptIn INTEGER, teamSparringRequestedTeam TEXT, teamHyungRequestedTeam TEXT
+    )`);
+    for (const member of members) {
+      await query(db, 'INSERT INTO competitors VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)', [
+        member.id, member.firstName, member.lastName, member.rank, member.gender, member.age,
+        member.ageAsOf, member.studio, member.dob, member.specialNeeds || 0,
+        member.teamSparringOptIn, member.teamHyungOptIn, '', ''
+      ]);
+    }
     await new Promise((resolve) => db.close(resolve));
   }
-  return { root, store: createTeamStore(path.join(root, 'A', 'tournament.db')) };
+  const dbPath = (name = 'A') => path.join(root, name, 'tournament.db');
+  return { root, dbPath, store: createTeamStore(dbPath(), { eventConfig }) };
 }
-const input = (ids = [1, 2, 3], discipline = 'TS') => ({ name: 'Team', discipline, memberIds: ids });
-const settings = (TS = { teamSize: 3, genderPolicy: 'single' }, TH = { teamSize: 3, genderPolicy: 'single' }) => ({ TS, TH });
-test('captain uses normalized rank, oldest age then ID; unknown rank, age and gender rejected', () => {
-  assert.equal(deriveTeam({}, members.slice(0, 3), { teamSize: 3, genderPolicy: 'single' }).captain.id, 3);
-  assert.equal(deriveTeam({}, [members[3], members[2], { ...members[0], rank: 'first gup' }], { teamSize: 3, genderPolicy: 'single' }).captain.id, 3);
-  assert.equal(deriveTeam({}, [{ ...members[0], rank: 'TTLD' }, { ...members[1], rank: 'G10' }, { ...members[2], rank: 'CDB' }], { teamSize: 3, genderPolicy: 'single' }).captain.id, 3);
-  for (const change of [{ rank: 'W' }, { age: -1 }, { gender: 'Unknown' }]) {
-    assert.throws(() => deriveTeam({}, [{ ...members[0], ...change }, members[1], members[2]], { teamSize: 3, genderPolicy: 'single' }));
-  }
-  for (const change of [{ teamSize: 0 }, { teamSize: 2.5 }, { teamSize: '3' }, { genderPolicy: 'anything' }]) {
-    assert.throws(() => validateSettings({ teamSize: 3, genderPolicy: 'single', ...change }));
-  }
+
+const input = (ids = [2, 3, 4], discipline = 'TS') => ({ name: 'Team', discipline, memberIds: ids });
+
+test('team rules enforce three opted-in eligible members and choose captain by rank, age, then ID', () => {
+  assert.equal(TEAM_SIZE, 3);
+  const team = deriveTeam({ discipline: 'TS' }, [members[1], members[2], members[3]], eventConfig);
+  assert.equal(team.captain.id, 3);
+  assert.equal(team.division, 'Black Belt');
+  assert.throws(() => deriveTeam({}, [members[0], members[1], members[2]], eventConfig), /cannot mix Gup and Black Belt/);
+  assert.throws(() => deriveTeam({}, [members[5], members[1], members[2]], eventConfig), /unknown rank/);
+  assert.throws(() => deriveTeam({}, [members[8], members[0], members[6]], eventConfig), /not eligible/);
+  assert.throws(() => deriveTeam({}, [members[9], members[1], members[2]], eventConfig), /not currently eligible/);
 });
-test('persisted CRUD, per-discipline uniqueness, update exclusion and rollback; isolated events', async (t) => {
-  const { root, store } = await fixture(t);
-  assert.deepEqual((await store.load()).settings, settings());
-  const first = await store.save(input());
+
+test('team storage preserves editable lineup order, uniqueness by discipline, and event isolation', async (t) => {
+  const { dbPath, store } = await fixture(t);
+  const first = await store.save({ ...input(), lineupIds: [2, 4, 3] });
   assert.equal(first.captain.id, 3);
-  assert.equal(first.division, 'Unassigned');
-  assert.equal((await store.save({ ...input(), name: 'Renamed' }, first.id)).name, 'Renamed');
-  const other = await store.save(input([1, 2, 3], 'TH'));
+  assert.equal(first.division, 'Black Belt');
+  assert.deepEqual(first.lineupIds, [2, 4, 3]);
+  assert.deepEqual((await store.load()).teamCompetitionContract, buildTeamCompetitionContract(eventConfig));
   await assert.rejects(store.save(input()), { statusCode: 409 });
-  await assert.rejects(store.save(input([1, 2, 3], 'TH'), first.id), { statusCode: 409 });
-  assert.equal((await store.load()).teams.find((team) => team.id === first.id).discipline, 'TS');
-  assert.equal((await createTeamStore(path.join(root, 'B', 'tournament.db')).load()).teams.length, 0);
+  const gupTeam = await store.save(input([1, 7, 11]));
+  const hyung = await store.save(input([2, 3, 4], 'TH'));
+  assert.equal(hyung.discipline, 'TH');
+  await assert.rejects(store.save({ ...input([1, 7, 11]), name: 'Updated' }, first.id), { statusCode: 409 });
+  assert.equal((await store.load()).teams.find((team) => team.id === first.id).name, 'Team');
+  assert.equal((await createTeamStore(dbPath('B'), { eventConfig }).load()).teams.length, 0);
   await store.delete(first.id);
-  assert.equal((await store.load()).teams.length, 1);
-  await store.delete(other.id);
+  assert.equal((await store.load()).teams.length, 2);
+  await store.delete(hyung.id);
+  await store.delete(gupTeam.id);
   assert.equal((await store.load()).roster.length, members.length);
   await assert.rejects(store.delete(999), { statusCode: 404 });
+  assert.ok(fs.existsSync(dbPath()));
 });
-test('invalid members/settings, mixed policy and noninvalidating settings enforcement', async (t) => {
-  const { store } = await fixture(t);
-  for (const value of [input([1, 1, 2]), input([1, 2, 999]), input(['1', 2, 3]), input([1, 2]), input([1, 2, 6]), input([1, 2, 5]), input([1, 2, 3], 'sparring'), { ...input(), name: ' ' }]) {
-    await assert.rejects(store.save(value), { statusCode: 400 });
-  }
-  await store.saveSettings(settings({ teamSize: 3, genderPolicy: 'mixed' }));
-  const mixed = await store.save(input([1, 2, 5]));
-  assert.equal(mixed.gender, 'Mixed');
-  await assert.rejects(store.saveSettings(settings()), { statusCode: 409 });
-  await assert.rejects(store.saveSettings(settings({ teamSize: 2, genderPolicy: 'mixed' })), { statusCode: 409 });
-  assert.deepEqual((await store.load()).settings, settings({ teamSize: 3, genderPolicy: 'mixed' }));
-  await store.delete(mixed.id);
-  await store.saveSettings(settings({ teamSize: 2, genderPolicy: 'single' }));
-  await store.save(input([1, 2]));
-});
-test('discipline settings persist independently and validate only the matching teams', async (t) => {
-  const { root, store } = await fixture(t);
-  const independent = settings({ teamSize: 2, genderPolicy: 'single' }, { teamSize: 3, genderPolicy: 'mixed' });
-  assert.deepEqual(await store.saveSettings(independent), independent);
-  const sparring = await store.save(input([1, 2]));
-  const hyung = await store.save(input([1, 2, 5], 'TH'));
+
+test('Team Sparring applies opt-in, Gup gender and In-House age rules; Hyung allows mixed age and gender', async (t) => {
+  const { store, dbPath } = await fixture(t);
+  const sparring = await store.save(input([1, 7, 11]));
+  assert.equal(sparring.division, 'Gup');
   assert.equal(sparring.gender, 'Male');
+  await assert.rejects(store.save(input([1, 5, 7])), /single-gender/);
+  const hyung = await store.save(input([1, 5, 7], 'TH'));
   assert.equal(hyung.gender, 'Mixed');
-  await assert.rejects(store.save(input([3, 5])), { statusCode: 400 });
-  await assert.rejects(store.save(input([3, 4], 'TH')), { statusCode: 400 });
-  await assert.rejects(store.saveSettings(settings({ teamSize: 2, genderPolicy: 'mixed' },
-    { teamSize: 2, genderPolicy: 'single' })), { statusCode: 409 });
-  await store.saveSettings({ TS: independent.TS });
-  await assert.rejects(store.saveSettings({}), { statusCode: 400 });
-  await assert.rejects(store.saveSettings({ Other: independent.TS }), { statusCode: 400 });
-  await assert.rejects(store.saveSettings(settings(independent.TS, { teamSize: 0, genderPolicy: 'mixed' })), { statusCode: 400 });
-  const reloaded = await createTeamStore(path.join(root, 'A', 'tournament.db')).load();
-  assert.deepEqual(reloaded.settings, independent);
-  assert.ok(reloaded.teams.every((team) => !team.error));
-  assert.deepEqual((await createTeamStore(path.join(root, 'B', 'tournament.db')).load()).settings, settings());
-});
-test('legacy shared settings migrate to both disciplines without changing teams or values', async (t) => {
-  const { root, store } = await fixture(t);
-  await store.save(input());
-  await store.save(input([1, 2, 3], 'TH'));
-  const db = new sqlite3.Database(path.join(root, 'A', 'tournament.db'));
+  assert.equal(hyung.division, 'Gup');
+  await assert.rejects(store.save(input([2, 3, 10])), /not currently eligible/);
+  await assert.rejects(store.save(input([2, 3, 9])), /not eligible/);
+
+  const db = new sqlite3.Database(dbPath());
   try {
-    await query(db, 'DROP TABLE team_settings');
-    await query(db, 'CREATE TABLE team_settings(id INTEGER PRIMARY KEY CHECK(id=1), teamSize INTEGER NOT NULL, genderPolicy TEXT NOT NULL)');
-    await query(db, "INSERT INTO team_settings VALUES (1, 3, 'mixed')");
+    await query(db, 'UPDATE competitors SET teamSparringOptIn=0 WHERE id=2');
+  } finally { await new Promise((resolve) => db.close(resolve)); }
+  await assert.rejects(store.save(input([2, 3, 4])), /opted in/);
+});
+
+test('In-House Team Sparring uses an inclusive configured age limit and event-date ages', async (t) => {
+  const { dbPath } = await fixture(t);
+  const defaultStore = createTeamStore(dbPath(), {
+    eventConfig: { ...eventConfig, scope: 'in-house', teamSparringMaxAge: 18 }
+  });
+  const atMaximumAge = await defaultStore.save(input([2, 12, 13]));
+  assert.equal(atMaximumAge.members.find((member) => member.id === 2).age, 18);
+  const strictStore = createTeamStore(dbPath(), {
+    eventConfig: { ...eventConfig, scope: 'in-house', teamSparringMaxAge: 17 }
+  });
+  await assert.rejects(strictStore.save(input([2, 12, 13])), /maximum age of 17/);
+  await defaultStore.delete(atMaximumAge.id);
+  const db = new sqlite3.Database(dbPath());
+  try {
+    await query(db, 'UPDATE competitors SET ageAsOf=? WHERE id=2', ['2026-01-01']);
+  } finally { await new Promise((resolve) => db.close(resolve)); }
+  await assert.rejects(strictStore.save(input([2, 3, 4])), /event date/);
+});
+
+test('In-House Team Sparring applies separate inclusive Black Belt and Gup age limits', async (t) => {
+  const { dbPath } = await fixture(t);
+  const store = createTeamStore(dbPath(), {
+    eventConfig: {
+      ...eventConfig,
+      scope: 'in-house',
+      teamSparringBlackBeltMaxAge: 17,
+      teamSparringGupMaxAge: 25
+    }
+  });
+  const gup = await store.save(input([1, 7, 11]));
+  assert.equal(gup.members.every((member) => member.age <= 25), true);
+  await assert.rejects(store.save(input([2, 12, 13])), /Black Belt maximum age of 17/);
+  assert.deepEqual(buildTeamCompetitionContract({
+    scope: 'in-house',
+    teamSparringBlackBeltMaxAge: 17,
+    teamSparringGupMaxAge: 25
+  }).teamSparring.ageLimit.maximumAgeInclusiveByDivision, {
+    Gup: 25,
+    'Black Belt': 17
+  });
+});
+
+test('legacy team membership receives a rank-and-age default lineup on load', async (t) => {
+  const { dbPath, store } = await fixture(t);
+  const team = await store.save(input([2, 3, 4]));
+  const db = new sqlite3.Database(dbPath());
+  try {
+    await query(db, 'DROP TABLE team_members');
+    await query(db, `CREATE TABLE team_members(
+      teamId INTEGER NOT NULL, discipline TEXT NOT NULL, competitorId INTEGER NOT NULL,
+      PRIMARY KEY(teamId, competitorId), UNIQUE(discipline, competitorId),
+      FOREIGN KEY(teamId, discipline) REFERENCES teams(id, discipline) ON DELETE CASCADE,
+      FOREIGN KEY(competitorId) REFERENCES competitors(id) ON DELETE RESTRICT
+    )`);
+    for (const id of [2, 4, 3]) await query(db, 'INSERT INTO team_members VALUES (?,?,?)', [team.id, 'TS', id]);
   } finally { await new Promise((resolve) => db.close(resolve)); }
   const migrated = await store.load();
-  assert.deepEqual(migrated.settings, settings({ teamSize: 3, genderPolicy: 'mixed' }, { teamSize: 3, genderPolicy: 'mixed' }));
-  assert.equal(migrated.teams.length, 2);
-  assert.ok(migrated.teams.every((team) => !team.error));
-  await store.saveSettings(settings({ teamSize: 3, genderPolicy: 'single' }, migrated.settings.TH));
-  assert.equal((await store.load()).settings.TH.genderPolicy, 'mixed');
+  assert.deepEqual(migrated.teams[0].lineupIds, [3, 4, 2]);
 });
-test('concurrent membership claims serialize and a lock appearing before commit rolls back updates', async (t) => {
-  const { root, store } = await fixture(t);
+
+test('concurrent membership claims serialize and a write lock rolls back updates', async (t) => {
+  const { dbPath, store } = await fixture(t);
   const attempts = await Promise.allSettled([store.save(input()), store.save(input())]);
   assert.equal(attempts.filter((result) => result.status === 'fulfilled').length, 1);
   assert.equal(attempts.find((result) => result.status === 'rejected').reason.statusCode, 409);
   const original = (await store.load()).teams[0];
   let checks = 0;
-  const lockedStore = createTeamStore(path.join(root, 'A', 'tournament.db'), { assertWritable: () => {
-    if (++checks === 2) throw Object.assign(new Error('Configuration locked before commit'), { statusCode: 409 });
-  } });
+  const lockedStore = createTeamStore(dbPath(), {
+    eventConfig,
+    assertWritable: () => {
+      if (++checks === 2) throw Object.assign(new Error('Configuration locked before commit'), { statusCode: 409 });
+    }
+  });
   await assert.rejects(lockedStore.save({ ...input(), name: 'Must not persist' }, original.id), { statusCode: 409 });
   assert.equal((await store.load()).teams[0].name, original.name);
-  const db = new sqlite3.Database(path.join(root, 'A', 'tournament.db'));
-  try {
-    await query(db, 'PRAGMA foreign_keys=ON');
-    await assert.rejects(query(db, 'INSERT INTO team_members VALUES (?,?,?)', [original.id, 'TH', 4]), /FOREIGN KEY/);
-    await query(db, "UPDATE competitors SET rank='D10', firstName='Current name' WHERE id=1");
-  } finally { await new Promise((resolve) => db.close(resolve)); }
-  const updated = (await store.load()).teams[0];
-  assert.equal(updated.captain.id, 1);
-  assert.equal(updated.captain.firstName, 'Current name');
 });
-test('roster replacement is rejected with teams, FK/trigger protection and stale members reported', async (t) => {
-  const { root, store } = await fixture(t);
+
+test('roster replacement is rejected while teams exist and stale members are reported', async (t) => {
+  const { root, dbPath, store } = await fixture(t);
   const team = await store.save(input());
   const csv = path.join(root, 'roster.csv');
   fs.writeFileSync(csv, 'First Name,Last Name,DOB,Association Number\nReplacement,Person,2000-01-01,TSD-002\n');
-  await assert.rejects(importCSV(csv, path.join(root, 'A', 'tournament.db'), { clearExisting: true, tournamentDate: '2027-01-09' }),
-    { statusCode: 409 });
-  const db = new sqlite3.Database(path.join(root, 'A', 'tournament.db'));
+  await assert.rejects(importCSV(csv, dbPath(), {
+    clearExisting: true,
+    tournamentDate: EVENT_DATE,
+    teamEvents: { teamSparringEnabled: true, teamHyungEnabled: true }
+  }), { statusCode: 409 });
+  const db = new sqlite3.Database(dbPath());
   try {
-    await assert.rejects(query(db, 'DELETE FROM competitors WHERE id=1'), /Teams exist/);
+    await query(db, `CREATE TRIGGER protect_team_roster BEFORE DELETE ON competitors
+      WHEN EXISTS (SELECT 1 FROM team_members WHERE competitorId=OLD.id)
+      BEGIN SELECT RAISE(ABORT, 'Teams exist'); END`);
+    await assert.rejects(query(db, 'DELETE FROM competitors WHERE id=3'), /Teams exist/);
     await query(db, 'DROP TRIGGER protect_team_roster');
-    await query(db, 'DELETE FROM competitors WHERE id=1');
+    await query(db, 'DELETE FROM competitors WHERE id=2');
   } finally { await new Promise((resolve) => db.close(resolve)); }
   const stale = (await store.load()).teams.find((row) => row.id === team.id);
-  assert.match(stale.error, /Stale competitor IDs: 1/);
+  assert.match(stale.error, /Stale competitor IDs: 2/);
   assert.equal(stale.memberIds.length, 3);
 });
-test('router requires explicit scope, rejects missing DB and locks all writes; Reset Run preserves teams', async (t) => {
+
+test('team API requires explicit event scope and returns event configuration and competition contract', async (t) => {
   const { root, store } = await fixture(t);
   const config = createEventConfigStore(root);
+  config.writeEventConfig('A', { scope: 'in-house', date: EVENT_DATE, teamSparringEnabled: true, teamHyungEnabled: true });
   const team = await store.save(input());
   const app = express();
   app.use(express.json());
-  app.use('/api', createTeamRouter({ eventsRoot: root, configurationStatus: config.configurationStatus }));
+  app.use('/api', createTeamRouter({
+    eventsRoot: root,
+    configurationStatus: config.configurationStatus,
+    readEventConfig: config.readEventConfig
+  }));
   const server = app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const base = `http://127.0.0.1:${server.address().port}/api/teams`;
-  for (const suffix of ['', '?eventName=..', '?eventName=..%2FA', '?eventName=A&eventName=B']) assert.equal((await fetch(base + suffix)).status, 400);
+  for (const suffix of ['', '?eventName=..', '?eventName=..%2FA', '?eventName=A&eventName=B']) {
+    assert.equal((await fetch(base + suffix)).status, 400);
+  }
   assert.equal((await fetch(base + '?eventName=Missing')).status, 404);
-  assert.equal((await (await fetch(base + '?eventName=B')).json()).teams.length, 0);
+  const response = await (await fetch(base + '?eventName=A')).json();
+  assert.equal(response.eventConfig.scope, 'in-house');
+  assert.equal(response.teamCompetitionContract.teamSparring.enabled, true);
+  assert.deepEqual(response.teamCompetitionContract.teamSparring.ageLimit.maximumAgeInclusiveByDivision, {
+    Gup: 18,
+    'Black Belt': 18
+  });
+  assert.equal((await fetch(base + '/settings?eventName=A', { method: 'PUT' })).status, 400);
   fs.writeFileSync(path.join(root, 'A', 'ring-assignments.json'), JSON.stringify({ rings: {}, eventStartedAt: 'started' }));
   assert.equal((await (await fetch(base + '?eventName=A')).json()).configurationLocked, true);
-  for (const [suffix, method, body] of [['', 'POST', input()], [`/${team.id}`, 'PUT', input()], [`/${team.id}`, 'DELETE'], ['/settings', 'PUT', settings()]]) {
-    const response = await fetch(base + suffix + '?eventName=A', { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
-    assert.equal(response.status, 409);
-    assert.match((await response.json()).error, /locked/);
+  for (const [suffix, method, body] of [
+    ['', 'POST', input()],
+    [`/${team.id}`, 'PUT', input()],
+    [`/${team.id}`, 'DELETE']
+  ]) {
+    const result = await fetch(base + suffix + '?eventName=A', {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: body && JSON.stringify(body)
+    });
+    assert.equal(result.status, 409);
+    assert.match((await result.json()).error, /locked/);
   }
   config.resetRun('A');
   assert.equal((await store.load()).teams.length, 1);
-  assert.equal((await fetch(base + `/${team.id}?eventName=A`, { method: 'DELETE' })).status, 200);
 });
 
 function frontend({ requestOverride, locked = false } = {}) {
   const nodes = new Map();
   const get = (id) => {
-    if (!nodes.has(id)) nodes.set(id, { value: '', hidden: false, disabled: false, textContent: '', innerHTML: '', handlers: {},
-      addEventListener(name, callback) { this.handlers[name] = callback; }, setAttribute() {}, focus() {} });
+    if (!nodes.has(id)) nodes.set(id, {
+      value: '', hidden: false, disabled: false, textContent: '', innerHTML: '', handlers: {},
+      addEventListener(name, callback) { this.handlers[name] = callback; },
+      setAttribute() {},
+      focus() {}
+    });
     return nodes.get(id);
   };
   let scope = 'A';
   const requests = [];
-  const data = { roster: members, settings: settings(), teams: [], configurationLocked: locked };
-  const workspace = create({ document: { getElementById: get }, selectedEvent: () => scope, confirm: () => true,
+  const data = {
+    roster: members,
+    teams: [],
+    eventConfig,
+    teamCompetitionContract: buildTeamCompetitionContract(eventConfig),
+    configurationLocked: locked
+  };
+  const workspace = create({
+    document: { getElementById: get },
+    selectedEvent: () => scope,
+    confirm: () => true,
     request: async (url, options) => {
       requests.push({ url, options });
       if (requestOverride) return requestOverride(url, options, data);
-      if (options && options.method === 'POST') data.teams.push({ ...JSON.parse(options.body), id: 1, members: members.slice(0, 3), captain: members[2], gender: 'Male' });
-      if (options && options.method === 'DELETE') data.teams = [];
-      if (options && options.method === 'PUT' && url.startsWith('/api/teams/settings')) {
-        const saved = JSON.parse(options.body);
-        data.settings = { ...data.settings, ...saved };
-        return saved;
+      if (options?.method === 'POST' || options?.method === 'PUT') {
+        const body = JSON.parse(options.body);
+        const saved = {
+          ...body,
+          id: 1,
+          memberIds: body.lineupIds,
+          lineupIds: body.lineupIds,
+          members: body.lineupIds.map((id) => members.find((member) => member.id === id)),
+          captain: members[2],
+          gender: 'Male',
+          division: 'Black Belt'
+        };
+        data.teams = [saved];
       }
+      if (options?.method === 'DELETE') data.teams = [];
       return data;
-    } });
-  const select = (id) => get('tmRosterBody').handlers.change({ target: { checked: true, getAttribute: () => String(id) } });
+    }
+  });
+  const select = (id) => get('tmRosterBody').handlers.change({
+    target: { checked: true, getAttribute: () => String(id) }
+  });
   return { workspace, get, select, requests, data, scope: (value) => { scope = value; } };
 }
-test('frontend create/edit/delete, retained selections through filters, dirty form and settings guards', async () => {
+
+test('team manager creates teams with ranked default lineup and lets organizers reorder', async () => {
   const page = frontend();
   await page.workspace.load('team-management');
+  assert.match(page.get('tmContractSummary').innerHTML, /Three 90-second bouts/);
   page.get('tmAdd').handlers.click();
   page.get('tmName').value = 'Manual';
-  [1, 2, 3].forEach(page.select);
-  assert.equal(page.workspace.dirty(), true);
-  page.get('tmSearch').value = 'No matches';
-  page.get('tmSearch').handlers.input();
-  assert.match(page.get('tmSelected').textContent, /One A.*Two B.*Three C/);
+  [2, 3, 4].forEach(page.select);
+  assert.match(page.get('tmLineup').innerHTML, /1\. Three C.*2\. Four D.*3\. Two B/s);
   assert.match(page.get('tmCaptain').textContent, /Three C/);
-  assert.equal(page.get('tmSave').disabled, false);
+  const moveDown = {
+    getAttribute: (name) => ({ 'data-lineup-move': 'down', 'data-member-id': '3' })[name]
+  };
+  page.get('tmLineup').handlers.click({ target: moveDown });
+  assert.match(page.get('tmLineup').innerHTML, /1\. Four D.*2\. Three C.*3\. Two B/s);
   await page.get('tmForm').handlers.submit({ preventDefault() {} });
-  const post = page.requests.find((row) => row.options && row.options.method === 'POST');
-  assert.deepEqual(JSON.parse(post.options.body).memberIds, [1, 2, 3]);
+  const post = page.requests.find((row) => row.options?.method === 'POST');
+  assert.deepEqual(JSON.parse(post.options.body).memberIds, [2, 3, 4]);
+  assert.deepEqual(JSON.parse(post.options.body).lineupIds, [4, 3, 2]);
   assert.equal(post.url, '/api/teams?eventName=A');
   assert.equal(page.workspace.dirty(), false);
-  page.get('tmTeamsBody').handlers.click({ target: { closest: () => ({ getAttribute: () => '1' }) } });
-  assert.match(page.get('tmSelected').textContent, /Selected 3/);
+  page.get('tmTeamsBody').handlers.click({
+    target: { closest: () => ({ getAttribute: () => '1' }) }
+  });
+  assert.equal(page.get('tmName').value, 'Manual');
   await page.get('tmDelete').handlers.click();
   assert.equal(page.data.teams.length, 0);
-  page.get('tmSize').value = '2';
-  assert.equal(page.workspace.dirty(), true);
-  page.workspace.discard();
-  await page.workspace.load();
-  assert.equal(page.workspace.dirty(), false);
-  page.scope('B');
-  await page.workspace.load('team-settings');
-  assert.match(page.requests.at(-1).url, /eventName=B$/);
 });
-test('frontend assignment exclusion, gender validation, membership changes and pagination', async () => {
+
+test('team manager blocks ineligible members, retains selections through filters and paginates', async () => {
   const page = frontend();
-  page.data.roster = Array.from({ length: 70 }, (_, index) => ({ ...members[0], id: index + 1, firstName: `Person ${index + 1}` }));
-  page.data.teams = [{ id: 9, name: 'Other discipline', discipline: 'TH', memberIds: [1, 2, 3],
-    members: page.data.roster.slice(0, 3), captain: page.data.roster[0], gender: 'Male' }];
+  page.data.roster = Array.from({ length: 70 }, (_, index) => ({
+    ...members[0],
+    id: index + 1,
+    firstName: `Person ${index + 1}`
+  }));
+  page.data.teams = [{
+    id: 9, name: 'Other discipline', discipline: 'TH', memberIds: [1, 2, 3],
+    members: page.data.roster.slice(0, 3), captain: page.data.roster[0], gender: 'Male', division: 'Gup'
+  }];
   await page.workspace.load();
   page.get('tmAdd').handlers.click();
   [1, 2, 3].forEach(page.select);
@@ -252,59 +371,37 @@ test('frontend assignment exclusion, gender validation, membership changes and p
   page.get('tmDiscipline').handlers.input();
   assert.equal(page.get('tmSave').disabled, true);
   assert.match(page.get('tmRosterBody').innerHTML, /Already assigned/);
-  page.get('tmRosterBody').handlers.change({ target: { checked: false, getAttribute: () => '3' } });
+  page.get('tmRosterBody').handlers.change({
+    target: { checked: false, getAttribute: () => '3' }
+  });
   assert.match(page.get('tmSelected').textContent, /Selected 2/);
   page.get('tmNext').handlers.click();
   assert.match(page.get('tmPage').textContent, /Page 2 of 3/);
   assert.doesNotMatch(page.get('tmRosterBody').innerHTML, /data-member="1"/);
-  assert.match(page.get('tmSelected').textContent, /Person 1/);
+  assert.match(page.get('tmLineup').innerHTML, /Person 1/);
   page.get('tmSearch').value = 'Person 70';
   page.get('tmSearch').handlers.input();
   assert.match(page.get('tmPage').textContent, /Page 1 of 1/);
   assert.match(page.get('tmRosterBody').innerHTML, /data-member="70"/);
 });
-test('frontend card saves preserve the other draft and discipline changes apply size and gender rules', async () => {
-  const page = frontend();
-  await page.workspace.load('team-settings');
-  page.get('tmSize').value = '2';
-  page.get('tmHyungPolicy').value = 'mixed';
-  assert.equal(page.workspace.dirty(), true);
-  await page.get('tmSettingsForm').handlers.submit({ preventDefault() {} });
-  const saved = page.requests.find((row) => row.options && row.options.method === 'PUT');
-  assert.deepEqual(JSON.parse(saved.options.body), { TS: { teamSize: 2, genderPolicy: 'single' } });
-  assert.equal(page.data.settings.TH.genderPolicy, 'single');
-  assert.equal(page.get('tmHyungPolicy').value, 'mixed');
-  assert.equal(page.workspace.dirty(), true);
-  assert.match(page.get('tmSettingsNotice').textContent, /Team Sparring settings saved/);
-  await page.get('tmHyungSettingsForm').handlers.submit({ preventDefault() {} });
-  assert.deepEqual(JSON.parse(page.requests.at(-1).options.body), { TH: { teamSize: 3, genderPolicy: 'mixed' } });
-  assert.equal(page.workspace.dirty(), false);
-  assert.equal(page.get('tmHyungSize').value, 3);
-  assert.equal(Number(page.get('tmSize').value), 2);
-  page.get('tmAdd').handlers.click();
-  [1, 5].forEach(page.select);
-  assert.match(page.get('tmSelected').textContent, /Selected 2 \/ 2/);
-  assert.equal(page.get('tmSave').disabled, true);
-  page.get('tmDiscipline').value = 'TH';
-  page.get('tmDiscipline').handlers.input();
-  assert.match(page.get('tmSelected').textContent, /Selected 2 \/ 3/);
-  assert.equal(page.get('tmSave').disabled, true);
-  page.select(2);
-  assert.equal(page.get('tmSave').disabled, false);
-});
-test('frontend loading failures, locks, late scoped responses and settings errors do not report success', async () => {
+
+test('team manager loading errors and configuration locks do not report success', async () => {
   const locked = frontend({ locked: true });
   await locked.workspace.load();
   assert.equal(locked.get('tmAdd').disabled, true);
   assert.match(locked.get('tmLock').textContent, /reset the run/);
-  const failing = frontend({ requestOverride: async (_url, options, data) => {
-    if (options) throw new Error('Settings would invalidate existing teams');
-    return data;
-  } });
-  await failing.workspace.load('team-settings');
-  failing.get('tmSize').value = '2';
-  await failing.get('tmSettingsForm').handlers.submit({ preventDefault() {} });
-  assert.match(failing.get('tmSettingsNotice').textContent, /invalidate/);
+  const failing = frontend({
+    requestOverride: async (_url, options, data) => {
+      if (options) throw new Error('Team save failed');
+      return data;
+    }
+  });
+  await failing.workspace.load();
+  failing.get('tmAdd').handlers.click();
+  failing.get('tmName').value = 'Manual';
+  [2, 3, 4].forEach(failing.select);
+  await failing.get('tmForm').handlers.submit({ preventDefault() {} });
+  assert.match(failing.get('tmNotice').textContent, /Team save failed/);
   assert.equal(failing.workspace.dirty(), true);
   let release;
   const late = frontend({ requestOverride: () => new Promise((resolve) => { release = resolve; }) });

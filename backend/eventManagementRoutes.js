@@ -151,10 +151,17 @@ function createEventManagementRouter({
       if (!fs.existsSync(targetDbPath)) {
         await initializeDatabase(targetDbPath);
       }
-      const tournamentDate = targetEventName ? readEventConfig(targetEventName).date : body.tournamentDate;
+      const eventConfig = targetEventName ? readEventConfig(targetEventName) : {};
+      const tournamentDate = targetEventName ? eventConfig.date : body.tournamentDate;
       const registrationAliases = targetEventName
         ? readEventCsvSettings(path.join(eventsRoot, targetEventName, 'csv-settings.json')).registrationAliases : {};
-      const result = await importCSV(importPath, targetDbPath, { clearExisting: true, tournamentDate, registrationAliases });
+      const result = await importCSV(importPath, targetDbPath, {
+        clearExisting: true, tournamentDate, registrationAliases,
+        teamEvents: {
+          teamSparringEnabled: eventConfig.teamSparringEnabled,
+          teamHyungEnabled: eventConfig.teamHyungEnabled
+        }
+      });
       currentGroupStore(targetEventName).clearGroups();
       return res.json({ ok: true, eventName: targetEventName || 'default', dbPath: targetDbPath, ...result });
     } catch (err) {
@@ -201,7 +208,16 @@ function createEventManagementRouter({
       date: String(body.date || '').trim(),
       tournamentDays: body.tournamentDays,
       ringConfigX: body.ringConfigX,
-      ringConfigY: body.ringConfigY
+      ringConfigY: body.ringConfigY,
+      teamSparringEnabled: body.teamSparringEnabled,
+      teamHyungEnabled: body.teamHyungEnabled,
+      teamSparringMaxAge: body.teamSparringMaxAge,
+      teamSparringBlackBeltMaxAge: Object.hasOwn(body, 'teamSparringBlackBeltMaxAge')
+        ? body.teamSparringBlackBeltMaxAge : body.teamSparringMaxAge,
+      teamSparringGupMaxAge: Object.hasOwn(body, 'teamSparringGupMaxAge')
+        ? body.teamSparringGupMaxAge : body.teamSparringMaxAge,
+      individualBlackBeltMaxAge: body.individualBlackBeltMaxAge,
+      individualGupMaxAge: body.individualGupMaxAge
     };
 
     if (!eventName) {
@@ -298,6 +314,20 @@ function createEventManagementRouter({
         tournamentDays: body.tournamentDays ?? currentConfig.tournamentDays,
         ringConfigX: body.ringConfigX ?? currentConfig.ringConfigX,
         ringConfigY: body.ringConfigY ?? currentConfig.ringConfigY,
+        teamSparringEnabled: body.teamSparringEnabled ?? currentConfig.teamSparringEnabled,
+        teamHyungEnabled: body.teamHyungEnabled ?? currentConfig.teamHyungEnabled,
+        teamSparringMaxAge: Object.hasOwn(body, 'teamSparringMaxAge')
+          ? body.teamSparringMaxAge : currentConfig.teamSparringMaxAge,
+        teamSparringBlackBeltMaxAge: Object.hasOwn(body, 'teamSparringBlackBeltMaxAge')
+          ? body.teamSparringBlackBeltMaxAge
+          : Object.hasOwn(body, 'teamSparringMaxAge') ? body.teamSparringMaxAge : currentConfig.teamSparringBlackBeltMaxAge,
+        teamSparringGupMaxAge: Object.hasOwn(body, 'teamSparringGupMaxAge')
+          ? body.teamSparringGupMaxAge
+          : Object.hasOwn(body, 'teamSparringMaxAge') ? body.teamSparringMaxAge : currentConfig.teamSparringGupMaxAge,
+        individualBlackBeltMaxAge: Object.hasOwn(body, 'individualBlackBeltMaxAge')
+          ? body.individualBlackBeltMaxAge : currentConfig.individualBlackBeltMaxAge,
+        individualGupMaxAge: Object.hasOwn(body, 'individualGupMaxAge')
+          ? body.individualGupMaxAge : currentConfig.individualGupMaxAge,
         createdAt: currentConfig.createdAt || ''
       });
       return res.json({ ok: true, eventName, eventConfig: updatedConfig });

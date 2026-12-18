@@ -1,9 +1,10 @@
 const express = require('express');
 const { assignDivisionNumbers, appendDivisionTrace, summarizeGroupDivisionNumbers } = require('./groupDivisionAssignments');
+const { partitionByIndividualAgeLimit } = require('./individualDivisionEligibility');
 
 function createDivisionRouter(deps) {
   const router = express.Router();
-  const { competitorStore, groupStore, buildGroups, buildGroupsWithReview } = deps;
+  const { competitorStore, groupStore, buildGroups, buildGroupsWithReview, readEventConfig } = deps;
   const loadSavedGroups = deps.loadSavedGroups || ((eventName) => groupStore.loadGroups(eventName));
 
   router.get('/groups', async (req, res) => {
@@ -39,8 +40,14 @@ function createDivisionRouter(deps) {
     try {
       const payload = req.body || {};
       const eventName = String(payload.eventName || req.query.eventName || '').trim();
+      const eventConfig = typeof readEventConfig === 'function' ? readEventConfig(eventName) : {};
       const explicitGroups = payload.groups || [];
       if (explicitGroups.length) {
+        const explicitCompetitors = explicitGroups.flatMap((group) => Array.isArray(group.competitors) ? group.competitors : []);
+        const { ineligibleCompetitors } = partitionByIndividualAgeLimit(explicitCompetitors, eventConfig);
+        if (ineligibleCompetitors.length) {
+          throw Object.assign(new Error(ineligibleCompetitors[0].individualIneligibilityReason), { code: 'INVALID_DIVISION_GROUP' });
+        }
         const { groups: assignedGroups } = typeof buildGroupsWithReview === 'function'
           ? buildGroupsWithReview([], { ...payload, groups: explicitGroups })
           : { groups: assignDivisionNumbers(explicitGroups, payload.startingDivisionNumber ?? 20) };
@@ -59,16 +66,18 @@ function createDivisionRouter(deps) {
       const competitors = Array.isArray(payload.competitors)
         ? payload.competitors
         : await activeCompetitorStore.loadCompetitors();
+      const { eligibleCompetitors, ineligibleCompetitors } = partitionByIndividualAgeLimit(competitors, eventConfig);
       const { groups, reviewCompetitors } = typeof buildGroupsWithReview === 'function'
-        ? buildGroupsWithReview(competitors, payload)
-        : { groups: buildGroups(competitors, payload), reviewCompetitors: [] };
+        ? buildGroupsWithReview(eligibleCompetitors, payload)
+        : { groups: buildGroups(eligibleCompetitors, payload), reviewCompetitors: [] };
       appendDivisionTrace('division-build', {
         source: 'generated',
         groupCount: groups.length,
         reviewCount: reviewCompetitors.length,
+        individualExcludedCount: ineligibleCompetitors.length,
         groups: summarizeGroupDivisionNumbers(groups)
       });
-      return res.json({ groups, reviewCompetitors });
+      return res.json({ groups, reviewCompetitors, ineligibleCompetitors });
     } catch (err) {
       console.error('BUILD ERROR:', err);
       if (err.code === 'INVALID_DIVISION_GROUP') return res.status(400).json({ error: err.message });
@@ -93,10 +102,12 @@ function createDivisionRouter(deps) {
         ? competitorStore(eventName)
         : competitorStore;
 
+      const individualAgeLimits = typeof readEventConfig === 'function' ? readEventConfig(eventName) : null;
       const persisted = await activeCompetitorStore.saveDivisionAssignments(groups, {
         maxGroupSize: req.body.maxGroupSize,
         minGroupSize: req.body.minGroupSize,
-        startingDivisionNumber: req.body.startingDivisionNumber
+        startingDivisionNumber: req.body.startingDivisionNumber,
+        individualAgeLimits
       });
       const savedGroups = groupStore.saveGroups(persisted.groups, eventName);
       appendDivisionTrace('division-save', {

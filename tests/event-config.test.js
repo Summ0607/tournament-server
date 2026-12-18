@@ -4,7 +4,14 @@ const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
 const { test } = require('node:test');
-const { createEventConfigStore, normalizeEventRingConfig, normalizeTournamentScope, isSanctionedTournamentScope, hasOperationalUse } = require('../backend/eventConfig');
+const {
+  createEventConfigStore,
+  normalizeEventRingConfig,
+  normalizeTeamEventConfig,
+  normalizeTournamentScope,
+  isSanctionedTournamentScope,
+  hasOperationalUse
+} = require('../backend/eventConfig');
 const DivisionRules = require('../assets/division-rules');
 const { normalizeTournamentDays, scheduleState, isDayBlocked } = require('../backend/tournamentSchedule');
 
@@ -259,6 +266,63 @@ test('dimensions default to zero and reject invalid input instead of truncating'
   }
   assert.throws(() => normalizeEventRingConfig({ ringConfigX: 27 }), /ringConfigX/);
   assert.throws(() => normalizeEventRingConfig({ ringConfigY: 51 }), /ringConfigY/);
+});
+
+test('team event settings default off, persist and reject invalid values', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'event-team-config-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'Event'));
+  const store = createEventConfigStore(root);
+  const defaults = store.readEventConfig('Event');
+  assert.equal(defaults.teamSparringEnabled, false);
+  assert.equal(defaults.teamHyungEnabled, false);
+  assert.equal(defaults.teamSparringMaxAge, 18);
+  assert.equal(defaults.teamSparringBlackBeltMaxAge, 18);
+  assert.equal(defaults.teamSparringGupMaxAge, 18);
+  assert.equal(defaults.individualBlackBeltMaxAge, null);
+  assert.equal(defaults.individualGupMaxAge, null);
+
+  const created = store.writeEventConfig('Event', {
+    scope: 'in-house',
+    teamSparringEnabled: true,
+    teamHyungEnabled: true,
+    teamSparringMaxAge: 18
+  });
+  assert.deepEqual(normalizeTeamEventConfig(created), {
+    teamSparringEnabled: true,
+    teamHyungEnabled: true,
+    teamSparringMaxAge: 18,
+    teamSparringBlackBeltMaxAge: 18,
+    teamSparringGupMaxAge: 18,
+    individualBlackBeltMaxAge: null,
+    individualGupMaxAge: null
+  });
+  assert.deepEqual(store.readEventConfig('Event'), created);
+
+  const beforeInvalidSave = fs.readFileSync(path.join(root, 'Event', 'event-config.json'), 'utf8');
+  for (const invalid of [
+    { ...created, teamSparringEnabled: 'true' },
+    { ...created, teamHyungEnabled: 1 },
+    { ...created, teamSparringMaxAge: -1 },
+    { ...created, teamSparringMaxAge: 18.5 },
+    { ...created, teamSparringMaxAge: 121 },
+    { ...created, teamSparringMaxAge: true },
+    { ...created, teamSparringMaxAge: '1.5' },
+    { ...created, teamSparringBlackBeltMaxAge: 121 },
+    { ...created, teamSparringGupMaxAge: 18.5 },
+    { ...created, individualBlackBeltMaxAge: -1 },
+    { ...created, individualGupMaxAge: '1.5' }
+  ]) {
+    assert.throws(() => store.writeEventConfig('Event', invalid));
+    assert.equal(fs.readFileSync(path.join(root, 'Event', 'event-config.json'), 'utf8'), beforeInvalidSave);
+  }
+  assert.equal(normalizeTeamEventConfig({ teamSparringMaxAge: '0' }).teamSparringMaxAge, 0);
+  assert.deepEqual(
+    [normalizeTeamEventConfig({ teamSparringMaxAge: 17 }).teamSparringBlackBeltMaxAge,
+      normalizeTeamEventConfig({ teamSparringMaxAge: 17 }).teamSparringGupMaxAge],
+    [17, 17]
+  );
+  assert.equal(normalizeTeamEventConfig({ individualGupMaxAge: '' }).individualGupMaxAge, null);
 });
 
 test('event type is required and determines sanctioned policy', (t) => {
@@ -555,7 +619,22 @@ test('event APIs synchronize an active event, lock every field, and archive/rese
   cookie = login.headers['set-cookie'][0].split(';')[0];
   csrfToken = login.data.csrfToken;
   assert.deepEqual((await request('/health')).data, { ok: true, message: 'Group server is running' });
-  const metadata = { eventName: 'Event', date: '2027-01-09', ringConfigX: 1, ringConfigY: 2, tournamentDays: 2, location: 'Venue', scope: 'national' };
+  const metadata = {
+    eventName: 'Event',
+    date: '2027-01-09',
+    ringConfigX: 1,
+    ringConfigY: 2,
+    tournamentDays: 2,
+    location: 'Venue',
+    scope: 'national',
+    teamSparringEnabled: true,
+    teamHyungEnabled: true,
+    teamSparringMaxAge: 17,
+    teamSparringBlackBeltMaxAge: 16,
+    teamSparringGupMaxAge: 17,
+    individualBlackBeltMaxAge: 20,
+    individualGupMaxAge: 15
+  };
   assert.equal((await request('/events/create', { ...metadata, eventName: 'Missing Type', scope: '' })).status, 400);
   assert.equal(fs.existsSync(path.join(root, 'events', 'Missing Type')), false);
   assert.equal((await request('/events/create', { ...metadata, eventName: 'Invalid', scope: 'Regional' })).status, 400);
@@ -565,6 +644,13 @@ test('event APIs synchronize an active event, lock every field, and archive/rese
   assert.equal(savedConfig.scope, 'national');
   assert.equal(savedConfig.date, '2027-01-09');
   assert.equal(savedConfig.sanctioned, true);
+  assert.equal(savedConfig.teamSparringEnabled, true);
+  assert.equal(savedConfig.teamHyungEnabled, true);
+  assert.equal(savedConfig.teamSparringMaxAge, 17);
+  assert.equal(savedConfig.teamSparringBlackBeltMaxAge, 16);
+  assert.equal(savedConfig.teamSparringGupMaxAge, 17);
+  assert.equal(savedConfig.individualBlackBeltMaxAge, 20);
+  assert.equal(savedConfig.individualGupMaxAge, 15);
   assert.deepEqual((await request('/events/list')).data.events, ['Event']);
   const readinessSnapshot = await request('/events/readiness?eventName=Event');
   assert.equal(readinessSnapshot.status, 200);
@@ -575,6 +661,20 @@ test('event APIs synchronize an active event, lock every field, and archive/rese
   const partialUpdate = await request('/events/modify', { eventName: 'Event' });
   assert.equal(partialUpdate.data.eventConfig.scope, 'national');
   assert.equal(partialUpdate.data.eventConfig.date, '2027-01-09');
+  assert.equal(partialUpdate.data.eventConfig.teamSparringEnabled, true);
+  assert.equal(partialUpdate.data.eventConfig.teamHyungEnabled, true);
+  assert.equal(partialUpdate.data.eventConfig.teamSparringMaxAge, 17);
+  assert.equal(partialUpdate.data.eventConfig.teamSparringBlackBeltMaxAge, 16);
+  assert.equal(partialUpdate.data.eventConfig.teamSparringGupMaxAge, 17);
+  const clearedLimit = await request('/events/modify', {
+    eventName: 'Event',
+    teamSparringGupMaxAge: null,
+    individualBlackBeltMaxAge: null
+  });
+  assert.equal(clearedLimit.data.eventConfig.teamSparringGupMaxAge, null);
+  assert.equal(clearedLimit.data.eventConfig.individualBlackBeltMaxAge, null);
+  assert.equal(clearedLimit.data.eventConfig.teamSparringBlackBeltMaxAge, 16);
+  assert.equal(clearedLimit.data.eventConfig.individualGupMaxAge, 15);
   const eventDir = path.join(root, 'events', 'Event');
   const assignmentsFile = path.join(eventDir, 'ring-assignments.json');
   assert.deepEqual(JSON.parse(fs.readFileSync(assignmentsFile)).config, { letterCount: 1, numberCount: 2 });
