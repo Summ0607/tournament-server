@@ -383,7 +383,7 @@ test('volunteer column filters combine, reset selections, and print all matching
     const element = node(`vmFilter-${key}`); element.value = value;
     (element.handlers.input || element.handlers.change)();
   };
-  const search = (value) => { node('vmSearch').value = value; node('vmSearchForm').handlers.submit({ preventDefault() {} }); };
+  const search = (value) => { node('vmSearch').value = value; node('vmSearch').handlers.input(); };
   for (const [key, value] of Object.entries({
     school: 'East', rank: 'G5', primaryType: 'judging', secondaryType: 'setup', certification: 'SK_TK' })) filter(key, value);
   search('Alex');
@@ -442,6 +442,6 @@ test('volunteer column filters combine, reset selections, and print all matching
   assert.equal(node('vmSearch').value, '');
   await workspace.load('volunteer-types');
   assert.equal(node('vmPrint').hidden, true);
-  assert.equal(node('vmColumnFilters').hidden, true);
+  assert.equal(node('vmCol0').hidden, true);
   assert.equal(requests.some(({ options }) => options), false);
 });

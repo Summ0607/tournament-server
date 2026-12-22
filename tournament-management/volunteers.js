@@ -26,9 +26,21 @@
         const values = [...new Set((data?.volunteers || []).map((row) => row[key] || (key === 'certification' ? 'UNKNOWN' : '')).filter(Boolean))].sort();
         if (filters[key] && !values.includes(filters[key])) values.push(filters[key]);
         const label = (value) => key === 'certification' ? certLabel(value) : key === 'rank' ? rankLabel(value) : key.endsWith('Type') ? typeName(value) : value;
-        node(`vmFilter-${key}`).innerHTML = '<option value="">All</option>' +
+        const filter = node(`vmFilter-${key}`);
+        filter.innerHTML = '<option value="">All</option>' +
           values.map((value) => `<option value="${esc(value)}">${esc(label(value))}</option>`).join('');
-        node(`vmFilter-${key}`).value = filters[key];
+        filter.value = filters[key];
+        const details = filter.closest?.('details');
+        if (details) {
+          const active = Boolean(filters[key]);
+          details.setAttribute('data-active', String(active));
+          const summary = details.querySelector('summary');
+          if (summary) {
+            const filterLabel = details.getAttribute('data-filter-label') || 'column';
+            summary.textContent = active ? 'Filtered' : 'Filter';
+            summary.setAttribute('aria-label', `Filter by ${filterLabel.toLowerCase()}${active ? ', active' : ''}`);
+          }
+        }
       }
     }
     function resetFilters() {
@@ -44,6 +56,7 @@
       node('vmDelete').disabled = locked() || !selected.size; node('vmCancel').disabled = writing;
       node('vmReload').disabled = writing || reading;
       node('vmPrint').disabled = !data || writing || reading || scope !== selectedEvent() || !rows().length;
+      node('vmClearFilters').disabled = !query && !Object.values(filters).some(Boolean);
       fields.forEach((key) => { node(`vm-${key}`).disabled = kind === 'volunteer-types' || locked(); });
       node('vm-typeName').disabled = kind !== 'volunteer-types' || locked();
       const visible = rows(), count = visible.filter((row) => selected.has(row.id)).length;
@@ -159,13 +172,25 @@
       const checked = node('vmAll').checked; selected.clear(); if (checked) rows().forEach((row) => selected.add(row.id)); render();
     });
     node('vmSearchForm').addEventListener('submit', (event) => { event.preventDefault(); query = node('vmSearch').value.trim().toLowerCase(); selected.clear(); render(); });
+    node('vmSearch').addEventListener('input', () => {
+      query = node('vmSearch').value.trim().toLowerCase();
+      selected.clear();
+      render();
+    });
     for (const key of Object.keys(filters)) {
       node(`vmFilter-${key}`).addEventListener(dropdowns.includes(key) ? 'change' : 'input', () => {
         filters[key] = node(`vmFilter-${key}`).value.trim();
         selected.clear(); render();
       });
     }
-    node('vmClearFilters').addEventListener('click', () => { resetFilters(); render(); });
+    node('vmClearFilters').addEventListener('click', () => {
+      resetFilters();
+      for (const key of dropdowns) {
+        const details = node(`vmFilter-${key}`).closest?.('details');
+        if (details) details.open = false;
+      }
+      render();
+    });
     node('vm-age').addEventListener('input', () => {
       node('vm-parentName').required = node('vm-age').value !== '' && Number(node('vm-age').value) < 18;
     });
