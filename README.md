@@ -17,6 +17,24 @@ Node.js 24 is not a supported project runtime. The Android tablet app is a
 separate Gradle/Kotlin project and does not depend on the server's Node.js
 version.
 
+## Browser debugging with Playwright
+
+No browser download is needed; Playwright launches the installed Microsoft Edge.
+Open a headed browser against a local or remote development server:
+
+```powershell
+npm run browser:open -- "https://tourn-svr.home.arpa:3443/tournament-management/?view=groups"
+```
+
+The browser uses a separate persistent profile at
+`%USERPROFILE%\.tournament-server-playwright`; sign in manually on first use.
+This is a separate Edge window, not the existing browser tab. Override its
+profile location with `PLAYWRIGHT_PROFILE_DIR`. The profile contains browser
+session data, so keep it private and do not copy it into the repository. Browser
+console messages and page errors are printed in the terminal. The app's exact
+sign-out and Judge DB import confirmations are accepted; other JavaScript dialogs
+are dismissed rather than approving unrelated destructive actions.
+
 ## Generate a simulation setup
 
 An **Administrator** must first open **Judge Management**, select **Simulation**,
