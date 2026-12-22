@@ -389,7 +389,17 @@ function createEventManagementRouter({
       return res.status(404).json({ error: `Event folder not found: ${eventName}` });
     }
     try {
-      return res.json({ ok: true, eventName, ...resetRun(eventName) });
+      const reset = resetRun(eventName);
+      const activeEvent = String(readActiveEvent() || '').trim();
+      const deactivated = activeEvent.toLowerCase() === eventName.toLowerCase();
+      if (deactivated && fs.existsSync(activeEventFile)) fs.unlinkSync(activeEventFile);
+      return res.json({
+        ok: true,
+        eventName,
+        ...reset,
+        activeEvent: deactivated ? '' : activeEvent,
+        deactivated
+      });
     } catch (error) {
       console.error('Failed to reset event run:', error);
       return res.status(500).json({ error: 'Failed to reset event run. Check the server log before retrying.' });

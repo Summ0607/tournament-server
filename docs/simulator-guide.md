@@ -91,7 +91,9 @@ copy or run the live tournament.
 For an abandoned live/test event run, stop tablet activity and use Event Setup's
 **Reset run / Return to preparation**. It archives results, ring state, and event
 settings under that event's `run-archives` directory, clears operational state,
-and unlocks settings while preserving competitors and prepared divisions.
+unlocks settings, and deactivates the tournament if it was active, while preserving
+competitors and prepared divisions. Activate the tournament again before resuming
+live operations.
 This differs from Tournament Simulator's **Reset run**, which resets only the
 selected simulation run. Live and simulated tournament settings, rosters, and
 judging databases remain separate.

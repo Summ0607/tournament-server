@@ -17,6 +17,24 @@ Node.js 24 is not a supported project runtime. The Android tablet app is a
 separate Gradle/Kotlin project and does not depend on the server's Node.js
 version.
 
+## Browser debugging with Playwright
+
+No browser download is needed; Playwright launches the installed Microsoft Edge.
+Open a headed browser against a local or remote development server:
+
+```powershell
+npm run browser:open -- "https://tourn-svr.home.arpa:3443/tournament-management/?view=groups"
+```
+
+The browser uses a separate persistent profile at
+`%USERPROFILE%\.tournament-server-playwright`; sign in manually on first use.
+This is a separate Edge window, not the existing browser tab. Override its
+profile location with `PLAYWRIGHT_PROFILE_DIR`. The profile contains browser
+session data, so keep it private and do not copy it into the repository. Browser
+console messages and page errors are printed in the terminal. The app's exact
+sign-out and Judge DB import confirmations are accepted; other JavaScript dialogs
+are dismissed rather than approving unrelated destructive actions.
+
 ## Generate a simulation setup
 
 An **Administrator** must first open **Judge Management**, select **Simulation**,
@@ -684,6 +702,7 @@ remains on the event roster and can be assigned to an opted-in team.
   Team membership and lineup are persisted in the selected event's `tournament.db`.
 - Team writes lock after operational use begins. Stop tablet activity, then use
   **Reset run / Return to preparation** from Tournament before editing teams.
+  Resetting deactivates the active tournament; activate it again before live operations.
   Replacing the imported competitor roster is blocked while teams exist.
 
 The API requires an explicit event scope: `GET/POST /api/teams` and
@@ -1091,7 +1110,8 @@ overnight restart or guessed break length is used. Overall tournament completion
 is unavailable until Day 2 starts. Full assignment reset or run reset clears the Day 2
 release when resetting the event. All event settings, including event format and
 ring dimensions, lock once operational use begins. Ordinary ring/assignment resets
-do not unlock configuration; use **Reset run / Return to preparation**.
+do not unlock configuration; use **Reset run / Return to preparation**. If the
+event is active, the reset deactivates it; activate it again before live operations.
 
 Available-pool division cards show compact **TT**, **SD**, **Gup**, or **BB**
 badges: Tiny Tiger (TTLD), Special Dragons, G10-CDB, and D1-D3 respectively.
@@ -2374,12 +2394,13 @@ To abandon a test run, stop tablet activity, open the tournament's edit workspac
 choose **Reset run / Return to preparation**. Confirmation archives results,
 assignment state, and event configuration under the event's `run-archives`
 directory, then clears operational state and unlocks all settings. Competitors,
-prepared divisions, saved settings, and the active-event selection are preserved.
-Save the new configuration and start again. **Cancel / Back** only leaves the
-form; a separate restrained **Delete Tournament** danger zone permanently deletes
-the named folder after confirmation. Delete and reset remain available when
-settings are locked. The older destructive `/api/events/reset` endpoint remains separate and
-still removes the event database and results.
+prepared divisions, and saved settings are preserved. If the event was active,
+reset also removes it from live operations; activate it again when ready.
+**Cancel / Back** only leaves the form; a separate restrained **Delete Tournament**
+danger zone permanently deletes the named folder after confirmation. Delete and
+reset remain available when settings are locked. The older destructive
+`/api/events/reset` endpoint remains separate and removes the event database and
+results; if it resets the active event, it also deactivates it.
 
 ### Integrated Head Table
 

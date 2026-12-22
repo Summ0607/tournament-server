@@ -333,10 +333,15 @@ async function loadPage(options = {}) {
           }
           break;
         case '/api/events/reset-run':
-          options.configurationLocked = false;
-          rings = [];
-          data = { ok: true, archive: 'run-archives/test-run' };
-          break;
+          {
+            const eventName = JSON.parse(init.body).eventName;
+            const deactivated = activeEvent.toLowerCase() === eventName.toLowerCase();
+            if (deactivated) activeEvent = '';
+            options.configurationLocked = false;
+            rings = [];
+            data = { ok: true, archive: 'run-archives/test-run', activeEvent, deactivated };
+            break;
+          }
         case '/api/events/delete': {
           const eventName = JSON.parse(init.body).eventName;
           configs.delete(eventName);
@@ -538,6 +543,7 @@ async function loadPage(options = {}) {
       await settle();
     },
     setActiveEvent: (name) => { activeEvent = name; },
+    getActiveEvent: () => activeEvent,
     failActiveEvent: () => { activeFailure = true; },
     failRings: (fail = true) => { ringFailure = fail; },
     advanceTime: async (milliseconds) => {
@@ -2743,7 +2749,7 @@ test('opening Ring Assignment never applies a destructive layout and Event Setup
   assert.equal(page.requests.some((request) => request.path === '/api/rings/config'), false);
 });
 
-test('all event settings lock together and confirmed reset run unlocks them', async () => {
+test('resetting an inactive selected event unlocks it without changing the active tournament', async () => {
   const page = await loadPage({ activeEvent: winter, selectedEvent: spring, configurationLocked: true, confirm: true });
   await page.openTournament();
   for (const id of ['locationInput', 'scopeInput', 'dateInput', 'tournamentDaysInput', 'ringConfigXInput', 'ringConfigYInput',
@@ -2758,6 +2764,7 @@ test('all event settings lock together and confirmed reset run unlocks them', as
   await page.click('resetRunBtn');
   assert.match(page.confirmations.at(-1), /Stop all tablet activity/);
   assert.match(page.confirmations.at(-1), /Results and ring state will be archived/);
+  assert.match(page.confirmations.at(-1), /deactivated/);
   const reset = page.requests.find((request) => request.path === '/api/events/reset-run');
   assert.deepEqual(JSON.parse(reset.init.body), { eventName: spring, confirm: true });
   for (const id of ['locationInput', 'scopeInput', 'dateInput', 'tournamentDaysInput', 'ringConfigXInput', 'ringConfigYInput',
@@ -2766,6 +2773,19 @@ test('all event settings lock together and confirmed reset run unlocks them', as
     assert.equal(page.element(id).disabled, false, id);
   }
   assert.match(page.element('notice').textContent, /run-archives\/test-run/);
+  assert.equal(page.element('bannerEventStatus').textContent, 'Not active');
+  assert.equal(page.getActiveEvent(), winter);
+});
+
+test('resetting the active tournament removes it from live operations', async () => {
+  const page = await loadPage({ activeEvent: winter, selectedEvent: winter, configurationLocked: true, confirm: true });
+  await page.openTournament();
+
+  assert.equal(page.element('bannerEventStatus').textContent, 'Active');
+  await page.click('resetRunBtn');
+
+  assert.equal(page.element('bannerEventStatus').textContent, 'Not active');
+  assert.equal(page.getActiveEvent(), '');
 });
 
 test('cancelled reset run makes no request and leaves configuration locked', async () => {

@@ -153,6 +153,50 @@ test('readiness endpoint returns the named tournament checklist and Judge DB sta
   assert.equal(result.readiness[0].key, 'competitors');
 });
 
+test('reset-run deactivates only the matching active event after the run reset succeeds', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'backend', 'eventManagementRoutes.js'), 'utf8');
+  const endpoint = source.match(/router\.post\('\/api\/events\/reset-run',[\s\S]*?\n {2}\}\);/)[0];
+
+  for (const scenario of [
+    { eventName: 'Event', activeEvent: 'event', shouldDeactivate: true, failReset: false, status: 200 },
+    { eventName: 'Other', activeEvent: 'Event', shouldDeactivate: false, failReset: false, status: 200 },
+    { eventName: 'Event', activeEvent: 'Event', shouldDeactivate: false, failReset: true, status: 500 }
+  ]) {
+    let handler, activeEvent = scenario.activeEvent, status = 200, result;
+    const calls = [];
+    vm.runInNewContext(endpoint, {
+      router: { post: (_route, callback) => { handler = callback; } },
+      fs: {
+        existsSync: (file) => file === 'event-directory' || file === 'active-event',
+        unlinkSync: (file) => { calls.push(['unlink', file]); activeEvent = ''; }
+      },
+      eventService: { getEventPaths: () => ({ eventDir: 'event-directory' }) },
+      activeEventFile: 'active-event',
+      readActiveEvent: () => activeEvent,
+      resetRun: (eventName) => {
+        calls.push(['reset', eventName]);
+        if (scenario.failReset) throw new Error('archive failed');
+        return { archive: 'run-archives/test' };
+      },
+      console: { error() {} }
+    });
+    const response = {
+      status(code) { status = code; return this; },
+      json(data) { result = data; return this; }
+    };
+    await handler({ body: { eventName: scenario.eventName, confirm: true } }, response);
+
+    assert.equal(status, scenario.status);
+    assert.equal(activeEvent, scenario.shouldDeactivate ? '' : scenario.activeEvent);
+    assert.equal(calls.some(([operation]) => operation === 'unlink'), scenario.shouldDeactivate);
+    if (scenario.status === 200) {
+      assert.equal(result.deactivated, scenario.shouldDeactivate);
+      assert.equal(result.activeEvent, scenario.shouldDeactivate ? '' : scenario.activeEvent);
+      assert.deepEqual(calls.map(([operation]) => operation), scenario.shouldDeactivate ? ['reset', 'unlink'] : ['reset']);
+    }
+  }
+});
+
 test('running order ignores gender, prioritizes BB oldest then TT/SD then Gup youngest, and uses numeric ties', () => {
   const group = (id, rank, ageBracket, gender, extra = {}) => ({
     groupDivisionNumber: id, ageBracket, competitors: [{ rank, gender }], ...extra
@@ -800,21 +844,6 @@ test('event APIs synchronize an active event, lock every field, and archive/rese
   assert.equal((await request('/reset', {})).status, 200);
   assert.equal((await request('/events/modify', modified)).status, 409);
   const resultsDir = path.join(eventDir, 'results');
-  fs.writeFileSync(path.join(resultsDir, 'result.json'), '{"winner":"Test"}');
-  const databaseBefore = fs.readFileSync(path.join(eventDir, 'tournament.db'));
-  assert.equal((await request('/events/reset-run', { eventName: 'Event' })).status, 400);
-  const reset = await request('/events/reset-run', { eventName: 'Event', confirm: true });
-  assert.equal(reset.status, 200);
-  assert.equal(fs.readFileSync(path.join(eventDir, reset.data.archive, 'results', 'result.json'), 'utf8'), '{"winner":"Test"}');
-  assert.deepEqual(fs.readFileSync(path.join(eventDir, 'tournament.db')), databaseBefore);
-  assert.equal((await request('/events/active')).data.activeEvent, 'Event');
-  assert.equal((await request('/groups?eventName=Event')).data.groups.length, 2);
-  assert.equal((await request('/events/config?eventName=Event')).data.configurationLocked, false);
-  assert.equal((await request('/events/modify', { ...modified, ringConfigX: 3, tournamentDays: 1 })).status, 200);
-  board = await request('/rings?eventName=Event');
-  assert.equal(board.data.rings.length, 9);
-  assert.equal(board.data.schedule.tournamentDays, 1);
-
   const resultRecord = {
     serverRecordId: 'record-1',
     submissionId: 'submission-1',
@@ -843,6 +872,24 @@ test('event APIs synchronize an active event, lock every field, and archive/rese
   assert.equal((await request('/results/missing')).status, 404);
   assert.equal((await request('/results/group/missing')).status, 404);
 
+  fs.writeFileSync(path.join(resultsDir, 'result.json'), '{"winner":"Test"}');
+  const databaseBefore = fs.readFileSync(path.join(eventDir, 'tournament.db'));
+  assert.equal((await request('/events/reset-run', { eventName: 'Event' })).status, 400);
+  const reset = await request('/events/reset-run', { eventName: 'Event', confirm: true });
+  assert.equal(reset.status, 200);
+  assert.equal(reset.data.deactivated, true);
+  assert.equal(reset.data.activeEvent, '');
+  assert.equal(fs.readFileSync(path.join(eventDir, reset.data.archive, 'results', 'result.json'), 'utf8'), '{"winner":"Test"}');
+  assert.equal(fs.existsSync(path.join(eventDir, reset.data.archive, 'results', 'contract-result.json')), true);
+  assert.deepEqual(fs.readFileSync(path.join(eventDir, 'tournament.db')), databaseBefore);
+  assert.equal((await request('/events/active')).data.activeEvent, '');
+  assert.equal((await request('/groups?eventName=Event')).data.groups.length, 2);
+  assert.equal((await request('/events/config?eventName=Event')).data.configurationLocked, false);
+  assert.equal((await request('/events/modify', { ...modified, ringConfigX: 3, tournamentDays: 1 })).status, 200);
+  const updatedConfig = await request('/events/config?eventName=Event');
+  assert.equal(updatedConfig.data.eventConfig.ringConfigX, 3);
+  assert.equal(updatedConfig.data.eventConfig.tournamentDays, 1);
+
   const imported = await request('/events/import-csv', {
     eventName: 'Event',
     csvName: 'fixture.csv',
@@ -857,7 +904,8 @@ test('event APIs synchronize an active event, lock every field, and archive/rese
 
   const resetEvent = await request('/events/reset', { eventName: 'Event' });
   assert.equal(resetEvent.status, 200);
-  assert.deepEqual(resetEvent.data, { ok: true, eventName: 'Event', activeEvent: 'Event' });
+  assert.deepEqual(resetEvent.data, { ok: true, eventName: 'Event', activeEvent: '', deactivated: false });
+  assert.equal((await request('/events/active')).data.activeEvent, '');
   assert.equal((await request('/events/config?eventName=Event')).data.dbExists, true);
   assert.deepEqual((await request('/competitors?eventName=Event')).data, []);
 

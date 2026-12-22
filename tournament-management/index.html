@@ -1955,7 +1955,7 @@
             </section>
             <section class="metadata-panel tournament-form" id="metadataPanel" aria-label="Tournament settings" hidden>
               <h2 id="metadataTitle">Edit Tournament</h2>
-              <p data-help-source="Event details" data-help-for="event-setup">Save saves settings without activating the tournament. All settings lock after operational use begins, including while paused. Reset run archives results and unlocks settings without losing competitors or divisions.</p>
+              <p data-help-source="Event details" data-help-for="event-setup">Save saves settings without activating the tournament. All settings lock after operational use begins, including while paused. Reset run archives results, unlocks settings, and deactivates the active tournament while preserving competitors and divisions. Activate it again before live operations resume.</p>
               <section class="tournament-form-section" aria-labelledby="tournamentDetailsHeading">
                 <h3 id="tournamentDetailsHeading">Tournament details</h3>
                 <div class="tournament-details-grid">
@@ -2042,8 +2042,8 @@
               <div id="tournamentSavedActions">
                 <section class="tournament-run-zone" aria-label="Reset run">
                   <h3>Return to preparation</h3>
-                  <p>Archive results and ring state first, then clear assignments, queues, connections and progress. Competitors, divisions and settings are preserved. Stop all tablet activity before resetting.</p>
-                  <button id="resetRunBtn" type="button" data-help="Stop tablet activity, archive results and ring state, then return to preparation while preserving competitors, divisions and settings.">Reset run / Return to preparation</button>
+                  <p>Archive results and ring state first, then clear assignments, queues, connections and progress. If this tournament is active, it will be removed from live operations and must be activated again afterward. Competitors, divisions and settings are preserved. Stop all tablet activity before resetting.</p>
+                  <button id="resetRunBtn" type="button" data-help="Stop tablet activity, archive results and ring state, then return to preparation. An active tournament is deactivated; activate it again before live operations. Competitors, divisions and settings are preserved.">Reset run / Return to preparation</button>
                 </section>
                 <section class="tournament-danger-zone" aria-label="Danger zone">
                   <h3>Delete tournament</h3>
@@ -4079,7 +4079,8 @@
         if (!window.confirm(
           `Stop all tablet activity before continuing. Reset the run for ${selectedName} and return to preparation? ` +
           'Results and ring state will be archived. All ring assignments, queues, connections, and progress will be cleared. ' +
-          'Competitors, prepared divisions, and saved event settings will be preserved. Unsaved edits will be discarded.'
+          'Competitors, prepared divisions, and saved event settings will be preserved. If this is the active tournament, ' +
+          'it will be deactivated and must be activated again before live operations resume. Unsaved edits will be discarded.'
         )) return;
         resetRunBtn.disabled = true;
         try {
@@ -4091,7 +4092,10 @@
           await refreshAll();
           openMetadataPanel('modify', state.selectedEventMeta);
           syncButtons();
-          showNotice(`Returned ${selectedName} to preparation. Previous run archived in ${result.archive}.`, 'ok');
+          const deactivationMessage = result.deactivated
+            ? ' It is no longer active for live operations and must be activated again before competition resumes.'
+            : '';
+          showNotice(`Returned ${selectedName} to preparation.${deactivationMessage} Previous run archived in ${result.archive}.`, 'ok');
         } catch (error) {
           showNotice(error.message, 'error');
         } finally {
