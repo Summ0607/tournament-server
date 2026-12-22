@@ -1,4 +1,5 @@
 const express = require('express');
+const { rateLimit } = require('express-rate-limit');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -29,6 +30,13 @@ function createEventManagementRouter({
   inHouseFeatureStore
 }) {
   const router = express.Router();
+  const limitRunResets = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 5,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many reset-run requests. Try again shortly.' }
+  });
   const requireInHouseEnabled = (scope) => {
     if (scope === 'in-house' && inHouseFeatureStore && !inHouseFeatureStore.get().enabled) {
       throw Object.assign(new Error('In-House functionality is disabled by an Administrator.'), { statusCode: 409 });
@@ -380,7 +388,7 @@ function createEventManagementRouter({
     }
   });
 
-  router.post('/api/events/reset-run', (req, res) => {
+  router.post('/api/events/reset-run', limitRunResets, (req, res) => {
     const eventName = String(req.body?.eventName || '').trim();
     if (!eventName || req.body?.confirm !== true) {
       return res.status(400).json({ error: 'eventName and confirm: true are required. Stop tablet activity before resetting a run.' });

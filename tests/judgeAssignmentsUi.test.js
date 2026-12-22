@@ -17,7 +17,8 @@ test('phase planner confirms competitor agreement, preserves other phase, saves 
       { id: 'TEST', name: '<Test>', associationId: 'TEST', potential: true, sources: ['competitor'], rank: 'D1',
         certification: 'CORNER', roles: { corner: true, sktk: true, center: false, arbitrator: false } },
       { id: 'GUP', name: 'Gup Volunteer', associationId: 'GUP', potential: false, sources: ['volunteer', 'competitor'],
-        rank: 'G5', certification: 'SK_TK', roles: { corner: false, sktk: true, center: false, arbitrator: false } }
+        rank: 'G5', certification: 'SK_TK', reviewPriorities: { P1: '<img src=x onerror=alert(1)>' },
+        roles: { corner: false, sktk: true, center: false, arbitrator: false } }
     ] };
   let agree = false, fail = false, eventName = 'Event', delayed;
   const workspace = create({ document: { getElementById: node }, selectedEvent: () => eventName, confirm: () => agree,
@@ -30,6 +31,8 @@ test('phase planner confirms competitor agreement, preserves other phase, saves 
     } });
   await workspace.load();
   assert.match(node('jaAvailabilityPanel').innerHTML, /&lt;Test&gt;/);
+  assert.match(node('jaAvailabilityPanel').innerHTML, /Coordinator priority &lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.doesNotMatch(node('jaAvailabilityPanel').innerHTML, /<img src=x onerror=alert/);
   assert.match(node('jaAvailabilityPanel').innerHTML, /<span class="ja-rank">Cho Dan<\/span>/);
   assert.doesNotMatch(node('jaAvailabilityPanel').innerHTML, /<span class="ja-rank">D1<\/span>/);
   assert.match(node('jaAvailabilityPanel').innerHTML, /Confirm Gup Volunteer \(GUP\)[^>]*data-ja-available="GUP"[^>]*>/);
