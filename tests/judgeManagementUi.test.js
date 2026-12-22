@@ -154,6 +154,23 @@ test('only an Administrator can enable In-House functionality and the setting re
   assert.equal(node('jmInHouseFeatureStatus').textContent,
     'In-House enabled - approval required');
   assert.match(node('jmNotice').textContent, /Approve the current roster/);
+
+  global.location.href = 'https://tournament.test/tournament-management?view=judge-management&judgeEnvironment=in-house';
+  state.judgeEnvironment = 'in-house';
+  state.manualJudgeEntryAllowed = true;
+  state.inHouseApproval = { status: 'empty', approved: false };
+  await workspace.load();
+  assert.equal(node('jmInHouseFeatureStatus').textContent, 'In-House enabled');
+  assert.equal(node('jmInHouseApprovalStatus').textContent, 'Roster empty - import judges before approval');
+
+  state.judges = [{
+    id: 1, associationId: 'EC-1', firstName: 'Event', lastName: 'Judge',
+    school: 'Studio', rank: 'D1', certification: 'UNCERTIFIED', expiration: '', status: 'Active'
+  }];
+  state.inHouseApproval = { status: 'approval-required', approved: false };
+  await workspace.load();
+  assert.equal(node('jmInHouseFeatureStatus').textContent,
+    'In-House enabled - approval required');
 });
 
 test('In-House roster approval is managed once from Judge Management', async (t) => {

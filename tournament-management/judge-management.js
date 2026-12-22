@@ -41,6 +41,17 @@
       node('jmNotice').textContent = message;
       node('jmNotice').setAttribute('data-state', state === true ? 'error' : state === false ? 'info' : state);
     }
+    function updateInHouseFeatureStatus() {
+      const enabled = featureStatus?.enabled !== false;
+      const emptyRoster = data?.judgeEnvironment === 'in-house' && data.inHouseApproval?.status === 'empty';
+      const approvalRequired = featureStatus?.approvalRequired && !emptyRoster;
+      const status = node('jmInHouseFeatureStatus');
+      status.textContent = !enabled
+        ? 'In-House disabled'
+        : approvalRequired ? 'In-House enabled - approval required' : 'In-House enabled';
+      status.setAttribute('data-state', !enabled
+        ? 'disabled' : approvalRequired ? 'approval-required' : 'enabled');
+    }
     function options(id, entries, blank) {
       const current = node(id).value;
       node(id).innerHTML = (blank ? `<option value="">${esc(blank)}</option>` : '') +
@@ -86,6 +97,7 @@
       const approvalStale = inHouseApproval?.judgeDatabaseRevision != null &&
         inHouseApproval?.currentDatabaseRevision != null &&
         inHouseApproval.judgeDatabaseRevision !== inHouseApproval.currentDatabaseRevision;
+      updateInHouseFeatureStatus();
       node('jmInHouseApproval').hidden = data.judgeEnvironment !== 'in-house';
       const approvalStatus = node('jmInHouseApprovalStatus');
       const approvalState = !inHouseEnabled ? 'disabled' : inHouseApproval?.status ||
@@ -546,14 +558,7 @@
       node('jmSimulationDelete').hidden = !administrator || environment !== 'simulation' || !status.simulationConfigured;
       node('jmSimulationDelete').disabled = busy;
       node('jmInHouseFeatureControls').hidden = !administrator;
-      const featureStatusNode = node('jmInHouseFeatureStatus');
-      featureStatusNode.textContent = !featureStatus.enabled
-        ? 'In-House disabled'
-        : featureStatus.approvalRequired
-          ? 'In-House enabled - approval required'
-          : 'In-House enabled';
-      featureStatusNode.setAttribute('data-state', !featureStatus.enabled
-        ? 'disabled' : featureStatus.approvalRequired ? 'approval-required' : 'enabled');
+      updateInHouseFeatureStatus();
       node('jmInHouseFeatureToggle').textContent = featureStatus.enabled
         ? 'Disable In-House' : 'Enable In-House';
       node('jmInHouseFeatureToggle').disabled = busy;
