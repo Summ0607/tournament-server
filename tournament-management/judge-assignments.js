@@ -311,7 +311,7 @@
         <div class="ja-arbitrator-reserves">${draft.arbitrators.map((id) =>
           `<p class="ja-arbitrator-reserve">${esc(person(id))} <button type="button" data-ja-unarb="${esc(id)}" aria-label="Remove ${esc(person(id))} from arbitrator reserves" ${disabled}>Remove</button></p>`).join('')}</div>
         <details id="jaArbitrators"${arbitratorsOpen ? ' open' : ''}><summary>Add or remove arbitrator reservations</summary>
-        <p>Select multiple qualified, confirmed-available officials below. Reservations apply only to ${phase} and exclude ring positions.</p>
+        <p>Select multiple qualified, confirmed-available officials below. Reservations apply only to ${esc(phase)} and exclude ring positions.</p>
         <div id="jaArbitratorList" class="table-wrap">${visible.filter((judge) => draft.arbitrators.includes(judge.id) ||
           draft.available.includes(judge.id) && !used.has(judge.id) && eligible(judge, 'arbitrator', draft)).map((judge, index) =>
           `<label><input id="jaArbitrator-${index}" type="checkbox" data-ja-arbitrator="${esc(judge.id)}" ${draft.arbitrators.includes(judge.id) ? 'checked' : ''} ${disabled}> ${esc(judge.name)} (${esc(judge.associationId)}; ${esc(judge.certification)})</label>`).join('') ||
@@ -397,7 +397,8 @@
     });
     node('jaContent').addEventListener('dragend', clearDrag);
     node('jaPhase').addEventListener('change', () => {
-      phase = node('jaPhase').value;
+      phase = node('jaPhase').value === 'P2' ? 'P2' : 'P1';
+      node('jaPhase').value = phase;
       availabilityAnchor = '';
       availabilityClick = null;
       render();

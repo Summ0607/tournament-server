@@ -36,6 +36,11 @@ test('phase planner confirms competitor agreement, preserves other phase, saves 
   assert.match(node('jaAvailabilityPanel').innerHTML, /<span class="ja-rank">Cho Dan<\/span>/);
   assert.doesNotMatch(node('jaAvailabilityPanel').innerHTML, /<span class="ja-rank">D1<\/span>/);
   assert.match(node('jaAvailabilityPanel').innerHTML, /Confirm Gup Volunteer \(GUP\)[^>]*data-ja-available="GUP"[^>]*>/);
+  node('jaPhase').value = '<img src=x onerror=alert(1)>';
+  node('jaPhase').handlers.change();
+  assert.equal(node('jaPhase').value, 'P1');
+  assert.match(node('jaArbitratorPlanning').innerHTML, /Reservations apply only to P1/);
+  assert.doesNotMatch(node('jaArbitratorPlanning').innerHTML, /<img src=x onerror=alert/);
   assert.doesNotMatch(node('jaAvailabilityPanel').innerHTML.match(/<input id="jaAvailable-\d+" aria-label="Confirm Gup Volunteer \(GUP\)"[^>]*>/)?.[0] || '', /disabled/,
     'Gup competitors may be considered for the non-competing Black Belt phase');
   node('jaPhase').value = 'P2'; node('jaPhase').handlers.change();
