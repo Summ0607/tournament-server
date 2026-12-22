@@ -78,7 +78,13 @@ test('event CSV aliases persist per event and apply to registration and voluntee
   const dbPath = path.join(eventDir, 'tournament.db');
   fs.mkdirSync(eventDir, { recursive: true });
   await initializeDatabase(dbPath);
-  const config = { name: eventName, date: '2027-01-09', scope: 'regional' };
+  const config = {
+    name: eventName,
+    date: '2027-01-09',
+    scope: 'regional',
+    teamSparringEnabled: true,
+    teamHyungEnabled: false
+  };
   fs.writeFileSync(path.join(eventDir, 'event-config.json'), JSON.stringify(config));
 
   let locked = false;
@@ -153,11 +159,42 @@ test('event CSV aliases persist per event and apply to registration and voluntee
 
   const importResult = await request('/api/events/import-csv', 'POST', {
     eventName, csvName: 'registration.csv',
-    csvText: 'Competitor Given Name,Last Name,DOB,Association Number\nTaylor,Tester,2000-01-09,TSD-001'
+    csvText: [
+      'Competitor Given Name,Last Name,DOB,Association Number,Individual Competition,Team Sparring?,Team Sparring Team Name,Team Hyung?',
+      'Taylor,Tester,2000-01-09,TSD-001,No,Yes,Blue Tigers,No'
+    ].join('\n')
   });
   assert.equal(importResult.status, 200);
   assert.deepEqual(importOptions.registrationAliases.firstName, ['Competitor Given Name']);
+  assert.deepEqual(importOptions.teamEvents, { teamSparringEnabled: true, teamHyungEnabled: false });
   assert.equal(importResult.body.normalizedCompetitors[0].firstName, 'Taylor');
+  assert.equal(importResult.body.normalizedCompetitors[0].individualCompetitionOptIn, 0);
+  assert.equal(importResult.body.normalizedCompetitors[0].teamSparringOptIn, 1);
+  assert.equal(importResult.body.normalizedCompetitors[0].teamSparringRequestedTeam, 'Blue Tigers');
+  assert.equal(importResult.body.normalizedCompetitors[0].teamHyungOptIn, 0);
+  const savedRoster = await require('../backend/competitorStore').createCompetitorStore(dbPath).loadCompetitors();
+  assert.equal(savedRoster[0].individualCompetitionOptIn, 0);
+  assert.equal(savedRoster[0].teamSparringOptIn, 1);
+  assert.equal(savedRoster[0].teamSparringRequestedTeam, 'Blue Tigers');
+  assert.equal(savedRoster[0].teamHyungOptIn, 0);
+  const normalizeCompetitorRow = importCSV.normalizeCompetitorRow;
+  const registration = {
+    firstName: 'Taylor', lastName: 'Tester', dob: '2000-01-09',
+    associationNumber: 'TSD-002', gender: 'Female', rank: 'G1'
+  };
+  assert.equal(normalizeCompetitorRow(registration, 1, config.date, importOptions.teamEvents).individualCompetitionOptIn, 1);
+  assert.equal(normalizeCompetitorRow({
+    ...registration, individualCompetitionOptIn: 'No'
+  }, 1, config.date, importOptions.teamEvents).individualCompetitionOptIn, 0);
+  assert.throws(() => normalizeCompetitorRow({
+    ...registration, individualCompetitionOptIn: 'Maybe'
+  }, 1, config.date, importOptions.teamEvents), /Individual competition must be Yes or No/);
+  assert.throws(() => normalizeCompetitorRow({
+    ...registration, teamHyungOptIn: 'Yes'
+  }, 1, config.date, importOptions.teamEvents), /Team Hyung registration is disabled/);
+  assert.throws(() => normalizeCompetitorRow({
+    ...registration, teamSparringOptIn: 'Maybe'
+  }, 1, config.date, importOptions.teamEvents), /must be Yes or No/);
 
   const volunteerDirectory = await request(`/api/volunteers?eventName=${encodeURIComponent(eventName)}`);
   const volunteerImport = await request(`/api/volunteers/import?eventName=${encodeURIComponent(eventName)}`, 'POST', {

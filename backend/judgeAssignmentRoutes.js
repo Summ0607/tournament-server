@@ -105,6 +105,8 @@ function read(file) {
 }
 function competitionDiscipline(judge) {
   if (!Array.isArray(judge?.sources) || !judge.sources.includes('competitor')) return '';
+  if (judge.individualCompetitionOptIn === 0 || judge.individualCompetitionOptIn === false ||
+      judge.individualCompetitionOptIn === '0') return '';
   const rank = String(judge.rank || '').trim().toUpperCase();
   if (/^D[1-8]$/.test(rank)) return 'black-belt';
   if (/^(?:G(?:10|[1-9])|CDB)$/.test(rank)) return 'gup';
@@ -220,13 +222,14 @@ function createJudgeAssignmentRouter({
       res.status(error.statusCode || 500).json({ error: error.statusCode ? error.message : 'Unable to access judge assignments. Check the server log.' });
     }
   };
-  function isJudgingCoordinator(res) {
-    return Boolean(res.locals.accountSession?.account?.roles?.includes('judging-coordinator'));
+  function canApproveAssignments(res) {
+    const roles = res.locals.accountSession?.account?.roles || [];
+    return roles.includes('administrator') || roles.includes('judging-coordinator');
   }
   function writable(state, req, res) {
     if (state.configurationLocked) fail('Assignments are locked after operational use begins. Reset Run before editing.', 409);
-    if (state.approvalRequired && state.approvalStatus === 'approved' && !isJudgingCoordinator(res)) {
-      fail('Only a Judging Coordinator can amend approved assignments.', 403);
+    if (state.approvalRequired && state.approvalStatus === 'approved' && !canApproveAssignments(res)) {
+      fail('Only an Administrator or Judging Coordinator can amend approved assignments.', 403);
     }
     if (req.body?.sourceRevision !== state.sourceRevision || req.body?.revision !== state.revision) fail('Judge qualifications, event data or assignments changed. Reload before saving.', 409);
   }
@@ -542,11 +545,11 @@ function createJudgeAssignmentRouter({
     if (state.approvalRequired && typeof actor?.userId !== 'string') {
       fail('Sign in with an authorized account to submit or approve assignments.', 401);
     }
-    const canApprove = isJudgingCoordinator(res);
+    const canApprove = canApproveAssignments(res);
     const approvalAction = req.body.approvalAction ?? (canApprove ? 'approve' : 'submit');
     if (!['submit', 'approve'].includes(approvalAction)) fail('approvalAction must be submit or approve.');
     if (approvalAction === 'approve' && !canApprove) {
-      fail('Only a Judging Coordinator can approve assignments.', 403);
+      fail('Only an Administrator or Judging Coordinator can approve assignments.', 403);
     }
     if (approvalAction === 'submit' && state.approvalStatus === 'approved') {
       fail('Approved assignments must remain approved when amended.', 409);

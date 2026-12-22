@@ -22,18 +22,24 @@ async function createFixture(t, rows) {
   try {
     await run(`CREATE TABLE competitors (
       id INTEGER PRIMARY KEY, firstName TEXT, lastName TEXT, dob TEXT,
-      associationNumber TEXT, email TEXT, rank TEXT,
+      associationNumber TEXT, email TEXT, rank TEXT, age INTEGER,
+      individualCompetitionOptIn INTEGER NOT NULL DEFAULT 1,
       weaponsDivision TEXT, hyungsDivision TEXT, sparringDivision TEXT,
       groupDivisionNumber INTEGER, competitionDivisionNumber INTEGER
     )`);
     for (const row of rows) {
       await run(`INSERT INTO competitors (
         id, firstName, lastName, dob, associationNumber, email, rank,
-        weaponsDivision, hyungsDivision, sparringDivision,
+        age, weaponsDivision, hyungsDivision, sparringDivision,
         groupDivisionNumber, competitionDivisionNumber
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'unassigned', '90', '91', 90, 90)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'unassigned', '90', '91', 90, 90)`,
       [row.id, row.firstName || '', row.lastName || '', row.dob || '',
-        row.associationNumber || '', row.email || '', row.rank || 'W']);
+        row.associationNumber || '', row.email || '', row.rank || 'W', row.age ?? null]);
+      if (row.individualCompetitionOptIn !== undefined) {
+        await run('UPDATE competitors SET individualCompetitionOptIn = ? WHERE id = ?', [
+          row.individualCompetitionOptIn, row.id
+        ]);
+      }
     }
   } finally {
     await new Promise((resolve, reject) => db.close(error => error ? reject(error) : resolve()));
@@ -83,6 +89,39 @@ test('save still accepts current numeric IDs without identity fields', async t =
   const result = await store.saveDivisionAssignments([group([{ id: '101', rank: 'W' }])]);
   assert.equal(result.updatedCompetitors, 1);
   assert.equal((await store.loadCompetitors())[0].groupDivisionNumber, 20);
+});
+
+test('individual age limits preserve roster assignments and reject over-age division members', async t => {
+  const store = await createFixture(t, [
+    { id: 101, rank: 'G1', age: 18 },
+    { id: 102, rank: 'D1', age: 17 }
+  ]);
+  await assert.rejects(store.saveDivisionAssignments([group([
+    { id: '101', rank: 'G1' }
+  ])], {
+    individualAgeLimits: { scope: 'in-house', individualGupMaxAge: 17 }
+  }), {
+    code: 'INVALID_DIVISION_GROUP',
+    message: /Age 18 exceeds the In-House Individual Gup maximum age of 17/
+  });
+  assert.deepEqual((await store.loadCompetitors()).map(row => row.groupDivisionNumber), [90, 90]);
+  const saved = await store.saveDivisionAssignments([group([
+    { id: '102', rank: 'D1' }
+  ])], {
+    individualAgeLimits: { scope: 'in-house', individualBlackBeltMaxAge: 17 }
+  });
+  assert.equal(saved.updatedCompetitors, 1);
+});
+
+test('individual opt-out keeps the competitor registered but blocks individual division assignment', async t => {
+  const store = await createFixture(t, [{ id: 101, rank: 'D3', individualCompetitionOptIn: 0 }]);
+  await assert.rejects(store.saveDivisionAssignments([group([
+    { id: '101', rank: 'D3' }
+  ])], { individualAgeLimits: { scope: 'regional' } }), {
+    code: 'INVALID_DIVISION_GROUP',
+    message: /Not entered in Individual competition/
+  });
+  assert.equal((await store.loadCompetitors())[0].groupDivisionNumber, 90);
 });
 
 test('save can resolve a stale ID using a unique email', async t => {

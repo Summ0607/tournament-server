@@ -51,6 +51,9 @@ function createEventService({
       throw error;
     }
 
+    const activeEvent = String(readActiveEvent() || '').trim();
+    const deactivated = activeEvent.toLowerCase() === normalizedName.toLowerCase();
+
     if (fs.existsSync(dbPath)) {
       fs.unlinkSync(dbPath);
     }
@@ -69,9 +72,16 @@ function createEventService({
       letterCount: eventConfig.ringConfigX,
       numberCount: eventConfig.ringConfigY
     });
-    fs.writeFileSync(activeEventFile, JSON.stringify({ activeEvent: normalizedName }, null, 2));
+    if (deactivated && fs.existsSync(activeEventFile)) {
+      fs.unlinkSync(activeEventFile);
+    }
 
-    return { ok: true, eventName: normalizedName, activeEvent: normalizedName };
+    return {
+      ok: true,
+      eventName: normalizedName,
+      activeEvent: deactivated ? '' : String(readActiveEvent() || '').trim(),
+      deactivated
+    };
   }
 
   return { getEventPaths, resetEvent };

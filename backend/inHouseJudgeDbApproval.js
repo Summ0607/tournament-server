@@ -12,7 +12,7 @@ function approvalPath(judgeFile) {
   return path.join(path.dirname(judgeFile), APPROVAL_FILE);
 }
 
-async function inHouseJudgeDbApproval(judgeFile, databaseRevision, featureStatus = {}) {
+async function inHouseJudgeDbApproval(judgeFile, databaseRevision, featureStatus = {}, judgeCount) {
   const featureEnabled = featureStatus.enabled !== false;
   const approvalRequired = featureStatus.approvalRequired === true;
   const validJudgeFile = typeof judgeFile === 'string' && path.isAbsolute(judgeFile);
@@ -27,18 +27,30 @@ async function inHouseJudgeDbApproval(judgeFile, databaseRevision, featureStatus
   const currentDatabaseRevision = Number.isSafeInteger(databaseRevision)
     ? databaseRevision : validJudgeFile && fs.existsSync(judgeFile)
       ? await getJudgeDatabaseRevision(judgeFile) : null;
-  const approved = Boolean(featureEnabled && !approvalRequired && approval && currentDatabaseRevision !== null &&
+  const presence = Number.isSafeInteger(judgeCount)
+    ? { exists: true, count: judgeCount }
+    : validJudgeFile ? await getJudgeDatabasePresence(judgeFile) : { exists: false };
+  const empty = !presence.exists || presence.count === 0;
+  const approved = Boolean(featureEnabled && !empty && !approvalRequired && approval && currentDatabaseRevision !== null &&
     approval.judgeDatabaseRevision === currentDatabaseRevision);
-  const message = !featureEnabled
+  const status = !featureEnabled ? 'disabled'
+    : empty ? 'empty'
+      : approved ? 'approved'
+        : approvalRequired ? 'approval-required'
+          : approval ? 'stale' : 'approval-required';
+  const message = status === 'disabled'
     ? 'In-House functionality is disabled by an Administrator.'
-    : approvalRequired
-      ? 'An Administrator has enabled In-House functionality. A Judging Coordinator or Administrator must approve the current roster before it can be used.'
-      : approved
+    : status === 'empty'
+      ? 'The shared In-House Judge DB is empty. Import the roster before approval.'
+      : status === 'approval-required'
+      ? 'A Judging Coordinator or Administrator must approve the current In-House Judge DB roster before it can be used.'
+      : status === 'approved'
     ? `Approved by ${approval.approvedBy} on ${approval.approvedAt}.`
-    : approval
+    : status === 'stale'
       ? 'The shared In-House Judge DB changed after approval. An Administrator or Judging Coordinator must approve the current list again.'
       : 'An Administrator or Judging Coordinator must approve the shared In-House Judge DB roster in Judge Management.';
   return {
+    status,
     approved,
     approvedBy: approval?.approvedBy || '',
     approvedAt: approval?.approvedAt || '',

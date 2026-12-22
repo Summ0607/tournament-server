@@ -212,6 +212,53 @@ test('activation readiness requires half of configured rings staffed in both pha
   assert.equal(checks.find((check) => check.key === 'judge-approval').ready, false);
 });
 
+test('saved division readiness excludes competitors ineligible for Individual competition', async (t) => {
+  const fixture = await createEventFixture(t);
+  fixture.config.writeEventConfig('Event', {
+    ...fixture.config.readEventConfig('Event'),
+    scope: 'in-house',
+    individualBlackBeltMaxAge: 18
+  });
+  const eventDb = new sqlite3.Database(fixture.eventFile);
+  await run(eventDb, `INSERT INTO competitors
+    (firstName, lastName, rank, age, ageAsOf, groupDivisionNumber, groupDivisionName)
+    VALUES ('Eligible', 'Competitor', 'D1', 17, '2027-01-09', 20, 'Division 20')`);
+  await run(eventDb, `INSERT INTO competitors
+    (firstName, lastName, rank, age, ageAsOf)
+    VALUES ('Age', 'Excluded', 'D1', 19, '2027-01-09')`);
+  await run(eventDb, `INSERT INTO competitors
+    (firstName, lastName, rank, age, ageAsOf, individualCompetitionOptIn)
+    VALUES ('Team', 'Only', 'D1', 17, '2027-01-09', 0)`);
+  await new Promise((resolve, reject) => eventDb.close((error) => error ? reject(error) : resolve()));
+
+  const readiness = () => getTournamentActivationReadiness({
+    eventsRoot: fixture.eventsRoot,
+    eventName: 'Event',
+    judgeFile: path.join(fixture.root, 'judges.db'),
+    judgeDatabaseStatus: { exists: false, available: false, count: null },
+    readEventConfig: fixture.config.readEventConfig
+  });
+  let checks = await readiness();
+  assert.equal(checks.find((check) => check.key === 'saved-divisions').ready, true);
+
+  const updateDb = new sqlite3.Database(fixture.eventFile);
+  await run(updateDb, `UPDATE competitors
+    SET age = 19, groupDivisionNumber = NULL, groupDivisionName = NULL
+    WHERE firstName = 'Eligible'`);
+  await new Promise((resolve, reject) => updateDb.close((error) => error ? reject(error) : resolve()));
+  checks = await readiness();
+  assert.equal(checks.find((check) => check.key === 'saved-divisions').ready, true,
+    'no Individual-eligible competitors means no divisions need saving');
+
+  fixture.config.writeEventConfig('Event', {
+    ...fixture.config.readEventConfig('Event'),
+    scope: 'regional'
+  });
+  checks = await readiness();
+  assert.equal(checks.find((check) => check.key === 'saved-divisions').ready, false,
+    'the Individual age limit does not exclude competitors from a non-In-House event');
+});
+
 test('readiness snapshot distinguishes Live Judge DB presence from usability', async (t) => {
   const fixture = await createEventFixture(t);
   const judgeFile = path.join(fixture.root, 'judges.db');

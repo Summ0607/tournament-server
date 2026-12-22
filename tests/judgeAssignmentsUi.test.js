@@ -17,7 +17,8 @@ test('phase planner confirms competitor agreement, preserves other phase, saves 
       { id: 'TEST', name: '<Test>', associationId: 'TEST', potential: true, sources: ['competitor'], rank: 'D1',
         certification: 'CORNER', roles: { corner: true, sktk: true, center: false, arbitrator: false } },
       { id: 'GUP', name: 'Gup Volunteer', associationId: 'GUP', potential: false, sources: ['volunteer', 'competitor'],
-        rank: 'G5', certification: 'SK_TK', roles: { corner: false, sktk: true, center: false, arbitrator: false } }
+        rank: 'G5', certification: 'SK_TK', reviewPriorities: { P1: '<img src=x onerror=alert(1)>' },
+        roles: { corner: false, sktk: true, center: false, arbitrator: false } }
     ] };
   let agree = false, fail = false, eventName = 'Event', delayed;
   const workspace = create({ document: { getElementById: node }, selectedEvent: () => eventName, confirm: () => agree,
@@ -30,9 +31,16 @@ test('phase planner confirms competitor agreement, preserves other phase, saves 
     } });
   await workspace.load();
   assert.match(node('jaAvailabilityPanel').innerHTML, /&lt;Test&gt;/);
+  assert.match(node('jaAvailabilityPanel').innerHTML, /Coordinator priority &lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.doesNotMatch(node('jaAvailabilityPanel').innerHTML, /<img src=x onerror=alert/);
   assert.match(node('jaAvailabilityPanel').innerHTML, /<span class="ja-rank">Cho Dan<\/span>/);
   assert.doesNotMatch(node('jaAvailabilityPanel').innerHTML, /<span class="ja-rank">D1<\/span>/);
   assert.match(node('jaAvailabilityPanel').innerHTML, /Confirm Gup Volunteer \(GUP\)[^>]*data-ja-available="GUP"[^>]*>/);
+  node('jaPhase').value = '<img src=x onerror=alert(1)>';
+  node('jaPhase').handlers.change();
+  assert.equal(node('jaPhase').value, 'P1');
+  assert.match(node('jaArbitratorPlanning').innerHTML, /Reservations apply only to P1/);
+  assert.doesNotMatch(node('jaArbitratorPlanning').innerHTML, /<img src=x onerror=alert/);
   assert.doesNotMatch(node('jaAvailabilityPanel').innerHTML.match(/<input id="jaAvailable-\d+" aria-label="Confirm Gup Volunteer \(GUP\)"[^>]*>/)?.[0] || '', /disabled/,
     'Gup competitors may be considered for the non-competing Black Belt phase');
   node('jaPhase').value = 'P2'; node('jaPhase').handlers.change();
@@ -315,7 +323,7 @@ test('planner keeps both assignment panels populated and preserves judge-list sc
   assert.match(node('jaAvailabilityPanel').innerHTML, /Available judges for P2/);
   node('jaArbitrators').open = true;
   await node('jaSave').handlers.click();
-  assert.match(node('jaRingPlanning').innerHTML, /id="jaArbitrators" open/);
+  assert.match(node('jaArbitratorPlanning').innerHTML, /id="jaArbitrators" open/);
   assert.equal(node('jaAvailabilityList').scrollTop, 235);
   assert.deepEqual(state.phases.P1.rings, ['A1', 'A2']);
   assert.deepEqual(state.phases.P1.available, ['ONE', 'TWO']);
@@ -373,7 +381,7 @@ test('planner search is display-only, counts confirmed availability, supports pe
   node('jaSearch').value = 'ONE'; node('jaSearch').handlers.input();
   assert.match(node('jaCandidateCount').textContent, /1 of 2 judges shown; 2 marked available/);
   assert.equal(workspace.dirty(), false);
-  assert.match(node('jaRingPlanning').innerHTML, /&lt;ONE&gt; \(ONE; REGIONAL\)/, 'reserves show name and Association ID');
+  assert.match(node('jaArbitratorPlanning').innerHTML, /&lt;ONE&gt; \(ONE; REGIONAL\)/, 'reserves show name and Association ID');
   const reserve = (id, checked = true) => node('jaContent').handlers.change({ target: {
     checked, getAttribute: (name) => name === 'data-ja-arbitrator' ? id : null
   } });
@@ -383,7 +391,7 @@ test('planner search is display-only, counts confirmed availability, supports pe
   assert.equal(node('jaSave')['data-unsaved'], 'true');
   assert.equal(node('jaSave').disabled, false);
   assert.match(node('jaSaveState').textContent, /Unsaved changes/);
-  assert.match(node('jaRingPlanning').innerHTML, /id="jaArbitrators" open/);
+  assert.match(node('jaArbitratorPlanning').innerHTML, /id="jaArbitrators" open/);
   assert.equal(node('jaArbitratorList').scrollTop, 90);
   await node('jaSave').handlers.click();
   assert.deepEqual(state.phases.P1.arbitrators, ['ONE', 'TWO'], 'no duplicate reservations');
@@ -467,6 +475,10 @@ test('assignment actions sit in the assignment panel with compact ring controls'
   const html = fs.readFileSync(path.join(__dirname, '..', 'tournament-management', 'index.html'), 'utf8');
   const assignmentPanel = html.match(/<section id="jaAssignmentPanel"[\s\S]*?<\/section>/)?.[0] || '';
   for (const id of ['jaAuto', 'jaSave', 'jaReload']) assert.ok(assignmentPanel.includes(`id="${id}"`));
+  assert.ok(assignmentPanel.indexOf('id="jaArbitratorPlanning"') <
+    assignmentPanel.indexOf('class="ja-assignment-toolbar"'));
+  assert.ok(assignmentPanel.indexOf('class="ja-assignment-toolbar"') <
+    assignmentPanel.indexOf('id="jaRingPlanning"'));
   const planContext = html.match(/<div class="ja-plan-context">([\s\S]*?)<\/div>/)?.[1] || '';
   assert.doesNotMatch(planContext, /id="jaAuto"|id="jaSave"|id="jaReload"/);
   const styles = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((match) => match[1]).join('\n');
@@ -493,9 +505,10 @@ test('planner swaps assigned judges and moves eligible available candidates into
       addEventListener(name, fn) { this.handlers[name] = fn; } });
     return nodes.get(id);
   };
-  const judge = (id, roles) => ({ id, name: id, associationId: id, rank: 'D3', sources: ['volunteer'], potential: false,
-    certification: 'REGIONAL', roles });
-  const available = ['A', 'B', 'FREE', 'UNQUALIFIED'];
+  const judge = (id, roles, rank = 'D3', extra = {}) => ({ id, name: id, associationId: id, rank,
+    p1SamDanCompetitor: false, sources: ['volunteer'], potential: false,
+    certification: 'REGIONAL', roles, ...extra });
+  const available = ['A', 'B', 'FREE', 'UNQUALIFIED', 'E-DAN'];
   let state = { revision: 'v1', sourceRevision: 's1', configurationLocked: false, rings: ['R1'],
     judgeRanks: [{ code: 'D3', label: 'Sam Dan' }],
     phases: { P1: { discipline: 'black-belt', rings: ['R1'], available, arbitrators: [],
@@ -503,7 +516,9 @@ test('planner swaps assigned judges and moves eligible available candidates into
       P2: { discipline: 'black-belt', rings: [], available: [], arbitrators: [], assignments: {} } },
     judges: [
       ...['A', 'B', 'FREE'].map((id) => judge(id, { corner: true, center: false, sktk: false })),
-      judge('UNQUALIFIED', { corner: false, center: false, sktk: true })
+      judge('UNQUALIFIED', { corner: false, center: false, sktk: true }),
+      judge('E-DAN', { corner: true, center: false, sktk: false }, 'D2',
+        { sources: ['competitor'], individualCompetitionOptIn: 0 })
     ] };
   const workspace = create({ document: { getElementById: node }, selectedEvent: () => 'Event', confirm: () => true,
     request: async (_url, options) => {
@@ -566,13 +581,17 @@ test('planner swaps assigned judges and moves eligible available candidates into
   start(candidate('FREE'));
   assert.equal(fire('dragover', role('R1', 'corner')).prevented, true);
   fire('drop', role('R1', 'corner'));
+  start(candidate('E-DAN'));
+  assert.equal(fire('dragover', role('R1', 'corner')).prevented, true,
+    'a team-only E Dan can corner when no individual Sam Dan competes in P1');
+  fire('drop', role('R1', 'corner'));
   start(candidate('UNQUALIFIED'));
   assert.equal(fire('dragover', role('R1', 'corner')).prevented, false);
   fire('drop', role('R1', 'corner'));
   await node('jaSave').handlers.click();
 
-  assert.deepEqual(saved, [['B', 'FREE']]);
-  assert.deepEqual(state.phases.P1.assignments.R1.corner, ['B', 'FREE']);
+  assert.deepEqual(saved, [['B', 'FREE', 'E-DAN']]);
+  assert.deepEqual(state.phases.P1.assignments.R1.corner, ['B', 'FREE', 'E-DAN']);
   assert.deepEqual(state.phases.P1.available, available, 'assignments do not clear phase availability');
 });
 
@@ -734,7 +753,7 @@ test('service review is read-only, guards stale plans and failures, escapes valu
   assert.match(node('srNotice').textContent, /Select an isolated event/);
 });
 
-test('assignment UI submits proposals, restricts approved plans, and lets Judging Coordinators approve amendments', async () => {
+test('assignment UI submits proposals, and allows Administrators and Judging Coordinators to approve plans', async () => {
   const nodes = new Map(), writes = [];
   const node = (id) => {
     if (!nodes.has(id)) nodes.set(id, { value: '', innerHTML: '', textContent: '', handlers: {},
@@ -747,9 +766,9 @@ test('assignment UI submits proposals, restricts approved plans, and lets Judgin
     approvalStatus: 'pending', submittedBy: null, submittedAt: null, rings: ['A1'], judgeRanks: [],
     phases: { P1: empty('black-belt'), P2: empty('gup') }, judges: []
   };
-  let approver = false;
+  let role = 'event-coordinator';
   const workspace = create({ document: { getElementById: node }, selectedEvent: () => 'Event',
-    confirm: () => true, canApprove: () => approver,
+    confirm: () => true, canApprove: () => ['administrator', 'judging-coordinator'].includes(role),
     request: async (_url, options) => {
       if (options?.method === 'PUT') {
         const body = JSON.parse(options.body);
@@ -758,7 +777,7 @@ test('assignment UI submits proposals, restricts approved plans, and lets Judgin
           approvalStatus: body.approvalAction === 'approve' ? 'approved' : 'pending',
           submittedBy: body.approvalAction === 'submit' ? 'event-coordinator' : state.submittedBy,
           submittedAt: body.approvalAction === 'submit' ? '2026-01-15T10:00:00.000Z' : state.submittedAt,
-          approvedBy: body.approvalAction === 'approve' ? 'judge-coordinator' : null,
+          approvedBy: body.approvalAction === 'approve' ? role : null,
           approvedAt: body.approvalAction === 'approve' ? '2026-01-15T11:00:00.000Z' : null };
       }
       return structuredClone(state);
@@ -773,7 +792,7 @@ test('assignment UI submits proposals, restricts approved plans, and lets Judgin
 
   await workspace.load();
   assert.equal(node('jaSave').disabled, true, 'a clean pending plan is read-only to the proposer');
-  approver = true;
+  role = 'administrator';
   await workspace.load();
   node('jaDiscipline').value = 'black-belt';
   node('jaDiscipline').handlers.change();
@@ -782,14 +801,23 @@ test('assignment UI submits proposals, restricts approved plans, and lets Judgin
   assert.equal(state.approvalStatus, 'approved');
   assert.equal(node('jaNotice').textContent, 'Assignments saved and approved for P1 and P2.');
 
-  approver = false;
+  role = 'event-coordinator';
   await workspace.load();
   assert.equal(node('jaSave').disabled, true);
   assert.equal(node('jaAuto').disabled, true);
   assert.match(node('jaRingPlanning').innerHTML, /data-ja-ring="A1"[^>]*disabled/);
-  assert.match(node('jaApprovalState').textContent, /Approved by judge-coordinator/);
+  assert.match(node('jaApprovalState').textContent, /Approved by administrator/);
   await node('jaSave').handlers.click();
   assert.equal(writes.length, 2, 'read-only controls do not issue a save even if their handler is invoked');
+
+  role = 'judging-coordinator';
+  await workspace.load();
+  node('jaDiscipline').value = 'gup';
+  node('jaDiscipline').handlers.change();
+  assert.equal(node('jaSave').disabled, false, 'Judging Coordinators retain access to approved plans');
+  await node('jaSave').handlers.click();
+  assert.equal(writes[2].approvalAction, 'approve');
+  assert.equal(state.approvedBy, 'judging-coordinator');
 });
 
 test('dragging between a ring and the available pool moves judges and rejects full rings', async () => {

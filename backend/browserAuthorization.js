@@ -37,8 +37,8 @@ function createBrowserAuthorization({ config, security }) {
         return res.status(400).json({ error: 'The Judge Management environment is invalid.' });
       }
       if ((judgeEnvironment === 'in-house' || requestedJudgeEnvironment === 'in-house') &&
-          !hasRole(roles, ['administrator', 'judging-coordinator'])) {
-        return res.status(403).json({ error: 'Only Administrators and Judging Coordinators may access the In-House Judge DB.' });
+          !hasRole(roles, ['administrator', 'event-coordinator', 'judging-coordinator'])) {
+        return res.status(403).json({ error: 'This account cannot access the In-House Judge DB.' });
       }
       if ((judgeEnvironment === 'in-house' || requestedJudgeEnvironment === 'in-house') &&
           (req.get('x-simulation-workspace') || req.query.simulationWorkspaceId)) {

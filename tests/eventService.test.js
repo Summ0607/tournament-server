@@ -15,12 +15,17 @@ function createFixture(t) {
   fs.writeFileSync(path.join(eventDir, 'tournament.db'), 'old database');
   fs.writeFileSync(path.join(eventDir, 'results', 'result.json'), '{}');
   fs.writeFileSync(path.join(eventDir, 'ring-assignments.json'), '{}');
+  fs.writeFileSync(activeEventFile, JSON.stringify({ activeEvent: 'Event' }));
+
+  const readActiveEvent = () => fs.existsSync(activeEventFile)
+    ? JSON.parse(fs.readFileSync(activeEventFile, 'utf8')).activeEvent
+    : '';
 
   const calls = [];
   const service = createEventService({
     eventsRoot,
     activeEventFile,
-    readActiveEvent: () => 'Event',
+    readActiveEvent,
     readEventConfig: (eventName) => {
       calls.push(['readConfig', eventName]);
       return { ringConfigX: 2, ringConfigY: 3 };
@@ -59,20 +64,33 @@ test('event service resolves canonical event paths', (t) => {
   });
 });
 
-test('event reset rebuilds database and event state before publishing it active', async (t) => {
+test('resetting the active event rebuilds it in preparation and deactivates it', async (t) => {
   const { activeEventFile, eventDir, calls, service } = createFixture(t);
   const result = await service.resetEvent('');
 
-  assert.deepEqual(result, { ok: true, eventName: 'Event', activeEvent: 'Event' });
+  assert.deepEqual(result, { ok: true, eventName: 'Event', activeEvent: '', deactivated: true });
   assert.equal(fs.readFileSync(path.join(eventDir, 'tournament.db'), 'utf8'), 'new database');
   assert.deepEqual(fs.readdirSync(path.join(eventDir, 'results')), []);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(eventDir, 'ring-assignments.json'), 'utf8')), {
     config: { letterCount: 2, numberCount: 3 }
   });
-  assert.deepEqual(JSON.parse(fs.readFileSync(activeEventFile, 'utf8')), { activeEvent: 'Event' });
+  assert.equal(fs.existsSync(activeEventFile), false);
   assert.deepEqual(calls.map(([operation]) => operation), [
     'removeAssignments', 'clearGroups', 'initializeDatabase', 'readConfig', 'writeAssignments'
   ]);
+});
+
+test('resetting an inactive event does not replace the active tournament', async (t) => {
+  const { eventsRoot, activeEventFile, service } = createFixture(t);
+  const otherEventDir = path.join(eventsRoot, 'Other');
+  fs.mkdirSync(path.join(otherEventDir, 'results'), { recursive: true });
+  fs.writeFileSync(path.join(otherEventDir, 'tournament.db'), 'other database');
+  fs.writeFileSync(path.join(otherEventDir, 'ring-assignments.json'), '{}');
+
+  const result = await service.resetEvent('Other');
+
+  assert.deepEqual(result, { ok: true, eventName: 'Other', activeEvent: 'Event', deactivated: false });
+  assert.deepEqual(JSON.parse(fs.readFileSync(activeEventFile, 'utf8')), { activeEvent: 'Event' });
 });
 
 test('event reset reports missing and unspecified events explicitly', async (t) => {

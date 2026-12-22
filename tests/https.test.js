@@ -255,9 +255,9 @@ test('all five roles have enforced API permissions, including union of roles and
     ['POST', '/api/judge-assignments/review-import/preview', ['administrator', 'event-coordinator', 'judging-coordinator']],
     ['POST', '/api/judge-assignments/review-import/apply', ['administrator', 'event-coordinator', 'judging-coordinator']],
     ['GET', '/api/volunteer-types', ['administrator', 'event-coordinator']],
-    ['GET', '/api/judge-management', ['administrator', 'judging-coordinator']],
+    ['GET', '/api/judge-management', ['administrator', 'event-coordinator', 'judging-coordinator']],
     ['POST', '/api/judge-management/12/award', ['administrator', 'judging-coordinator']],
-    ['POST', '/api/judge-management-import', ['administrator', 'judging-coordinator']],
+    ['POST', '/api/judge-management-import', ['administrator', 'event-coordinator', 'judging-coordinator']],
     ['POST', '/api/judge-management-event-import', ['administrator', 'event-coordinator', 'judging-coordinator']],
     ['PUT', '/api/judge-management-settings', ['administrator', 'judging-coordinator']],
     ['POST', '/api/volunteers/import', ['administrator', 'event-coordinator', 'judging-coordinator']],
@@ -285,7 +285,10 @@ test('all five roles have enforced API permissions, including union of roles and
     assert.deepEqual(response.json.allowedViews, allowedViews([role]));
     assert.equal(response.json.roleLabels.viewer, 'Viewer');
     for (const view of ['judge-management', 'judge-testing', 'judge-eligibility', 'judge-experience', 'judge-csv-settings']) {
-      assert.equal(response.json.allowedViews.includes(view), ['administrator', 'judging-coordinator'].includes(role), `${role}: ${view}`);
+      const expected = view === 'judge-management'
+        ? ['administrator', 'event-coordinator', 'judging-coordinator'].includes(role)
+        : ['administrator', 'judging-coordinator'].includes(role);
+      assert.equal(response.json.allowedViews.includes(view), expected, `${role}: ${view}`);
     }
     assert.equal(response.json.allowedViews.includes('simulated-judge-history'), role === 'administrator', `${role}: simulated-judge-history`);
     if (role !== 'viewer') {
@@ -412,11 +415,23 @@ test('Judge DB environment access is limited to its authorized management roles'
     actor: 'test'
   });
   const eventCoordinator = await roleLogin(tlsServer, 'event-coordinator');
-  assert.equal((await request(tlsServer, {
+  const eventCoordinatorEnvironment = await request(tlsServer, {
     pathname: '/api/judge-management-environment',
     headers: { ...eventCoordinator, ...inHouseEnvironment }
-  })).status, 403);
+  });
+  assert.equal(eventCoordinatorEnvironment.status, 200);
+  assert.equal(eventCoordinatorEnvironment.json.simulationConfigured, undefined);
+  if (eventCoordinatorEnvironment.json.inHouseFeature) {
+    assert.deepEqual(Object.keys(eventCoordinatorEnvironment.json.inHouseFeature).sort(),
+      ['approvalRequired', 'enabled', 'revision']);
+  }
   assert.deepEqual(apiRoles('GET', '/api/judge-management-environment'),
+    ['administrator', 'event-coordinator', 'judging-coordinator']);
+  assert.deepEqual(apiRoles('GET', '/api/judge-management'),
+    ['administrator', 'event-coordinator', 'judging-coordinator']);
+  assert.deepEqual(apiRoles('POST', '/api/judge-management-import'),
+    ['administrator', 'event-coordinator', 'judging-coordinator']);
+  assert.deepEqual(apiRoles('POST', '/api/judge-management'),
     ['administrator', 'judging-coordinator']);
   assert.deepEqual(apiRoles('POST', '/api/judge-management-environment/simulation'), ['administrator']);
   assert.deepEqual(apiRoles('DELETE', '/api/judge-management-environment/simulation'), ['administrator']);
