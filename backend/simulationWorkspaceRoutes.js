@@ -228,6 +228,18 @@ function createSimulationWorkspaceRouter({
             simulationConfigured: fs.existsSync(sharedJudgeFile),
             inHouseConfigured: fs.existsSync(inHouseJudgeFile)
           };
+          const roles = res.locals.accountSession?.account?.roles || [];
+          const setupOnly = roles.includes('event-coordinator') &&
+            !roles.some((role) => ['administrator', 'judging-coordinator'].includes(role));
+          if (setupOnly) {
+            return res.json({
+              inHouseConfigured: status.inHouseConfigured,
+              ...(inHouseFeatureStore ? {
+                inHouseFeature: (({ enabled, approvalRequired, revision }) =>
+                  ({ enabled, approvalRequired, revision }))(inHouseFeatureStore.get())
+              } : {})
+            });
+          }
           if (inHouseFeatureStore) status.inHouseFeature = inHouseFeatureStore.get();
           return res.json(status);
         } catch (error) {

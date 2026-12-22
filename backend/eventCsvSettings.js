@@ -11,7 +11,10 @@ const FIELD_DEFINITIONS = Object.freeze({
     ['parentLastName', 'Parent last name'], ['email', 'Email'], ['phone', 'Phone'],
     ['dob', 'Date of birth'], ['associationNumber', 'Association number'], ['gender', 'Gender'],
     ['rank', 'Rank'], ['studio', 'School or studio'], ['specialNeeds', 'Special needs'],
-    ['height', 'Height'], ['competitorId', 'Competitor ID']
+    ['height', 'Height'], ['competitorId', 'Competitor ID'],
+    ['individualCompetitionOptIn', 'Individual competition opt-in'],
+    ['teamSparringOptIn', 'Team Sparring opt-in'], ['teamSparringRequestedTeam', 'Requested Team Sparring team'],
+    ['teamHyungOptIn', 'Team Hyung opt-in'], ['teamHyungRequestedTeam', 'Requested Team Hyung team']
   ],
   volunteers: [
     ['firstName', 'First name'], ['lastName', 'Last name'], ['dob', 'Date of birth'],

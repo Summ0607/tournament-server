@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { createTeamStore } = require('./teamStore');
 
-function createTeamRouter({ eventsRoot, configurationStatus }) {
+function createTeamRouter({ eventsRoot, configurationStatus, readEventConfig }) {
   const router = express.Router();
   function scope(req) {
     const eventName = req.query.eventName;
@@ -18,7 +18,8 @@ function createTeamRouter({ eventsRoot, configurationStatus }) {
       if (status.configurationLocked) throw Object.assign(new Error(status.configurationLockReason ||
         'Event configuration is locked. Stop tablet activity, then reset the run before editing teams or settings.'), { statusCode: 409 });
     };
-    return { eventName, store: createTeamStore(dbPath, { assertWritable }) };
+    const eventConfig = readEventConfig(eventName);
+    return { eventName, eventConfig, store: createTeamStore(dbPath, { assertWritable, eventConfig }) };
   }
   function handle(callback) {
     return async (req, res) => {
@@ -30,11 +31,10 @@ function createTeamRouter({ eventsRoot, configurationStatus }) {
       }
     };
   }
-  router.get('/teams', handle(async (req, { eventName, store }) => ({
-    eventName, ...await store.load(), ...configurationStatus(eventName)
+  router.get('/teams', handle(async (req, { eventName, eventConfig, store }) => ({
+    eventName, eventConfig, ...await store.load(), ...configurationStatus(eventName)
   })));
   router.post('/teams', handle((req, { store }) => store.save(req.body || {})));
-  router.put('/teams/settings', handle((req, { store }) => store.saveSettings(req.body)));
   router.put('/teams/:id', handle((req, { store }) => store.save(req.body || {}, Number(req.params.id))));
   router.delete('/teams/:id', handle((req, { store }) => store.delete(Number(req.params.id))));
   return router;

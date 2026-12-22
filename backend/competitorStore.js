@@ -3,6 +3,7 @@ const sqlite3 = require('sqlite3').verbose();
 const { assignDivisionNumbers, rebalanceGroupsToSoftMax } = require('./groupDivisionAssignments');
 const { validateSpecialNeedsGroups } = require('../assets/division-rules');
 const { assertNoBirthDates } = require('./tournamentAge');
+const { individualEligibilityIssue } = require('./individualDivisionEligibility');
 
 function openDatabase(dbFilePath, mode) {
   const resolvedMode = mode == null ? sqlite3.OPEN_READWRITE : mode;
@@ -206,6 +207,17 @@ function createCompetitorStore(dbFilePath) {
       const rosterRows = await all(db, 'SELECT * FROM competitors');
       const rosterLookup = buildRosterLookup(rosterRows);
       const rosterById = new Map(rosterRows.map((row) => [row.id, row]));
+      for (const group of assignedGroups) {
+        for (const competitor of group.competitors) {
+          const rosterRow = rosterById.get(resolveCompetitorId(competitor, rosterLookup));
+          const issue = rosterRow && individualEligibilityIssue(rosterRow, options.individualAgeLimits || {});
+          if (issue) {
+            throw Object.assign(new Error(`Competitor ${rosterRow.id} cannot be assigned: ${issue.reason}`), {
+              code: 'INVALID_DIVISION_GROUP'
+            });
+          }
+        }
+      }
       validateSpecialNeedsGroups(assignedGroups.map((group) => ({
         ...group,
         competitors: group.competitors.map((competitor) => {

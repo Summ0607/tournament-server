@@ -45,6 +45,37 @@ function normalizeEventRingConfig(config) {
   return dimensions;
 }
 
+function normalizeTeamEventConfig(config = {}) {
+  const teamSparringEnabled = config.teamSparringEnabled == null ? false : config.teamSparringEnabled;
+  const teamHyungEnabled = config.teamHyungEnabled == null ? false : config.teamHyungEnabled;
+  if (typeof teamSparringEnabled !== 'boolean' || typeof teamHyungEnabled !== 'boolean') {
+    throw Object.assign(new Error('Team Sparring and Team Hyung settings must be true or false.'), { statusCode: 400 });
+  }
+  const normalizeAgeLimit = (field, fallback, { blankUsesFallback = false } = {}) => {
+    const raw = typeof config[field] === 'string' ? config[field].trim() : config[field];
+    if (raw === undefined || blankUsesFallback && (raw == null || raw === '')) return fallback;
+    if (raw == null || raw === '') return null;
+    const validType = typeof raw === 'number' || typeof raw === 'string' && /^\d+$/.test(raw);
+    const value = Number(raw);
+    if (!validType || !Number.isSafeInteger(value) || value < 0 || value > 120) {
+      throw Object.assign(new Error(`${field} must be a whole number from 0 to 120, or blank for no limit.`), { statusCode: 400 });
+    }
+    return value;
+  };
+  const teamSparringMaxAge = normalizeAgeLimit('teamSparringMaxAge', 18, { blankUsesFallback: true });
+  return {
+    teamSparringEnabled,
+    teamHyungEnabled,
+    teamSparringMaxAge,
+    teamSparringBlackBeltMaxAge: normalizeAgeLimit(
+      'teamSparringBlackBeltMaxAge', teamSparringMaxAge
+    ),
+    teamSparringGupMaxAge: normalizeAgeLimit('teamSparringGupMaxAge', teamSparringMaxAge),
+    individualBlackBeltMaxAge: normalizeAgeLimit('individualBlackBeltMaxAge', null),
+    individualGupMaxAge: normalizeAgeLimit('individualGupMaxAge', null)
+  };
+}
+
 function createEventConfigStore(eventsRoot, { judgeDatabaseEnvironment = 'live' } = {}) {
   if (!['live', 'simulation', 'in-house'].includes(judgeDatabaseEnvironment)) {
     throw new Error('judgeDatabaseEnvironment must be live, simulation, or in-house.');
@@ -100,6 +131,13 @@ function createEventConfigStore(eventsRoot, { judgeDatabaseEnvironment = 'live' 
       tournamentDays: 1,
       ringConfigX: 0,
       ringConfigY: 0,
+      teamSparringEnabled: false,
+      teamHyungEnabled: false,
+      teamSparringMaxAge: 18,
+      teamSparringBlackBeltMaxAge: 18,
+      teamSparringGupMaxAge: 18,
+      individualBlackBeltMaxAge: null,
+      individualGupMaxAge: null,
       createdAt: '',
       updatedAt: ''
     };
@@ -108,6 +146,7 @@ function createEventConfigStore(eventsRoot, { judgeDatabaseEnvironment = 'live' 
     const raw = JSON.parse(fs.readFileSync(configFile(name), 'utf8'));
     const { ringConfig, ...metadata } = raw;
     const dimensions = normalizeEventRingConfig(raw);
+    const teamEventConfig = normalizeTeamEventConfig(raw);
     if (raw.ringConfigX == null && raw.ringConfigY == null && typeof ringConfig === 'string') {
       const match = ringConfig.match(/^\s*(\d+)\s*[x×]\s*(\d+)\s*$/i);
       if (match) {
@@ -121,6 +160,7 @@ function createEventConfigStore(eventsRoot, { judgeDatabaseEnvironment = 'live' 
       ...defaults,
       ...metadata,
       ...dimensions,
+      ...teamEventConfig,
       scope: normalizeTournamentScope(raw.scope),
       judgeDatabaseEnvironment: environmentForScope(normalizeTournamentScope(raw.scope)),
       sanctioned: isSanctionedTournamentScope(raw.scope),
@@ -144,6 +184,7 @@ function createEventConfigStore(eventsRoot, { judgeDatabaseEnvironment = 'live' 
     }
 
     const scope = normalizeTournamentScope(config && config.scope);
+    const teamEventConfig = normalizeTeamEventConfig(config);
     const payload = {
       eventName: name,
       name: String(config && config.name || name).trim() || name,
@@ -154,6 +195,7 @@ function createEventConfigStore(eventsRoot, { judgeDatabaseEnvironment = 'live' 
       date: String(config && config.date || '').trim(),
       tournamentDays: normalizeTournamentDays(config && config.tournamentDays),
       ...normalizeEventRingConfig(config),
+      ...teamEventConfig,
       createdAt: String(config && config.createdAt || '').trim(),
       updatedAt: new Date().toISOString()
     };
@@ -202,4 +244,4 @@ function createEventConfigStore(eventsRoot, { judgeDatabaseEnvironment = 'live' 
   return { readEventConfig, writeEventConfig, readAssignmentState, configurationStatus, resetRun };
 }
 
-module.exports = { createEventConfigStore, normalizeEventRingConfig, normalizeTournamentScope, isSanctionedTournamentScope, hasOperationalUse, CONFIG_LOCK_MESSAGE };
+module.exports = { createEventConfigStore, normalizeEventRingConfig, normalizeTeamEventConfig, normalizeTournamentScope, isSanctionedTournamentScope, hasOperationalUse, CONFIG_LOCK_MESSAGE };

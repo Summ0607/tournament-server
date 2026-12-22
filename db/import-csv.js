@@ -7,7 +7,9 @@ const { createCsvHeaderMapper, inspectMappedCsvHeaders } = require('./csvHeaderA
 const { ageOnDate, validDate, lockAgeDate } = require('../backend/tournamentAge');
 const { resolveMemberPerson, deleteOrphanPeople } = require('../backend/eventPeople');
 const competitorCsvFields = ['firstName', 'lastName', 'parentFirstName', 'parentLastName', 'email', 'phone', 'dob',
-  'associationNumber', 'gender', 'rank', 'studio', 'specialNeeds', 'height', 'competitorId'];
+  'associationNumber', 'gender', 'rank', 'studio', 'specialNeeds', 'height', 'competitorId',
+  'individualCompetitionOptIn',
+  'teamSparringOptIn', 'teamSparringRequestedTeam', 'teamHyungOptIn', 'teamHyungRequestedTeam'];
 
 const defaultDbPath = path.join(__dirname, 'tournament.db');
 const weaponsEligibleRanks = new Set(['G2', 'G1', 'CDB', 'D1', 'D2', 'D3']);
@@ -59,6 +61,26 @@ function normalizeSpecialNeeds(value) {
   return Number.isFinite(parsed) ? (parsed ? 1 : 0) : 0;
 }
 
+function normalizeTeamOptIn(value, field) {
+  const normalized = normalizeString(value).toLowerCase();
+  if (!normalized || ['false', '0', 'no', 'n'].includes(normalized)) return 0;
+  if (['true', '1', 'yes', 'y'].includes(normalized)) return 1;
+  throw new Error(`${field} must be Yes or No.`);
+}
+
+function normalizeIndividualOptIn(value) {
+  const normalized = normalizeString(value).toLowerCase();
+  if (!normalized || ['true', '1', 'yes', 'y'].includes(normalized)) return 1;
+  if (['false', '0', 'no', 'n'].includes(normalized)) return 0;
+  throw new Error('Individual competition must be Yes or No.');
+}
+
+function normalizeRequestedTeam(value, field) {
+  const teamName = normalizeString(value);
+  if (teamName.length > 100) throw new Error(`${field} must be at most 100 characters.`);
+  return teamName;
+}
+
 function readRawCompetitorId(rawRow) {
   if (!rawRow || typeof rawRow !== 'object') {
     return '';
@@ -75,7 +97,7 @@ function readRawCompetitorId(rawRow) {
   return '';
 }
 
-function normalizeCompetitorRow(rawRow, generatedSequence = 1, tournamentDate) {
+function normalizeCompetitorRow(rawRow, generatedSequence = 1, tournamentDate, teamEvents = {}) {
   const row = rawRow && typeof rawRow === 'object' ? rawRow : {};
   const firstName = normalizeString(row.firstName);
   const lastName = normalizeString(row.lastName);
@@ -92,6 +114,17 @@ function normalizeCompetitorRow(rawRow, generatedSequence = 1, tournamentDate) {
   const studio = normalizeString(row.studio) || 'Unknown Studio';
   const specialNeeds = normalizeSpecialNeeds(row.specialNeeds);
   const height = normalizeHeight(row.height);
+  const individualCompetitionOptIn = normalizeIndividualOptIn(row.individualCompetitionOptIn);
+  const teamSparringOptIn = normalizeTeamOptIn(row.teamSparringOptIn, 'Team Sparring');
+  const teamHyungOptIn = normalizeTeamOptIn(row.teamHyungOptIn, 'Team Hyung');
+  const teamSparringRequestedTeam = normalizeRequestedTeam(row.teamSparringRequestedTeam, 'Team Sparring team name');
+  const teamHyungRequestedTeam = normalizeRequestedTeam(row.teamHyungRequestedTeam, 'Team Hyung team name');
+  if (teamSparringOptIn && !teamEvents.teamSparringEnabled) {
+    throw new Error('Team Sparring registration is disabled for this event.');
+  }
+  if (teamHyungOptIn && !teamEvents.teamHyungEnabled) {
+    throw new Error('Team Hyung registration is disabled for this event.');
+  }
   const rawId = readRawCompetitorId(row);
   const competitorId = rawId || `competitor-${generatedSequence}`;
   const fullName = [firstName, lastName].filter(Boolean).join(' ').trim();
@@ -113,6 +146,11 @@ function normalizeCompetitorRow(rawRow, generatedSequence = 1, tournamentDate) {
     studio,
     specialNeeds,
     height,
+    individualCompetitionOptIn,
+    teamSparringOptIn,
+    teamSparringRequestedTeam,
+    teamHyungOptIn,
+    teamHyungRequestedTeam,
     age,
     fullName,
     weaponsEligible,
@@ -125,7 +163,7 @@ function normalizeCompetitorRow(rawRow, generatedSequence = 1, tournamentDate) {
 }
 
 function importCSV(csvFilePath, targetDbPath = defaultDbPath, options = {}) {
-  const { clearExisting = false, tournamentDate, registrationAliases = {} } = options;
+  const { clearExisting = false, tournamentDate, registrationAliases = {}, teamEvents = {} } = options;
   try { validDate(tournamentDate); } catch (error) { return Promise.reject(Object.assign(error, { statusCode: 400 })); }
   let mapHeader;
   try { mapHeader = createCsvHeaderMapper(competitorCsvFields, registrationAliases); }
@@ -192,11 +230,16 @@ function importCSV(csvFilePath, targetDbPath = defaultDbPath, options = {}) {
               studio: row.studio,
               specialNeeds: row.specialNeeds,
               height: row.height,
+              individualCompetitionOptIn: row.individualCompetitionOptIn,
+              teamSparringOptIn: row.teamSparringOptIn,
+              teamSparringRequestedTeam: row.teamSparringRequestedTeam,
+              teamHyungOptIn: row.teamHyungOptIn,
+              teamHyungRequestedTeam: row.teamHyungRequestedTeam,
               id: row.competitorId
             };
 
             let normalized;
-            try { normalized = normalizeCompetitorRow(mapped, generatedSequence, tournamentDate); }
+            try { normalized = normalizeCompetitorRow(mapped, generatedSequence, tournamentDate, teamEvents); }
             catch (error) { parser.destroy(Object.assign(new Error(`CSV row ${csvLineNumber + 1}: ${error.message}`), { statusCode: 400 })); return; }
             const associationKey = normalized.associationNumber.toUpperCase();
             if (seenAssociationIds.has(associationKey)) {
@@ -237,7 +280,12 @@ function importCSV(csvFilePath, targetDbPath = defaultDbPath, options = {}) {
               normalized.rank,
               normalized.studio,
               normalized.specialNeeds,
-              normalized.height
+              normalized.height,
+              normalized.individualCompetitionOptIn,
+              normalized.teamSparringOptIn,
+              normalized.teamSparringRequestedTeam,
+              normalized.teamHyungOptIn,
+              normalized.teamHyungRequestedTeam
             ] });
           })
           .on('error', (err) => {
@@ -269,8 +317,9 @@ function importCSV(csvFilePath, targetDbPath = defaultDbPath, options = {}) {
                 INSERT INTO competitors (
                   firstName, lastName, parentFirstName, parentLastName,
                   email, phone, age, ageAsOf, associationNumber, gender, rank,
-                  studio, specialNeeds, height, personId
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                  studio, specialNeeds, height, individualCompetitionOptIn, teamSparringOptIn, teamSparringRequestedTeam,
+                  teamHyungOptIn, teamHyungRequestedTeam, personId
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
               `, [...values, personId]);
               }
               if (rows.length) lockAgeDate(path.dirname(targetDbPath), tournamentDate);

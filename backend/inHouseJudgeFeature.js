@@ -82,6 +82,20 @@ function createInHouseJudgeFeatureStore(file = DEFAULT_IN_HOUSE_FEATURE_FILE) {
         changedBy: changedBy.trim(),
         changedAt: new Date().toISOString()
       });
+    },
+    requireApproval(changedBy) {
+      const current = read();
+      if (typeof changedBy !== 'string' || !changedBy.trim()) {
+        throw Object.assign(new Error('An authenticated manager ID is required.'), { statusCode: 403 });
+      }
+      if (current.approvalRequired) return current;
+      return save({
+        ...current,
+        revision: current.revision + 1,
+        approvalRequired: true,
+        changedBy: changedBy.trim(),
+        changedAt: new Date().toISOString()
+      });
     }
   };
 }

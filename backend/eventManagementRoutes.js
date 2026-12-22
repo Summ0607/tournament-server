@@ -1,4 +1,5 @@
 const express = require('express');
+const { rateLimit } = require('express-rate-limit');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -29,6 +30,13 @@ function createEventManagementRouter({
   inHouseFeatureStore
 }) {
   const router = express.Router();
+  const limitRunResets = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 5,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many reset-run requests. Try again shortly.' }
+  });
   const requireInHouseEnabled = (scope) => {
     if (scope === 'in-house' && inHouseFeatureStore && !inHouseFeatureStore.get().enabled) {
       throw Object.assign(new Error('In-House functionality is disabled by an Administrator.'), { statusCode: 409 });
@@ -151,10 +159,17 @@ function createEventManagementRouter({
       if (!fs.existsSync(targetDbPath)) {
         await initializeDatabase(targetDbPath);
       }
-      const tournamentDate = targetEventName ? readEventConfig(targetEventName).date : body.tournamentDate;
+      const eventConfig = targetEventName ? readEventConfig(targetEventName) : {};
+      const tournamentDate = targetEventName ? eventConfig.date : body.tournamentDate;
       const registrationAliases = targetEventName
         ? readEventCsvSettings(path.join(eventsRoot, targetEventName, 'csv-settings.json')).registrationAliases : {};
-      const result = await importCSV(importPath, targetDbPath, { clearExisting: true, tournamentDate, registrationAliases });
+      const result = await importCSV(importPath, targetDbPath, {
+        clearExisting: true, tournamentDate, registrationAliases,
+        teamEvents: {
+          teamSparringEnabled: eventConfig.teamSparringEnabled,
+          teamHyungEnabled: eventConfig.teamHyungEnabled
+        }
+      });
       currentGroupStore(targetEventName).clearGroups();
       return res.json({ ok: true, eventName: targetEventName || 'default', dbPath: targetDbPath, ...result });
     } catch (err) {
@@ -201,7 +216,16 @@ function createEventManagementRouter({
       date: String(body.date || '').trim(),
       tournamentDays: body.tournamentDays,
       ringConfigX: body.ringConfigX,
-      ringConfigY: body.ringConfigY
+      ringConfigY: body.ringConfigY,
+      teamSparringEnabled: body.teamSparringEnabled,
+      teamHyungEnabled: body.teamHyungEnabled,
+      teamSparringMaxAge: body.teamSparringMaxAge,
+      teamSparringBlackBeltMaxAge: Object.hasOwn(body, 'teamSparringBlackBeltMaxAge')
+        ? body.teamSparringBlackBeltMaxAge : body.teamSparringMaxAge,
+      teamSparringGupMaxAge: Object.hasOwn(body, 'teamSparringGupMaxAge')
+        ? body.teamSparringGupMaxAge : body.teamSparringMaxAge,
+      individualBlackBeltMaxAge: body.individualBlackBeltMaxAge,
+      individualGupMaxAge: body.individualGupMaxAge
     };
 
     if (!eventName) {
@@ -298,6 +322,20 @@ function createEventManagementRouter({
         tournamentDays: body.tournamentDays ?? currentConfig.tournamentDays,
         ringConfigX: body.ringConfigX ?? currentConfig.ringConfigX,
         ringConfigY: body.ringConfigY ?? currentConfig.ringConfigY,
+        teamSparringEnabled: body.teamSparringEnabled ?? currentConfig.teamSparringEnabled,
+        teamHyungEnabled: body.teamHyungEnabled ?? currentConfig.teamHyungEnabled,
+        teamSparringMaxAge: Object.hasOwn(body, 'teamSparringMaxAge')
+          ? body.teamSparringMaxAge : currentConfig.teamSparringMaxAge,
+        teamSparringBlackBeltMaxAge: Object.hasOwn(body, 'teamSparringBlackBeltMaxAge')
+          ? body.teamSparringBlackBeltMaxAge
+          : Object.hasOwn(body, 'teamSparringMaxAge') ? body.teamSparringMaxAge : currentConfig.teamSparringBlackBeltMaxAge,
+        teamSparringGupMaxAge: Object.hasOwn(body, 'teamSparringGupMaxAge')
+          ? body.teamSparringGupMaxAge
+          : Object.hasOwn(body, 'teamSparringMaxAge') ? body.teamSparringMaxAge : currentConfig.teamSparringGupMaxAge,
+        individualBlackBeltMaxAge: Object.hasOwn(body, 'individualBlackBeltMaxAge')
+          ? body.individualBlackBeltMaxAge : currentConfig.individualBlackBeltMaxAge,
+        individualGupMaxAge: Object.hasOwn(body, 'individualGupMaxAge')
+          ? body.individualGupMaxAge : currentConfig.individualGupMaxAge,
         createdAt: currentConfig.createdAt || ''
       });
       return res.json({ ok: true, eventName, eventConfig: updatedConfig });
@@ -350,7 +388,7 @@ function createEventManagementRouter({
     }
   });
 
-  router.post('/api/events/reset-run', (req, res) => {
+  router.post('/api/events/reset-run', limitRunResets, (req, res) => {
     const eventName = String(req.body?.eventName || '').trim();
     if (!eventName || req.body?.confirm !== true) {
       return res.status(400).json({ error: 'eventName and confirm: true are required. Stop tablet activity before resetting a run.' });
@@ -359,7 +397,17 @@ function createEventManagementRouter({
       return res.status(404).json({ error: `Event folder not found: ${eventName}` });
     }
     try {
-      return res.json({ ok: true, eventName, ...resetRun(eventName) });
+      const reset = resetRun(eventName);
+      const activeEvent = String(readActiveEvent() || '').trim();
+      const deactivated = activeEvent.toLowerCase() === eventName.toLowerCase();
+      if (deactivated && fs.existsSync(activeEventFile)) fs.unlinkSync(activeEventFile);
+      return res.json({
+        ok: true,
+        eventName,
+        ...reset,
+        activeEvent: deactivated ? '' : activeEvent,
+        deactivated
+      });
     } catch (error) {
       console.error('Failed to reset event run:', error);
       return res.status(500).json({ error: 'Failed to reset event run. Check the server log before retrying.' });

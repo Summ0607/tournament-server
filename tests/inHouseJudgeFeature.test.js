@@ -77,7 +77,48 @@ test('In-House feature state is persistent, disabled by default, and requires ap
   assert.equal(enabled.data.enabled, true);
   assert.equal(enabled.data.approvalRequired, true);
 
+  const coordinatorDirectory = await request('/judge-management', {
+    role: 'event-coordinator', environment: 'in-house'
+  });
+  assert.equal(coordinatorDirectory.status, 200);
+  assert.equal(coordinatorDirectory.data.inHouseApproval.status, 'empty');
+  assert.deepEqual(coordinatorDirectory.data.tests, []);
+  assert.deepEqual(coordinatorDirectory.data.experience, []);
+  assert.deepEqual(coordinatorDirectory.data.eligibility, []);
+  assert.deepEqual(coordinatorDirectory.data.certificationHistory, []);
+  assert.equal((await request('/judge-management', {
+    role: 'event-coordinator'
+  })).status, 403);
+  assert.equal((await request('/judge-management/profile', {
+    role: 'event-coordinator', environment: 'in-house'
+  })).status, 403);
+  const importedByCoordinator = await request('/judge-management-import', {
+    role: 'event-coordinator', environment: 'in-house', method: 'POST',
+    body: {
+      revision: coordinatorDirectory.data.revision,
+      csv: 'associationId,firstName,lastName\nEC-1,Event,Coordinator'
+    }
+  });
+  assert.equal(importedByCoordinator.status, 200);
+  assert.equal(importedByCoordinator.data.inHouseApproval.status, 'approval-required');
+  assert.equal(importedByCoordinator.data.tests.length, 0);
+
   const directory = await request('/judge-management', { environment: 'in-house' });
+  for (const [endpoint, method, body] of [
+    ['/judge-management', 'POST', { revision: directory.data.revision, judge: {} }],
+    ['/judge-management/1', 'PUT', { revision: directory.data.revision, judge: {} }],
+    ['/judge-management/delete', 'POST', { revision: directory.data.revision, ids: [1] }],
+    ['/judge-management/reset', 'POST', { revision: directory.data.revision, confirmation: 'CLEAR ALL JUDGES' }],
+    ['/judge-management-settings', 'PUT', { revision: directory.data.revision, aliases: {} }]
+  ]) {
+    assert.equal((await request(endpoint, {
+      role: 'event-coordinator', environment: 'in-house', method, body
+    })).status, 403, `${method} ${endpoint} is manager-only`);
+  }
+  assert.equal((await request('/judge-management/approval', {
+    role: 'event-coordinator', environment: 'in-house', method: 'POST',
+    body: { revision: directory.data.revision }
+  })).status, 403);
   const created = await request('/judge-management', {
     environment: 'in-house', method: 'POST',
     body: {
@@ -95,6 +136,34 @@ test('In-House feature state is persistent, disabled by default, and requires ap
     environment: 'in-house', method: 'POST', body: { revision: created.data.revision }
   });
   assert.equal(approved.status, 200);
+  assert.equal(store.get().approvalRequired, false);
+
+  const beforeReset = await request('/judge-management', { environment: 'in-house' });
+  const reset = await request('/judge-management/reset', {
+    environment: 'in-house', method: 'POST',
+    body: { revision: beforeReset.data.revision, confirmation: 'CLEAR ALL JUDGES' }
+  });
+  assert.equal(reset.status, 200);
+  assert.equal(reset.data.inHouseApproval.status, 'empty');
+  assert.equal(reset.data.inHouseApproval.approved, false);
+  assert.equal(reset.data.inHouseApproval.approvedBy, 'test-user');
+  assert.equal(store.get().approvalRequired, true);
+  const reimportedByCoordinator = await request('/judge-management-import', {
+    role: 'event-coordinator', environment: 'in-house', method: 'POST',
+    body: {
+      revision: reset.data.revision,
+      csv: 'associationId,firstName,lastName\nEC-2,Event,Coordinator'
+    }
+  });
+  assert.equal(reimportedByCoordinator.status, 200);
+  assert.equal(reimportedByCoordinator.data.inHouseApproval.status, 'approval-required');
+
+  const reimportedDirectory = await request('/judge-management', { environment: 'in-house' });
+  const reapproved = await request('/judge-management/approval', {
+    environment: 'in-house', method: 'POST',
+    body: { revision: reimportedDirectory.data.revision }
+  });
+  assert.equal(reapproved.status, 200);
   assert.equal(store.get().approvalRequired, false);
 
   const disabled = await request('/in-house-judge-feature', {

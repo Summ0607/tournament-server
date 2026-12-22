@@ -12,7 +12,6 @@ const {
   approveInHouseJudgeDb,
   inHouseJudgeDbApproval
 } = require('./inHouseJudgeDbApproval');
-const { EDITABLE_FIELDS } = require('./inHouseJudgeDraft');
 const { validDate } = require('./tournamentAge');
 const { actualServiceRoles, eventIdFor, flaggedReplacements } = require('./judgeServicePacket');
 
@@ -365,8 +364,6 @@ function createJudgeManagementRouter({
   databaseLabelForRequest = () => databaseLabel,
   servicePacketStore,
   inHouseFeatureStore,
-  inHouseJudgeDatabaseFile = file,
-  inHouseDraftStore,
   readEventConfig
 }) {
   const router = express.Router();
@@ -378,6 +375,14 @@ function createJudgeManagementRouter({
     try {
       const today = date(currentDate(), 'Current date');
       const judgeEnvironment = req.get('x-judge-environment') || 'live';
+      const roles = res.locals.accountSession?.account?.roles || [];
+      const setupOnly = roles.includes('event-coordinator') &&
+        !roles.some((role) => ['administrator', 'judging-coordinator'].includes(role));
+      const setupRead = req.method === 'GET' && req.path === '/judge-management';
+      const setupImport = req.method === 'POST' && req.path === '/judge-management-import';
+      if (setupOnly && (judgeEnvironment !== 'in-house' || (!setupRead && !setupImport))) {
+        throw invalid('Event Coordinators may only view and import the In-House Judge DB roster.', 403);
+      }
       const currentFeatureStatus = featureStatus();
       if (judgeEnvironment === 'in-house' && !currentFeatureStatus.enabled) {
         throw invalid('In-House functionality is disabled by an Administrator.', 409);
@@ -443,7 +448,7 @@ function createJudgeManagementRouter({
         const eligibility = judges.map((judge) => evaluateEligibility(judge, tests, experience, today));
         const publicJudges = judges.map(({ dateOfBirth, ...judge }) => judge);
         const inHouseApproval = judgeEnvironment === 'in-house'
-          ? await inHouseJudgeDbApproval(requestFile, next.revision, featureStatus()) : null;
+          ? await inHouseJudgeDbApproval(requestFile, next.revision, featureStatus(), judges.length) : null;
         if (write) {
           await run(db, 'COMMIT');
           committed = true;
@@ -452,8 +457,10 @@ function createJudgeManagementRouter({
         const payload = { asOf: today, revision: next.revision, simulationMode: simulationAllowed,
           judgeEnvironment,
           manualJudgeEntryAllowed: allowManualJudgeEntryForRequest(req), databaseLabel: activeDatabaseLabel,
-          aliases: Object.keys(JSON.parse(next.aliases)).length ? JSON.parse(next.aliases) : defaults,
-          judges: publicJudges, tests, experience, eligibility, certificationHistory,
+          aliases: setupOnly ? defaults : Object.keys(JSON.parse(next.aliases)).length ? JSON.parse(next.aliases) : defaults,
+          judges: publicJudges, tests: setupOnly ? [] : tests,
+          experience: setupOnly ? [] : experience, eligibility: setupOnly ? [] : eligibility,
+          certificationHistory: setupOnly ? [] : certificationHistory,
           certificationLevels: certificationLevels(), ranks: judgeRankOptions(),
           ...(inHouseApproval ? { inHouseApproval } : {}), ...extra };
         if (req.path === '/judge-management/profile') {
@@ -553,289 +560,6 @@ function createJudgeManagementRouter({
       return res.status(error.statusCode || 500).json({
         error: error.statusCode ? error.message : 'Unable to update In-House feature settings.'
       });
-    }
-  });
-  function sendDraftError(res, error, action) {
-    if (!error.statusCode) console.error(`${action}:`, error);
-    return res.status(error.statusCode || 500).json({
-      error: error.statusCode ? error.message : `${action} Check the server log.`
-    });
-  }
-  function requireDraftActor(res, managerOnly = false) {
-    if (!inHouseDraftStore || !inHouseJudgeDatabaseFile) {
-      throw new Error('In-House Judge DB draft storage is not configured.');
-    }
-    if (!featureStatus().enabled) {
-      throw invalid('In-House functionality is disabled by an Administrator.', 409);
-    }
-    const account = res.locals.accountSession?.account;
-    const roles = account?.roles || [];
-    const manager = roles.some((role) => ['administrator', 'judging-coordinator'].includes(role));
-    if (managerOnly ? !manager : !manager && !roles.includes('event-coordinator')) {
-      throw invalid(managerOnly
-        ? 'Only Administrators and Judging Coordinators may publish the In-House draft.'
-        : 'Only Event Coordinators, Administrators, and Judging Coordinators may manage the In-House draft.', 403);
-    }
-    const actor = String(account.userId || account.username || '').trim();
-    if (!actor) throw invalid('The authenticated account has no auditable user ID.', 403);
-    return actor;
-  }
-  router.get('/in-house-judge-draft', (_req, res) => {
-    try {
-      requireDraftActor(res);
-      return res.json({ draft: inHouseDraftStore.get() });
-    } catch (error) {
-      return sendDraftError(res, error, 'Unable to read the In-House Judge DB draft.');
-    }
-  });
-  router.delete('/in-house-judge-draft', (req, res) => {
-    try {
-      requireDraftActor(res);
-      if (!Number.isSafeInteger(req.body?.revision)) {
-        throw invalid('Provide the current draft revision before discarding it.');
-      }
-      inHouseDraftStore.clear(req.body.revision);
-      return res.json({ discarded: true });
-    } catch (error) {
-      return sendDraftError(res, error, 'Unable to discard the In-House Judge DB draft.');
-    }
-  });
-  router.post('/in-house-judge-draft/start', async (_req, res) => {
-    let db;
-    try {
-      const actor = requireDraftActor(res);
-      db = await new Promise((resolve, reject) => {
-        const instance = new sqlite3.Database(inHouseJudgeDatabaseFile, sqlite3.OPEN_READONLY,
-          (error) => error ? reject(error) : resolve(instance));
-      });
-      await run(db, 'BEGIN');
-      const [settings] = await all(db, 'SELECT revision FROM judge_management_settings WHERE id = 1');
-      if (!Number.isSafeInteger(settings?.revision)) throw new Error('In-House Judge DB revision is invalid.');
-      const judges = await all(db, `SELECT association_id AS associationId, first_name AS firstName,
-        last_name AS lastName, school, rank, status, notes FROM judges
-        ORDER BY last_name COLLATE NOCASE, first_name COLLATE NOCASE, association_id`);
-      await run(db, 'COMMIT');
-      await close(db);
-      db = null;
-      const now = new Date().toISOString();
-      const draft = inHouseDraftStore.create({
-        version: 1,
-        revision: 1,
-        baselineRevision: settings.revision,
-        createdBy: actor,
-        createdAt: now,
-        updatedBy: actor,
-        updatedAt: now,
-        judges: judges.map((judge) => ({
-          draftId: crypto.randomUUID(),
-          originalAssociationId: judge.associationId,
-          ...Object.fromEntries(EDITABLE_FIELDS.map((field) => [field, judge[field] || '']))
-        }))
-      });
-      return res.status(201).json({ draft });
-    } catch (error) {
-      if (db) {
-        try { await run(db, 'ROLLBACK'); } catch (rollbackError) { console.error('In-House draft snapshot rollback failed:', rollbackError); }
-      }
-      return sendDraftError(res, error, 'Unable to start an In-House Judge DB draft.');
-    } finally {
-      if (db) await close(db);
-    }
-  });
-  router.post('/in-house-judge-draft/import', async (req, res) => {
-    let db;
-    try {
-      const actor = requireDraftActor(res);
-      const current = inHouseDraftStore.get();
-      if (!current) throw invalid('Start an In-House Judge DB draft before importing CSV.', 409);
-      if (!Number.isSafeInteger(req.body?.revision) || req.body.revision !== current.revision) {
-        throw invalid('In-House Judge DB draft changed. Reload before importing.', 409);
-      }
-      db = await new Promise((resolve, reject) => {
-        const instance = new sqlite3.Database(inHouseJudgeDatabaseFile, sqlite3.OPEN_READONLY,
-          (error) => error ? reject(error) : resolve(instance));
-      });
-      const [settings] = await all(db, 'SELECT aliases FROM judge_management_settings WHERE id = 1');
-      if (!settings) throw new Error('In-House Judge DB settings are missing.');
-      const rows = await parseCsv(req.body?.csv, withCommonAliases(JSON.parse(settings.aliases)));
-      const today = date(currentDate(), 'Current date');
-      const seen = new Set();
-      const judges = [...current.judges];
-      let added = 0, updated = 0;
-      for (const [index, raw] of rows.entries()) {
-        try {
-          const associationId = String(raw.associationId || '').trim();
-          if (!associationId) throw invalid('Association ID is required.');
-          const idKey = associationId.toUpperCase();
-          if (seen.has(idKey)) throw invalid('Duplicate Association ID in CSV.');
-          seen.add(idKey);
-          const existingIndex = judges.findIndex((judge) =>
-            judge.associationId.toUpperCase() === idKey);
-          const existing = existingIndex >= 0 ? judges[existingIndex] : null;
-          const merged = Object.fromEntries(EDITABLE_FIELDS.map((field) => [
-            field, existing?.[field] || ''
-          ]));
-          for (const field of EDITABLE_FIELDS) {
-            if (raw[field] && raw[field].trim()) merged[field] = raw[field].trim();
-          }
-          const judge = validate({ ...merged, certification: 'UNKNOWN', expiration: '', dateOfBirth: '' }, today);
-          const draftJudge = {
-            draftId: existing?.draftId || crypto.randomUUID(),
-            originalAssociationId: existing?.originalAssociationId ?? null,
-            ...Object.fromEntries(EDITABLE_FIELDS.map((field) => [field, judge[field] || '']))
-          };
-          if (existingIndex >= 0) {
-            judges[existingIndex] = draftJudge;
-            updated++;
-          } else {
-            judges.push(draftJudge);
-            added++;
-          }
-        } catch (error) {
-          if (error.statusCode) throw invalid(`CSV row ${index + 2}: ${error.message}`, error.statusCode);
-          throw error;
-        }
-      }
-      const now = new Date().toISOString();
-      const draft = inHouseDraftStore.save({
-        ...current, revision: current.revision + 1, updatedBy: actor, updatedAt: now, judges
-      }, current.revision);
-      return res.json({ draft, added, updated, certificationValuesIgnored: true });
-    } catch (error) {
-      return sendDraftError(res, error, 'Unable to import the In-House Judge DB draft.');
-    } finally {
-      if (db) await close(db);
-    }
-  });
-  router.post('/in-house-judge-draft/judges', (req, res) => {
-    try {
-      const actor = requireDraftActor(res);
-      const current = inHouseDraftStore.get();
-      if (!current) throw invalid('Start an In-House Judge DB draft before adding judges.', 409);
-      const judge = validate({
-        ...req.body?.judge, certification: 'UNKNOWN', expiration: '', dateOfBirth: ''
-      }, date(currentDate(), 'Current date'));
-      if (current.judges.some((item) => item.associationId.toUpperCase() === judge.associationId.toUpperCase())) {
-        throw invalid('Association ID already exists in this draft.', 409);
-      }
-      const now = new Date().toISOString();
-      const draft = inHouseDraftStore.save({
-        ...current, revision: current.revision + 1, updatedBy: actor, updatedAt: now,
-        judges: [...current.judges, {
-          draftId: crypto.randomUUID(), originalAssociationId: null,
-          ...Object.fromEntries(EDITABLE_FIELDS.map((field) => [field, judge[field] || '']))
-        }]
-      }, req.body?.revision);
-      return res.status(201).json({ draft });
-    } catch (error) {
-      return sendDraftError(res, error, 'Unable to add a judge to the In-House draft.');
-    }
-  });
-  router.put('/in-house-judge-draft/judges/:draftId', (req, res) => {
-    try {
-      const actor = requireDraftActor(res);
-      const current = inHouseDraftStore.get();
-      if (!current) throw invalid('Start an In-House Judge DB draft before editing judges.', 409);
-      const index = current.judges.findIndex((judge) => judge.draftId === req.params.draftId);
-      if (index < 0) throw invalid('Draft judge not found.', 404);
-      const judge = validate({
-        ...req.body?.judge, certification: 'UNKNOWN', expiration: '', dateOfBirth: ''
-      }, date(currentDate(), 'Current date'));
-      if (current.judges.some((item, itemIndex) => itemIndex !== index &&
-          item.associationId.toUpperCase() === judge.associationId.toUpperCase())) {
-        throw invalid('Association ID already exists in this draft.', 409);
-      }
-      const judges = [...current.judges];
-      judges[index] = {
-        draftId: judges[index].draftId,
-        originalAssociationId: judges[index].originalAssociationId,
-        ...Object.fromEntries(EDITABLE_FIELDS.map((field) => [field, judge[field] || '']))
-      };
-      const now = new Date().toISOString();
-      const draft = inHouseDraftStore.save({
-        ...current, revision: current.revision + 1, updatedBy: actor, updatedAt: now, judges
-      }, req.body?.revision);
-      return res.json({ draft });
-    } catch (error) {
-      return sendDraftError(res, error, 'Unable to update a judge in the In-House draft.');
-    }
-  });
-  router.post('/in-house-judge-draft/publish', async (req, res) => {
-    let db;
-    let transaction = false;
-    let publishRevision = null;
-    try {
-      const actor = requireDraftActor(res, true);
-      const draft = inHouseDraftStore.beginPublish(req.body?.revision);
-      publishRevision = draft.revision;
-      if (!draft) throw invalid('There is no In-House Judge DB draft to publish.', 409);
-      db = await new Promise((resolve, reject) => {
-        const instance = new sqlite3.Database(inHouseJudgeDatabaseFile, sqlite3.OPEN_READWRITE,
-          (error) => error ? reject(error) : resolve(instance));
-      });
-      db.configure('busyTimeout', 5000);
-      await run(db, 'PRAGMA foreign_keys = ON');
-      await run(db, 'BEGIN IMMEDIATE');
-      transaction = true;
-      const [settings] = await all(db, 'SELECT revision FROM judge_management_settings WHERE id = 1');
-      if (settings?.revision !== draft.baselineRevision) {
-        throw invalid('The shared In-House Judge DB changed after this draft started. Refresh and create a new draft.', 409);
-      }
-      const existingJudges = await all(db, `SELECT id, association_id AS associationId,
-        certification FROM judges`);
-      const byAssociationId = new Map(existingJudges.map((judge) =>
-        [judge.associationId.toUpperCase(), judge]));
-      let added = 0, updated = 0;
-      for (const judge of draft.judges) {
-        const existing = judge.originalAssociationId
-          ? byAssociationId.get(judge.originalAssociationId.toUpperCase()) : null;
-        const collision = byAssociationId.get(judge.associationId.toUpperCase());
-        if (existing && collision && collision.id !== existing.id) {
-          throw invalid(`Association ID ${judge.associationId} already belongs to another judge.`, 409);
-        }
-        if (judge.originalAssociationId && !existing) {
-          throw invalid(`Original judge ${judge.originalAssociationId} no longer exists in the shared DB.`, 409);
-        }
-        if (existing) {
-          const values = [judge.associationId, judge.firstName, judge.lastName, judge.school,
-            judge.rank || null, judge.status, judge.notes, existing.id];
-          const result = await run(db, `UPDATE judges SET association_id = ?, first_name = ?,
-            last_name = ?, school = ?, rank = ?, status = ?, notes = ? WHERE id = ? AND
-            (association_id != ? OR first_name != ? OR last_name != ? OR school != ? OR
-             rank IS NOT ? OR status != ? OR notes != ?)`, [
-            ...values, judge.associationId, judge.firstName, judge.lastName, judge.school,
-            judge.rank || null, judge.status, judge.notes
-          ]);
-          if (result.changes) updated++;
-        } else {
-          if (collision) throw invalid(`Association ID ${judge.associationId} already exists in the shared DB.`, 409);
-          await run(db, `INSERT INTO judges
-            (association_id, first_name, last_name, school, rank, certification, status, notes)
-            VALUES (?, ?, ?, ?, ?, 'UNKNOWN', ?, ?)`, [
-            judge.associationId, judge.firstName, judge.lastName, judge.school,
-            judge.rank || null, judge.status, judge.notes
-          ]);
-          added++;
-        }
-      }
-      if (added || updated) await run(db, 'UPDATE judge_management_settings SET revision = revision + 1 WHERE id = 1');
-      const [nextSettings] = await all(db, 'SELECT revision FROM judge_management_settings WHERE id = 1');
-      await run(db, 'COMMIT');
-      transaction = false;
-      await close(db);
-      db = null;
-      inHouseDraftStore.clear(draft.revision);
-      publishRevision = null;
-      return res.json({ published: true, added, updated, revision: nextSettings.revision,
-        approvalRequired: Boolean(added || updated), publishedBy: actor });
-    } catch (error) {
-      if (publishRevision !== null) inHouseDraftStore.releasePublish(publishRevision);
-      if (transaction && db) {
-        try { await run(db, 'ROLLBACK'); } catch (rollbackError) { console.error('In-House draft publish rollback failed:', rollbackError); }
-      }
-      return sendDraftError(res, error, 'Unable to publish the In-House Judge DB draft.');
-    } finally {
-      if (db) await close(db);
     }
   });
   router.get('/judge-management', endpoint(() => ({})));
@@ -1171,13 +895,19 @@ function createJudgeManagementRouter({
     if (result.changes !== ids.length) throw invalid('One or more judges no longer exist.', 409);
     return {};
   }, true));
-  router.post('/judge-management/reset', endpoint(async (req, db) => {
+  router.post('/judge-management/reset', endpoint(async (req, db, _aliases, _today, actor) => {
     if (!allowManualJudgeEntryForRequest(req)) {
       throw invalid('The Live Judge DB is import-only; the database cannot be reset manually.', 403);
     }
     if (req.body.confirmation !== 'CLEAR ALL JUDGES') throw invalid('Type CLEAR ALL JUDGES to confirm the database reset.');
     const result = await run(db, 'DELETE FROM judges');
-    return { reset: true, deleted: result.changes };
+    const response = { reset: true, deleted: result.changes };
+    if (req.get('x-judge-environment') === 'in-house' && inHouseFeatureStore) {
+      response.afterCommit = () => inHouseFeatureStore.requireApproval(
+        String(actor?.userId || actor?.username || '').trim()
+      );
+    }
+    return response;
   }, true));
   router.put('/judge-management-settings', endpoint(async (req, db) => {
     const aliases = withCommonAliases(req.body.aliases);

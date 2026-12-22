@@ -9,6 +9,7 @@ const importCSV = require('../db/import-csv');
 const { createCompetitorStore } = require('../backend/competitorStore');
 const { buildEstimates } = require('../backend/ringEstimates');
 const { assessJudgeDatabaseReadiness } = require('../backend/eventPreparation');
+const { buildTeamCompetitionContract } = require('../backend/teamCompetitionContract');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'tournament-management', 'index.html'), 'utf8');
 const winter = 'Winter Tournament 2027';
@@ -89,7 +90,7 @@ async function loadPage(options = {}) {
   if (options.draft) storage.set(draftKey, JSON.stringify(options.draft));
   const rosters = new Map([[winter, options.competitors || []], [spring, []]]);
   const configs = new Map([
-    [winter, { name: winter, date: '2027-01-16', scope: 'regional', ringConfigX: 0, ringConfigY: 0 }],
+    [winter, { name: winter, date: '2027-01-16', scope: 'regional', ringConfigX: 0, ringConfigY: 0, ...(options.winterConfig || {}) }],
     [spring, { name: spring, date: '2027-04-10', scope: options.eventScope || 'world', ringConfigX: 2, ringConfigY: 3 }]
   ]);
   const location = { protocol: 'http:', origin: 'http://localhost:3000', href: `http://localhost:3000/tournament-management/${options.search || ''}`, search: options.search || '' };
@@ -142,12 +143,12 @@ async function loadPage(options = {}) {
     JudgeRosterReviewWorkspace: require('../tournament-management/judge-roster-review'),
     JudgeAssignmentsWorkspace: require('../tournament-management/judge-assignments'),
     JudgeManagementWorkspace: require('../tournament-management/judge-management'),
-    InHouseJudgeDraftWorkspace: require('../tournament-management/in-house-judge-draft'),
     EventJudgeRosterImport: require('../tournament-management/event-judge-roster-import'),
     SimulatedJudgeHistory: require('../tournament-management/simulated-judge-history'),
     VolunteersWorkspace: require('../tournament-management/volunteers'),
     EventCsvSettingsWorkspace: require('../tournament-management/event-csv-settings'),
     DivisionRules: require('../assets/division-rules'),
+    TeamRules: require('../assets/team-rules'),
     Date: class extends Date {
       static now() { return Date.now() + clockOffset; }
     },
@@ -177,9 +178,10 @@ async function loadPage(options = {}) {
       getElementById: (id) => {
         const dynamicParent = {
           jaAvailabilityList: 'jaAvailabilityPanel',
-          jaArbitrators: 'jaRingPlanning',
-          jaArbitratorList: 'jaRingPlanning'
+          jaArbitrators: 'jaArbitratorPlanning',
+          jaArbitratorList: 'jaArbitratorPlanning'
         }[id];
+        if (id === 'vmColumnFilters' && !elements.has(id)) return null;
         if (dynamicParent && !elements.has(id)) {
           const parent = elements.get(dynamicParent);
           if (!parent.innerHTML.includes(`id="${id}"`)) return null;
@@ -243,8 +245,22 @@ async function loadPage(options = {}) {
           break;
         case '/api/teams':
           if (options.teamRequest) return options.teamRequest(name, init);
-          data = { eventName: name, teams: [], roster: options.teamRoster || [],
-            settings: { TS: { teamSize: 3, genderPolicy: 'single' }, TH: { teamSize: 3, genderPolicy: 'single' } }, configurationLocked: Boolean(options.teamLocked) };
+          {
+            const eventConfig = {
+              ...(configs.get(name) || {}),
+              teamSparringEnabled: true,
+              teamHyungEnabled: true,
+              teamSparringMaxAge: 18
+            };
+            data = {
+              eventName: name,
+              eventConfig,
+              teamCompetitionContract: buildTeamCompetitionContract(eventConfig),
+              teams: [],
+              roster: options.teamRoster || [],
+              configurationLocked: Boolean(options.teamLocked)
+            };
+          }
           break;
         case '/api/simulator/runs':
           if (options.failSimulatorList) return { ok: false, json: async () => ({ error: 'Simulator list unavailable' }) };
@@ -318,10 +334,15 @@ async function loadPage(options = {}) {
           }
           break;
         case '/api/events/reset-run':
-          options.configurationLocked = false;
-          rings = [];
-          data = { ok: true, archive: 'run-archives/test-run' };
-          break;
+          {
+            const eventName = JSON.parse(init.body).eventName;
+            const deactivated = activeEvent.toLowerCase() === eventName.toLowerCase();
+            if (deactivated) activeEvent = '';
+            options.configurationLocked = false;
+            rings = [];
+            data = { ok: true, archive: 'run-archives/test-run', activeEvent, deactivated };
+            break;
+          }
         case '/api/events/delete': {
           const eventName = JSON.parse(init.body).eventName;
           configs.delete(eventName);
@@ -380,6 +401,9 @@ async function loadPage(options = {}) {
           if (options.failSave) return { ok: false, json: async () => ({ error: 'Save failed' }) };
           groups = JSON.parse(init.body).groups;
           data = { saved: groups.length, groups };
+          break;
+        case '/api/divisions/build':
+          data = options.divisionBuildResult || { groups: [], reviewCompetitors: [], ineligibleCompetitors: [] };
           break;
         case '/api/events/import-csv':
           if (options.waitForImport) await options.waitForImport;
@@ -520,6 +544,7 @@ async function loadPage(options = {}) {
       await settle();
     },
     setActiveEvent: (name) => { activeEvent = name; },
+    getActiveEvent: () => activeEvent,
     failActiveEvent: () => { activeFailure = true; },
     failRings: (fail = true) => { ringFailure = fail; },
     advanceTime: async (milliseconds) => {
@@ -786,7 +811,6 @@ test('navigation destinations have stable IDs, approved labels and native Admini
     'judge-assignments': 'Judge Assignments', 'tablet-pairing': 'Tablet Pairing', 'ring-assignment': 'Division Assignments',
     'division-qr': 'Division QR Codes', 'head-table': 'Head Table', 'audience-viewer': 'Audience Viewer', printing: 'Printing', 'csv-settings': 'CSV Settings',
     'judge-management': 'Judges', 'judge-testing': 'Testing', 'judge-eligibility': 'Eligibility',
-    'in-house-judge-draft': 'In-House Draft',
     'judge-experience': 'Experience', 'judge-csv-settings': 'CSV Settings',
     'simulated-judge-history': 'Simulated Judge Service History', 'clinic-management': 'Clinic Management',
     'event-history': 'Event History', 'your-account': 'Your Account', 'visual-definitions': 'Visual Definitions',
@@ -928,10 +952,10 @@ test('simulated judge service history is an Admin-only Judge Management view', a
   assert.equal(nonAdmin.requests.some((request) => request.path === '/api/simulator/judge-lifecycle'), false);
 });
 
-test('Judge Management email entry and CSV mapping are explicitly disabled', () => {
+test('Judge Management email entry and CSV mapping are disabled and search is configured', () => {
   assert.match(html, /<label>Email \(not available yet\)<input type="email" disabled><\/label>/);
   assert.match(html, /<label>Email \(not available yet\)<input disabled placeholder="email, email_address"><\/label>/);
-  assert.match(html, /<label>Search name or WTSDA ID<input id="jmSearch" type="search"><\/label>/);
+  assert.match(html, /<label class="db-search-field">Search<input id="jmSearch" type="search" placeholder="Name or WTSDA ID"><\/label>/);
 });
 
 test('Judge Management preview opens Add and Import screens and returns to their source', async () => {
@@ -963,7 +987,7 @@ test('Judge Management preview opens Add and Import screens and returns to their
     assert.equal(page.element(panel).hidden, false);
     assert.equal(page.element('workspacePanel').getAttribute('aria-label'), `${title} workspace`);
   }
-  assert.equal(page.requests.some((request) => request.init && request.init.method !== 'GET'), false);
+  assert.equal(page.requests.some((request) => request.init && request.init.method && request.init.method !== 'GET'), false);
 });
 
 test('Tablet Pairing opens daily QR tools inside the shell and unloads on navigation', async () => {
@@ -1411,11 +1435,9 @@ test('team navigation opens the correct groups, stays selected-scoped and protec
   const settings = await loadPage({ activeEvent: spring, search: '?view=team-settings', confirm: true });
   assert.equal(settings.element('teamSettingsView').hidden, false);
   assert.equal(settings.element('navSetupTools').getAttribute('aria-expanded'), 'true');
-  settings.element('tmSize').value = '4';
-  await settings.input('tmSize', 'input');
+  assert.match(settings.element('tmContractSummary').innerHTML, /lowest-ranked member/);
   await settings.selectTournament(spring);
-  assert.match(settings.confirmations.at(-1), /unsaved team or team settings/);
-  assert.equal(settings.element('tmSize').value, 3);
+  assert.equal(settings.confirmations.length, 0);
   assert.equal(settings.requests.filter((request) => request.path === '/api/teams').at(-1).name, spring);
   assert.equal(settings.activeEvent(), spring);
   const noSelection = await loadPage({ selectedEvent: '', search: '?view=team-management' });
@@ -1460,6 +1482,38 @@ test('Head Table links open under Day-of Operations and tolerate storage failure
   await unavailable.navigate('your-account');
   assert.equal(unavailable.nav('your-account').getAttribute('data-nav-planned'), undefined);
   assert.equal(unavailable.element('administrationToolFrame').getAttribute('src'), '/account/profile?embedded=1');
+});
+
+test('Event Coordinator navigation defaults open and gates live tools without hiding setup pages', async () => {
+  const browserSession = {
+    ready: Promise.resolve(),
+    canView: () => true,
+    hasRole: (role) => role === 'event-coordinator'
+  };
+  const page = await loadPage({ browserSession, selectedEvent: winter });
+  for (const id of ['navTournament', 'navRings', 'navJudgeManagement']) {
+    assert.equal(page.element(id).getAttribute('aria-expanded'), 'true', `${id} defaults open`);
+  }
+  assert.equal(page.element('navJudgeManagementChildren').hidden, false);
+  for (const id of ['ring-judges', 'judge-assignments']) {
+    assert.notEqual(page.nav(id).getAttribute('aria-disabled'), 'true', `${id} remains available for setup`);
+  }
+  for (const id of ['ring-assignment', 'head-table', 'audience-viewer']) {
+    assert.equal(page.nav(id).getAttribute('aria-disabled'), 'true', `${id} requires live context`);
+  }
+  await page.navigate('ring-assignment');
+  assert.equal(page.element('ringAssignmentView').hidden, true, 'disabled live tools do not navigate from the sidebar');
+  await page.navigate('ring-judges');
+  assert.equal(page.element('ringJudgesView').hidden, false);
+
+  const active = await loadPage({ browserSession, activeEvent: winter });
+  for (const id of ['ring-assignment', 'head-table', 'audience-viewer']) {
+    assert.equal(active.nav(id).getAttribute('aria-disabled'), 'false', `${id} is enabled for an active tournament`);
+  }
+  const simulation = await loadPage({ browserSession, search: '?simulationWorkspaceId=practice' });
+  for (const id of ['ring-assignment', 'head-table']) {
+    assert.equal(simulation.nav(id).getAttribute('aria-disabled'), 'false', `${id} supports simulation context`);
+  }
 });
 
 test('Results is tournament-scoped, read-only and independent of active ring controls', async () => {
@@ -1586,6 +1640,53 @@ test('a missing database can be initialized, imported and used to persist group 
   assert.equal(restored[0].groupDivisionNumber, 20);
 });
 
+test('team opt-ins are optional CSV fields and persist only when enabled for the event', async (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'team-registration-import-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const dbPath = path.join(directory, 'tournament.db');
+  const csvPath = path.join(directory, 'registration.csv');
+  await initializeDatabase(dbPath);
+  fs.writeFileSync(csvPath, [
+    'First Name,Last Name,DOB,Association Number,Gender,Current Rank,Team Sparring?,Team Sparring Team Name,Team Hyung?',
+    'Taylor,Tester,01/09/2010,TSD-001,Male,G1,Yes,Blue Tigers,No'
+  ].join('\n'));
+
+  const imported = await importCSV(csvPath, dbPath, {
+    clearExisting: true,
+    tournamentDate: '2027-01-09',
+    teamEvents: { teamSparringEnabled: true, teamHyungEnabled: false }
+  });
+  assert.equal(imported.normalizedCompetitors[0].teamSparringOptIn, 1);
+  assert.equal(imported.normalizedCompetitors[0].teamSparringRequestedTeam, 'Blue Tigers');
+  assert.equal(imported.normalizedCompetitors[0].teamHyungOptIn, 0);
+  const roster = await createCompetitorStore(dbPath).loadCompetitors();
+  assert.equal(roster[0].teamSparringOptIn, 1);
+  assert.equal(roster[0].teamSparringRequestedTeam, 'Blue Tigers');
+  assert.equal(roster[0].teamHyungOptIn, 0);
+
+  fs.writeFileSync(csvPath, [
+    'First Name,Last Name,DOB,Association Number,Gender,Current Rank,Team Hyung?',
+    'Taylor,Tester,01/09/2010,TSD-001,Male,G1,Yes'
+  ].join('\n'));
+  await assert.rejects(importCSV(csvPath, dbPath, {
+    clearExisting: true,
+    tournamentDate: '2027-01-09',
+    teamEvents: { teamSparringEnabled: true, teamHyungEnabled: false }
+  }), { statusCode: 400, message: /Team Hyung registration is disabled/ });
+  assert.equal((await createCompetitorStore(dbPath).loadCompetitors())[0].teamSparringOptIn, 1);
+
+  fs.writeFileSync(csvPath, [
+    'First Name,Last Name,DOB,Association Number,Gender,Current Rank,Team Sparring?',
+    'Taylor,Tester,01/09/2010,TSD-001,Male,G1,Maybe'
+  ].join('\n'));
+  await assert.rejects(importCSV(csvPath, dbPath, {
+    clearExisting: true,
+    tournamentDate: '2027-01-09',
+    teamEvents: { teamSparringEnabled: true, teamHyungEnabled: true }
+  }), { statusCode: 400, message: /must be Yes or No/ });
+  assert.equal((await createCompetitorStore(dbPath).loadCompetitors())[0].teamSparringOptIn, 1);
+});
+
 for (const header of ['Special Needs', 'Special Needs (Y|N)']) {
   test(`Special Needs import, grouping and save/reload preserve ${header} flags`, async (t) => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'special-needs-import-'));
@@ -1696,6 +1797,37 @@ test('Special Needs move restrictions and labels apply in Group Builder', async 
   });
   assert.equal(accepted, false);
   assert.deepEqual(page.errors, []);
+});
+
+test('Group Builder excludes non-participants and over-age individual competitors without removing them from the roster', async () => {
+  const eligible = { ...savedCompetitor, id: 1, age: 17 };
+  const excluded = { ...newCompetitor, id: 2, rank: 'G2', age: 18 };
+  const teamOnly = { ...newCompetitor, id: 3, rank: 'D3', age: 18, individualCompetitionOptIn: 0 };
+  const page = await loadPage({
+    selectedEvent: winter,
+    winterConfig: {
+      scope: 'in-house',
+      individualGupMaxAge: 17,
+      individualBlackBeltMaxAge: null
+    },
+    competitors: [eligible, excluded, teamOnly],
+    groups: [{ id: 'group-one', groupDivisionNumber: 20, competitors: [eligible, excluded, teamOnly] }]
+  });
+  await page.openGroups();
+  assert.match(page.element('gbBanners').innerHTML, /Excluded from Individual/);
+  page.element('gbBanners').handlers.click({
+    target: { closest: (selector) => selector === '.gb-banner' ? { dataset: { id: '__age_ineligible__' } } : null }
+  });
+  const excludedHtml = page.element('gdMembers').innerHTML;
+  assert.match(excludedHtml, /data-comp="2"/);
+  assert.match(excludedHtml, /data-comp="3"/);
+  assert.match(excludedHtml, /Age 18 exceeds the In-House Individual Gup maximum age of 17/);
+  assert.match(excludedHtml, /Not entered in Individual competition/);
+  assert.doesNotMatch(excludedHtml, /draggable="true"/);
+  await page.click('gbSaveBtn');
+  const save = page.requests.find((request) => request.path === '/api/divisions/save');
+  const assigned = JSON.parse(save.init.body).groups.flatMap((group) => group.competitors.map((competitor) => competitor.id));
+  assert.deepEqual(assigned, ['1']);
 });
 
 test('saved groups emphasize activation; drag reorder emphasizes save until successfully saved again', async () => {
@@ -1878,10 +2010,11 @@ test('day-of context refreshes and never falls back to selection when active eve
   assert.equal(page.element('bannerEventStatus').textContent, 'Unavailable');
   assert.equal(page.element('bannerEventDate').textContent, '2027-04-10');
   assert.match(page.element('placeholderMessage').textContent, /Unable to load active event/);
-  const noActive = await loadPage();
-  await noActive.openDayOf();
+  const noActive = await loadPage({ search: '?view=ring-assignment' });
   assert.equal(noActive.element('workspaceTitle').textContent, 'Division Assignments');
-  assert.equal(noActive.nav('ring-assignment').getAttribute('aria-disabled'), 'false');
+  assert.equal(noActive.nav('ring-assignment').getAttribute('aria-disabled'), 'true');
+  assert.equal(noActive.nav('head-table').getAttribute('aria-disabled'), 'true');
+  assert.equal(noActive.nav('audience-viewer').getAttribute('aria-disabled'), 'true');
   assert.equal(noActive.element('tournamentReferenceSelect').hidden, false);
   assert.equal(noActive.requests.some((request) => request.path === '/api/rings'), false);
 });
@@ -1895,15 +2028,32 @@ test('integrated event metadata sends numeric dimensions, displays zero and bloc
   assert.ok(detailsGrid.indexOf('id="dateInput"') < detailsGrid.indexOf('id="scopeInput"'));
   assert.match(html, /#metadataPanel \.tournament-details-grid, #metadataPanel \.tournament-ring-grid \{ display: grid; grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
   assert.equal(page.element('ringConfigXInput').value, '0');
+  assert.equal(page.element('teamSparringEnabledInput').checked, false);
+  assert.equal(page.element('teamHyungEnabledInput').checked, false);
+  assert.equal(page.element('teamSparringBlackBeltMaxAgeInput').value, '18');
+  assert.equal(page.element('teamSparringMaxAgeInput').value, '18');
+  assert.equal(page.element('individualBlackBeltMaxAgeInput').value, '');
+  assert.equal(page.element('individualGupMaxAgeInput').value, '');
   page.element('ringConfigXInput').value = '2';
   page.element('ringConfigYInput').value = '3';
   await page.input('ringConfigXInput', 'input');
+  page.element('teamSparringEnabledInput').checked = true;
+  await page.input('teamSparringEnabledInput', 'change');
+  page.element('teamHyungEnabledInput').checked = true;
+  await page.input('teamHyungEnabledInput', 'change');
   assert.equal(page.element('bannerEventStatus').textContent, 'Unsaved changes');
   await page.click('saveMetadataBtn');
   let post = page.requests.filter((request) => request.init).at(-1);
   assert.equal(post.path, '/api/events/modify');
   assert.equal(JSON.parse(post.init.body).ringConfigX, 2);
   assert.equal(JSON.parse(post.init.body).ringConfigY, 3);
+  assert.equal(JSON.parse(post.init.body).teamSparringEnabled, true);
+  assert.equal(JSON.parse(post.init.body).teamHyungEnabled, true);
+  assert.equal(JSON.parse(post.init.body).teamSparringMaxAge, 18);
+  assert.equal(JSON.parse(post.init.body).teamSparringBlackBeltMaxAge, 18);
+  assert.equal(JSON.parse(post.init.body).teamSparringGupMaxAge, 18);
+  assert.equal(JSON.parse(post.init.body).individualBlackBeltMaxAge, null);
+  assert.equal(JSON.parse(post.init.body).individualGupMaxAge, null);
   assert.equal(page.element('metadataPanel').hidden, true);
   assert.equal(page.element('ringConfigXInput').value, '');
   assert.equal(page.element('bannerEventStatus').textContent, 'Not active');
@@ -1912,14 +2062,30 @@ test('integrated event metadata sends numeric dimensions, displays zero and bloc
   assert.equal(page.element('saveMetadataBtn').textContent, 'Create Tournament');
   page.element('eventNameInput').value = 'New Event';
   await page.input('eventNameInput', 'input');
-  page.element('scopeInput').value = 'regional';
+  page.element('scopeInput').value = 'in-house';
+  await page.input('scopeInput', 'change');
+  assert.equal(page.element('teamSparringAgeLimitField').hidden, false);
+  page.element('teamSparringEnabledInput').checked = true;
+  page.element('teamHyungEnabledInput').checked = true;
+  page.element('teamSparringMaxAgeInput').value = '17';
+  page.element('teamSparringBlackBeltMaxAgeInput').value = '16';
+  page.element('individualBlackBeltMaxAgeInput').value = '20';
+  page.element('individualGupMaxAgeInput').value = '15';
   page.element('ringConfigXInput').value = '4';
   page.element('ringConfigYInput').value = '5';
+  await page.input('teamSparringMaxAgeInput', 'change');
   await page.click('saveMetadataBtn');
   post = page.requests.filter((request) => request.init).at(-1);
   assert.equal(post.path, '/api/events/create');
   assert.equal(JSON.parse(post.init.body).ringConfigX, 4);
   assert.equal(JSON.parse(post.init.body).ringConfigY, 5);
+  assert.equal(JSON.parse(post.init.body).teamSparringEnabled, true);
+  assert.equal(JSON.parse(post.init.body).teamHyungEnabled, true);
+  assert.equal(JSON.parse(post.init.body).teamSparringMaxAge, 17);
+  assert.equal(JSON.parse(post.init.body).teamSparringBlackBeltMaxAge, 16);
+  assert.equal(JSON.parse(post.init.body).teamSparringGupMaxAge, 17);
+  assert.equal(JSON.parse(post.init.body).individualBlackBeltMaxAge, 20);
+  assert.equal(JSON.parse(post.init.body).individualGupMaxAge, 15);
   assert.equal(page.element('bannerEventName').textContent, 'New Event');
   assert.equal(page.element('bannerEventDate').textContent, 'Not set');
 
@@ -2584,10 +2750,12 @@ test('opening Ring Assignment never applies a destructive layout and Event Setup
   assert.equal(page.requests.some((request) => request.path === '/api/rings/config'), false);
 });
 
-test('all event settings lock together and confirmed reset run unlocks them', async () => {
+test('resetting an inactive selected event unlocks it without changing the active tournament', async () => {
   const page = await loadPage({ activeEvent: winter, selectedEvent: spring, configurationLocked: true, confirm: true });
   await page.openTournament();
-  for (const id of ['locationInput', 'scopeInput', 'dateInput', 'tournamentDaysInput', 'ringConfigXInput', 'ringConfigYInput', 'saveMetadataBtn']) {
+  for (const id of ['locationInput', 'scopeInput', 'dateInput', 'tournamentDaysInput', 'ringConfigXInput', 'ringConfigYInput',
+    'teamSparringEnabledInput', 'teamHyungEnabledInput', 'teamSparringBlackBeltMaxAgeInput',
+    'teamSparringMaxAgeInput', 'individualBlackBeltMaxAgeInput', 'individualGupMaxAgeInput', 'saveMetadataBtn']) {
     assert.equal(page.element(id).disabled, true, id);
   }
   assert.match(page.element('eventConfigurationHelp').textContent, /locked/);
@@ -2597,12 +2765,28 @@ test('all event settings lock together and confirmed reset run unlocks them', as
   await page.click('resetRunBtn');
   assert.match(page.confirmations.at(-1), /Stop all tablet activity/);
   assert.match(page.confirmations.at(-1), /Results and ring state will be archived/);
+  assert.match(page.confirmations.at(-1), /deactivated/);
   const reset = page.requests.find((request) => request.path === '/api/events/reset-run');
   assert.deepEqual(JSON.parse(reset.init.body), { eventName: spring, confirm: true });
-  for (const id of ['locationInput', 'scopeInput', 'dateInput', 'tournamentDaysInput', 'ringConfigXInput', 'ringConfigYInput', 'saveMetadataBtn']) {
+  for (const id of ['locationInput', 'scopeInput', 'dateInput', 'tournamentDaysInput', 'ringConfigXInput', 'ringConfigYInput',
+    'teamSparringEnabledInput', 'teamHyungEnabledInput', 'teamSparringBlackBeltMaxAgeInput',
+    'teamSparringMaxAgeInput', 'individualBlackBeltMaxAgeInput', 'individualGupMaxAgeInput', 'saveMetadataBtn']) {
     assert.equal(page.element(id).disabled, false, id);
   }
   assert.match(page.element('notice').textContent, /run-archives\/test-run/);
+  assert.equal(page.element('bannerEventStatus').textContent, 'Not active');
+  assert.equal(page.getActiveEvent(), winter);
+});
+
+test('resetting the active tournament removes it from live operations', async () => {
+  const page = await loadPage({ activeEvent: winter, selectedEvent: winter, configurationLocked: true, confirm: true });
+  await page.openTournament();
+
+  assert.equal(page.element('bannerEventStatus').textContent, 'Active');
+  await page.click('resetRunBtn');
+
+  assert.equal(page.element('bannerEventStatus').textContent, 'Not active');
+  assert.equal(page.getActiveEvent(), '');
 });
 
 test('cancelled reset run makes no request and leaves configuration locked', async () => {
@@ -3203,7 +3387,7 @@ const lookupPerson = {
 };
 async function searchLookup(page, query) {
   page.element('clSearch').value = query;
-  await page.submitLookup();
+  await page.input('clSearch', 'input');
 }
 
 test('Competitors browse the selected inactive tournament roster with contact columns and full rank names', async () => {
@@ -3255,7 +3439,7 @@ test('Competitors show a saved roster within the default page size and safely hi
   const competitorPageHead = html.match(/<div class="cl-page-head">([\s\S]*?)<\/div>/)?.[1] || '';
   assert.doesNotMatch(competitorPageHead, /<p\b/);
   assert.match(competitorPageHead, /id="clImportBtn" class="cl-primary db-import-primary"[^>]*>Import Competitors<\/button>/);
-  assert.doesNotMatch(html, /id="clApplyFiltersBtn" class="cl-primary"/, 'Filter remains a secondary action');
+  assert.match(html, /id="clClearFilters" class="db-secondary-action" type="button" disabled/);
   assert.match(html, /\.cl-page-head \{[^}]*justify-content: flex-start;/);
   const competitors = Array.from({ length: 125 }, (_, id) => ({
     id, firstName: 'A[<script>', lastName: 'Same', rank: 'G1', groupDivisionNumber: 20
@@ -3265,6 +3449,9 @@ test('Competitors show a saved roster within the default page size and safely hi
   await settle();
   assert.match(page.element('clStatus').textContent, /125 competitors/);
   assert.equal((page.element('clResults').innerHTML.match(/data-cl-id=/g) || []).length, 125);
+  page.element('clSearch').value = 'x';
+  await page.input('clSearch', 'input');
+  assert.match(page.element('clStatus').textContent, /125 competitors/);
   await searchLookup(page, '[<');
   assert.match(page.element('clStatus').textContent, /125 competitors/);
   assert.match(page.element('clResults').innerHTML, /<mark>\[&lt;<\/mark>script&gt;/);
@@ -3314,6 +3501,15 @@ test('lookup roster failure clears details and late responses cannot reopen a de
   await settle();
   assert.equal(late.element('competitorLookupView').hidden, true);
   assert.equal(late.element('competitorLookupDetails').innerHTML, '');
+});
+
+test('competitor lookup without a selected tournament shows an empty state without an error banner', async () => {
+  const page = await loadPage({ activeEvent: '', selectedEvent: '' });
+  await page.openDayOf('competitors');
+
+  assert.equal(page.element('clNotice').textContent, '');
+  assert.equal(page.element('clNotice').className, 'notice');
+  assert.match(page.element('clResults').innerHTML, /Select a tournament to load its saved competitors/);
 });
 
 test('roster loading is race-guarded and clearing the chooser restores the last selected tournament', async () => {
@@ -3393,10 +3589,19 @@ test('competitor table keeps nine columns and accessible column filters with a r
     assert.ok(html.includes(heading), heading);
   }
   assert.match(html, /cl-division-link/);
-  assert.match(html, /\.cl-toolbar \{ display: flex; flex-wrap: wrap;/);
-  assert.match(html, /<form id="clToolbar"[^>]*aria-label="Filter competitors"/);
-  assert.doesNotMatch(html, /id="clFilters|id="clSearchBtn|id="clClearFiltersBtn|type="checkbox"[^>]*data-cl/);
-  assert.match(html, /id="clApplyFiltersBtn"[^>]*type="submit"/);
+  assert.match(html, /\.db-list-toolbar \{ display: flex; flex-wrap: wrap;/);
+  assert.match(html, /<form id="clToolbar" class="db-list-toolbar"[^>]*aria-label="Filter competitors"/);
+  assert.doesNotMatch(html, /id="clFilters|id="clSearchBtn|id="clApplyFiltersBtn|type="checkbox"[^>]*data-cl/);
+  assert.match(html, /id="clClearFilters" class="db-secondary-action" type="button"/);
+  assert.match(html, /<th scope="col">Gender <details class="db-column-filter"[\s\S]*?id="clFilterGender"/);
+  assert.match(html, /<th scope="col">Rank <details class="db-column-filter"[\s\S]*?id="clFilterRank"/);
+  assert.match(html, /<th scope="col">Studio \/ School <details class="db-column-filter"[\s\S]*?id="clFilterStudio"/);
+  assert.match(html, /<th id="vmCol1">First choice <details class="db-column-filter"[\s\S]*?id="vmFilter-primaryType"/);
+  assert.match(html, /<th id="vmCol3">Studio <details class="db-column-filter"[\s\S]*?id="vmFilter-school"/);
+  for (const id of ['clToolbar', 'vmSearchForm']) {
+    assert.match(html, new RegExp(`id="${id}"[^>]*class="db-list-toolbar"|class="db-list-toolbar"[^>]*id="${id}"`));
+  }
+  assert.match(html, /class="db-list-toolbar">[\s\S]*?id="jmSearch"/);
   assert.doesNotMatch(html, /clFilterAgeMin|clFilterAgeMax|cl-age-field/);
   assert.match(html, /<option>25<\/option><option>50<\/option><option>100<\/option><option selected>250<\/option>/);
   assert.ok(html.indexOf('id="clResultCount"') < html.indexOf('<table class="cl-table"'));
@@ -3464,6 +3669,9 @@ test('competitor column filters apply immediately, combine with search, and show
   page.element('clFilterStudio').value = 'South Studio';
   await page.input('clFilterStudio', 'change');
   assert.match(page.element('clResults').innerHTML, /No matching competitors/);
+  await page.input('clClearFilters', 'click');
+  assert.match(page.element('clStatus').textContent, /2 competitors/);
+  assert.equal(page.element('clClearFilters').disabled, true);
   await page.selectTournament(spring);
   for (const id of ['clFilterGender', 'clFilterRank', 'clFilterStudio']) assert.equal(page.element(id).value, '');
 });
@@ -3543,27 +3751,31 @@ test('competitor pagination bounds rows and numbered windows across more than 2,
   }
 });
 
-test('competitor filters apply atomically on submit, preserve comma OR semantics, and reset pagination', async () => {
+test('competitor filters apply live, preserve comma OR semantics, and reset pagination', async () => {
   const page = await loadPage({ competitors: pagedRoster(601) });
   await page.openDayOf('competitors');
   await goLookupPage(page, 3);
   page.element('clSearch').value = 'tsd-1, TSD-2, tsd-1, x, ';
+  await page.input('clSearch', 'input');
   page.element('clFilterStudio').value = 'North Studio';
+  await page.input('clFilterStudio', 'change');
   page.element('clFilterGender').value = 'Female';
-  assert.equal(resultSummary(page), 'Showing 501–601 of 601');
-  await page.refreshTimer();
-  assert.equal(resultSummary(page), 'Showing 501–601 of 601');
-  await page.submitLookup();
+  await page.input('clFilterGender', 'change');
   const expected = pagedRoster(601).filter((person) =>
     (person.associationNumber.toLowerCase().includes('tsd-1') || person.associationNumber.toLowerCase().includes('tsd-2'))
     && person.studio === 'North Studio' && person.gender === 'Female');
   assert.deepEqual(resultIds(page), expected.map((person) => person.id));
   assert.equal(resultSummary(page), `Showing 1–${expected.length} of ${expected.length}`);
+  await page.refreshTimer();
+  assert.deepEqual(resultIds(page), expected.map((person) => person.id));
+  assert.equal(resultSummary(page), `Showing 1–${expected.length} of ${expected.length}`);
+  await page.submitLookup();
+  assert.deepEqual(resultIds(page), expected.map((person) => person.id));
+  assert.equal(resultSummary(page), `Showing 1–${expected.length} of ${expected.length}`);
   assert.equal(page.element('competitorLookupDetails').innerHTML, '');
   await searchLookup(page, 'x');
-  assert.equal(resultSummary(page), 'Showing 0–0 of 0');
-  assert.deepEqual(resultIds(page), []);
-  assert.match(page.element('clPagination').innerHTML, /aria-label="Next page" disabled/);
+  assert.equal(resultSummary(page), 'Showing 1–250 of 301');
+  assert.equal(resultIds(page).length, 250);
 });
 
 test('competitor page resets on sorting and tournament changes, refresh preserves or clamps pages', async () => {
@@ -3694,19 +3906,14 @@ test('cancelled and failed live activation retain the previous active tournament
   }
 });
 
-test('no active tournament allows every live Ring Management chooser and activation never changes browsing selection', async () => {
+test('no active tournament disables live Ring Management navigation without changing event selection', async () => {
   for (const view of ['ring-assignment', 'head-table']) {
     const page = await loadPage({ selectedEvent: winter, confirm: true });
     await page.navigate(view);
-    assert.equal(page.nav(view).getAttribute('aria-disabled'), 'false');
-    assert.equal(page.element('tournamentReferenceSelect').value, '');
-    assert.equal(page.requests.some((request) => request.path === '/api/rings'), false);
-    assert.match(page.element('placeholderMessage').textContent, /No active tournament/);
-    await page.selectTournament(spring);
-    assert.equal(page.activeEvent(), spring);
-    assert.equal(page.element('eventNameInput').value, winter);
-    await page.navigate('competitors');
+    assert.equal(page.nav(view).getAttribute('aria-disabled'), 'true');
     assert.equal(page.element('tournamentReferenceSelect').value, winter);
+    assert.equal(page.requests.some((request) => request.path === '/api/rings'), false);
+    assert.equal(page.activeEvent(), '');
   }
 });
 

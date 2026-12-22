@@ -325,7 +325,7 @@ created or promoted.
 | Role | Access |
 | --- | --- |
 | Administrator | All functions, users/settings, global definitions, simulator and local Server Maintenance |
-| Event Coordinator | Tournament preparation and day-of functions; may submit judge assignment proposals; Clinic Management (Under Development) |
+| Event Coordinator | Tournament preparation and day-of functions; may view/import the In-House Judge DB roster but cannot approve it; may submit judge assignment proposals; Clinic Management (Under Development) |
 | Judging Coordinator | Approves judge assignments; manages the In-House Judge DB and approves its roster for events; Volunteers/types, Ring Judges and judge assignments; Judge Management |
 | Tournament Operator | Ring Assignment (tablet QR authorization), Division Assignments, Head Table and Audience Viewer only |
 | Viewer | Read-only Audience Viewer only; not Head Table |
@@ -334,9 +334,10 @@ Use **Administration → Users** to assign Event Coordinator or Viewer explicitl
 Event Coordinator is an additional role, not a rename of Tournament Operator.
 Clinic Management is a placeholder. Judge Management supports its independent
 judge directory, CSV import, testing and experience records, eligibility review,
-and coordinator-granted certifications. Only Administrators and Judging
-Coordinators may manage the shared In-House Judge DB, change its certifications,
-or approve its roster for an In-House event.
+and coordinator-granted certifications. Event Coordinators may view and CSV-import
+the In-House roster, but cannot edit, reset, or approve it. Only Administrators and
+Judging Coordinators may perform those management actions, change certifications,
+or approve the roster for an In-House event.
 Global Schools, Ranks and Visual Definitions editing remains Administrator-only.
 
 Opening a protected page while signed out redirects to `/account/login`; a new
@@ -647,49 +648,53 @@ school, gender, and rank column filters; age remains visible and searchable. Sav
 division without changing the active tournament; Division Assignments and Head Table
 remain explicitly scoped to the active tournament.
 
-## Manual Team Management (first delivery)
+## Team Competition Registration and Management
 
-Expand **Tournament Management → Team Management** for **Teams** and **Settings**.
-These pages use the shared selected tournament, never implicitly the active/default
-database. Teams are persisted in that event's `tournament.db`.
+Team competitions are enabled per event in **Events → Team competitions**.
+Registration CSVs may include **Team Sparring** and **Team Hyung** opt-in fields
+and requested team names; accepted Yes/No values are saved with the event roster.
+Opt-in fields are optional, but a competitor must opt in to a discipline before
+being assigned to its team. Importing an opt-in for a disabled discipline is rejected.
+The optional **Individual Competition** field independently controls individual
+division participation and defaults to Yes when omitted. A team-only competitor
+remains on the event roster and can be assigned to an opted-in team.
 
-- Create, edit, or individually delete **Team Sparring (TS)** and **Team Hyung (TH)**
-  teams from any registered competitors, regardless of individual discipline
-  eligibility. Mixed studios, ages and ranks are allowed.
-- Each discipline defaults to **exactly 3 members, single gender**. Tournament-specific
-  Settings independently configure Team Sparring and Team Hyung to require 1–50
-  members and permit single or mixed gender. Saves that invalidate existing teams
-  return an explanation.
-- A competitor may belong to only one team **per discipline**, but can join both.
-  Membership and team updates are transactional with database uniqueness and
-  foreign-key protection. Captain is recomputed from current registration:
-  highest normalized rank (TTLD, G10 through G1, CDB, D1 through D10), then
-  oldest age, then lowest competitor ID. Unknown ranks/genders and invalid ages
-  are explicitly rejected, not guessed. Stale members are reported on load.
-- The full-center member picker searches name, ID, age, gender, rank and studio,
-  paginates 25 per page, and retains selections through filtering. Unsaved team
-  and settings edits are guarded on page/history/tournament navigation.
-- All team and settings writes lock after operational use, using the existing
-  event configuration lock. Stop tablet activity, then use **Reset run / Return
-  to preparation** from Tournament; this preserves teams and team settings.
-  Delete all teams before replacing an imported competitor roster; imports are
-  blocked while teams exist to prevent dangling memberships.
+- Both disciplines use exactly three members. Teams cannot mix Gup and Black Belt
+  ranks. TTLD and Special Needs competitors remain on the roster but are ineligible
+  for team competition.
+- Team Sparring Gup teams must be single-gender; Black Belt teams may be mixed.
+  In-House events can set separate inclusive maximum ages for Gup and Black Belt
+  teams (both default to 18), measured on the event date. Other event scopes
+  have no Team Sparring age limit.
+- In-House events can also set separate inclusive maximum ages for Individual
+  Gup and Black Belt competitors. These default to no limit; over-limit
+  competitors remain registered but are excluded from division assignment.
+  Team Hyung has no age limit.
+- Team Sparring has three 90-second bouts paired by lineup position, uses standard
+  sparring scoring without a point cap, and advances by total team points in a
+  team bracket. A tie is decided by one first-point final bout.
+- Team Hyung allows mixed ages and genders. Its single performance uses the
+  lowest-ranked member's rank to determine the required Hyung. A five-judge panel
+  gives one overall score each; highest and lowest are dropped, with 1st, 2nd and
+  co-3rd placements.
+- In **Tournament Management → Team Management**, organizers create and edit teams,
+  adjust lineup order (default rank order), and delete individual teams. The
+  captain is automatic: highest rank, then oldest age, then lowest competitor ID.
+  A competitor may belong to one team per discipline and may enter both disciplines.
+  Team membership and lineup are persisted in the selected event's `tournament.db`.
+- Team writes lock after operational use begins. Stop tablet activity, then use
+  **Reset run / Return to preparation** from Tournament before editing teams.
+  Resetting deactivates the active tournament; activate it again before live operations.
+  Replacing the imported competitor roster is blocked while teams exist.
 
-**Not delivered:** automatic building, Unassigned Competitors workflow, team
-divisions, team scoring, simulator integration or bulk deletion. The first two
-buttons are disabled. Division always displays **Unassigned** without a link;
-team data is never assigned to individual saved divisions.
+The API requires an explicit event scope: `GET/POST /api/teams` and
+`PUT/DELETE /api/teams/:id` with `?eventName=…`. `GET /api/teams` includes the
+event configuration and `teamCompetitionContract`; writes accept
+`{name, discipline: "TS"|"TH", memberIds: [numeric IDs], lineupIds: [numeric IDs]}`.
 
-API: `GET/POST /api/teams`, `PUT/DELETE /api/teams/:id`, and
-`PUT /api/teams/settings`, each requiring an explicit `?eventName=…`. Team writes
-accept `{name, discipline: "TS"|"TH", memberIds: [numeric IDs]}`; settings accept
-`{TS: {teamSize, genderPolicy: "single"|"mixed"}, TH: {teamSize, genderPolicy: "single"|"mixed"}}`.
-Settings are independent for each discipline. Existing shared settings are migrated
-to both disciplines without changing their values; subsequent edits are independent.
-Settings are displayed in stacked Team Sparring and Team Hyung cards, each with
-Gender, Team Size, and its own Save button. Each card saves only its discipline
-and preserves unsaved edits in the other card. The settings API also accepts
-just one discipline key for an independent update.
+**Not delivered:** tablet/app scoring, brackets or tournament operations,
+automatic team building, simulator integration, bulk deletion, and mapping a rank
+to a Hyung name. The server contract returns the rank needed by a future client.
 
 ## Visual Definitions
 
@@ -1087,7 +1092,8 @@ overnight restart or guessed break length is used. Overall tournament completion
 is unavailable until Day 2 starts. Full assignment reset or run reset clears the Day 2
 release when resetting the event. All event settings, including event format and
 ring dimensions, lock once operational use begins. Ordinary ring/assignment resets
-do not unlock configuration; use **Reset run / Return to preparation**.
+do not unlock configuration; use **Reset run / Return to preparation**. If the
+event is active, the reset deactivates it; activate it again before live operations.
 
 Available-pool division cards show compact **TT**, **SD**, **Gup**, or **BB**
 badges: Tiny Tiger (TTLD), Special Dragons, G10-CDB, and D1-D3 respectively.
@@ -1667,22 +1673,14 @@ The In-House Judge DB is a third shared production database for real studio
 members. It is separate from both the sanctioned Live Judge DB and the fabricated
 Simulation Judge DB, and is shared by production In-House events rather than
 created per event. Startup initializes its schema without adding sample judges.
-Administrators and Judging Coordinators can manually add, edit, and CSV-import
-the roster. Association IDs are required, as in the other Judge Management
-environments. In-House functionality is disabled by default; an Administrator
+Administrators and Judging Coordinators can manually add and edit the roster.
+Event Coordinators can view and CSV-import it, but cannot add/edit individual
+records, reset the database, or approve the roster. Association IDs are required,
+as in the other Judge Management environments. In-House functionality is disabled by default; an Administrator
 can enable or disable it from Judge Management, and the setting persists across
 restarts. When disabled, production In-House DB access and use are blocked while
 existing event and roster data are preserved. Re-enabling requires a fresh
 shared-roster approval before production use.
-
-Event Coordinators can start a separate draft from the current shared roster,
-then import, add, and edit draft entries without changing the approved roster.
-Imported certification values are ignored, and new judges remain Unknown until
-a manager updates the published roster. Only an Administrator or Judging
-Coordinator can publish a draft. Publishing preserves existing certifications
-and service/testing records, and any roster change makes the shared approval
-stale. A draft based on an outdated shared-roster revision cannot be published;
-discard it and start again from the current roster.
 
 Only an Administrator or Judging Coordinator may assign or change a judge's
 certification in this environment, and each change is recorded in its
@@ -1700,12 +1698,14 @@ writes. Any older stored practice records are preserved but not returned or used
 An Administrator or Judging Coordinator approves the shared roster once in
 **Judge Management → Judges → In-House**. That approval applies to all production
 In-House tournaments and records the database revision. Any later roster change
-makes the single approval stale; reapprove the roster once for all events. Each
+makes the single approval stale; a full reset instead shows an empty-roster state
+and requires approval after the roster is imported again. Reapprove the roster
+once for all events after any change. Each
 In-House tournament checklist checks this shared approval in addition to its
 normal registration, volunteer, ring-staffing, and assignment-approval checks.
-The approval record is stored alongside the shared In-House Judge DB; include it,
-`in-house-judge-management-data/feature.json`, and any `draft.json` when backing
-up that environment. If the restored database revision differs from the recorded
+The approval record is stored alongside the shared In-House Judge DB; include it
+and `in-house-judge-management-data/feature.json` when backing up that
+environment. If the restored database revision differs from the recorded
 approval, reapprove the roster.
 Simulation workspaces remain on the Simulation Judge DB even when their event
 scope is In-House, so they do not use this production approval gate.
@@ -1807,12 +1807,12 @@ endpoints:
   approves the current shared roster revision. The Judge Management response
   includes `inHouseApproval` with its current approval status.
 - `GET /api/judge-management-environment` includes the persisted
-  `inHouseFeature` status. `PUT /api/in-house-judge-feature` is Administrator-only
-  and accepts `{enabled, revision}`; changing the setting requires a new roster
-  approval before production In-House use.
-- `/api/in-house-judge-draft` provides Event Coordinator draft setup and edits;
-  publishing is restricted to Administrators and Judging Coordinators. Publish
-  changes the shared roster, which must then be approved again before use.
+  `inHouseFeature` status. Event Coordinators receive only In-House setup status
+  and may view/import the In-House roster; their Judge Management response omits
+  testing, experience, eligibility, and certification history. `PUT
+  /api/in-house-judge-feature` is Administrator-only and accepts
+  `{enabled, revision}`; changing the setting requires a new roster approval
+  before production In-House use.
 - During official Event Setup, Event Coordinators import the authorized roster
   with `POST /api/judge-management-event-import?eventName=<event>`. The validated
   import updates the shared Live Judge DB atomically; it does not approve judge
@@ -1891,33 +1891,36 @@ Competitors who did not volunteer are marked **potential**; checking their
 availability asks the coordinator to confirm agreement for that phase. No
 separate volunteer registration is required. No candidate, including a
 registered volunteer, is automatically marked available for either phase.
-Black-belt competitors cannot be placed in a Black Belt phase, even if they also
-volunteered; they may serve in a Gup phase after agreement. Other timing conflicts
-and communications remain coordinator responsibilities; email, IM and contact
-automation are not implemented.
+Competitors entered in Individual competition cannot be placed in the matching
+Black Belt or Gup phase, even if they also volunteered. A team-only competitor
+may be made available for either individual phase after confirming agreement and
+qualification. Team-event schedule overlaps and other timing conflicts remain
+coordinator responsibilities; email, IM and contact automation are not implemented.
 
 Role eligibility enforces current certification and rank on the event date:
 Regional/International for Center and arbitrator; Corner or above for Corner;
 SK/TK or above for SK/TK. Center/arbitrator require age 18, Corner age 16 (15
 In-House), and SK/TK follows the shared age rules (16, CDB 14, In-House 11).
-For P1, Center and Corner judges must be Sam Dan (D3) or higher. Qualified
-Cho Dan, E Dan and Gup-rank officials may serve as SK/TK; P2 may also use
-qualified Cho Dan and E Dan judges as Corners. Black Belt forms require Corner
-judges familiar with all competition forms. Corner certification at CDB does
+For P1 Black Belt, Center judges must be Sam Dan (D3) or higher. Corners also
+require D3+ when an eligible D3 competitor is entered in Individual; when none
+are entered, qualified E Dan (D2) or higher may serve, but Cho Dan (D1) remains
+below the floor. Qualified Cho Dan, E Dan and Gup-rank officials may serve as
+SK/TK; P2 may also use qualified Cho Dan and E Dan judges as Corners. Black Belt
+forms require Corner judges familiar with all competition forms. Corner certification at CDB does
 not authorize Corner service until Dan rank. Readiness for promotion never
 substitutes for an awarded certification.
 
 Confirm availability, select rings, reserve qualified arbitrators (typically
 2-4), then choose **Auto assign phase**. Required staffing is satisfied first
-while maximizing staffed rings. Black Belt auto-assignment first targets one
-Center, four Corners and two SK/TKs per ring, then fills remaining rings with
-one SK/TK if needed. Gup rings use one Center, either two or four Corners, and
-one or two SK/TKs. Gup auto-assignment targets two SK/TKs per ring, falling
-back to one when needed, and upgrades a ring from two to four Corners only when
-two qualified officials are available. Shortfalls remain visible; the planner
-does not invent volunteers or use unqualified candidates. Assigned officials
-can be dragged back to the available list without clearing their confirmed
-phase availability.
+while maximizing staffed rings. Black Belt auto-assignment first maximizes the
+number of rings with one Center, four Corners and at least one SK/TK, then adds
+a second SK/TK where available. Gup rings use one Center, either two or four
+Corners, and one or two SK/TKs. Gup auto-assignment likewise maximizes rings at
+minimum staffing before adding a second SK/TK or upgrading a ring from two to
+four Corners when qualified officials are available. Shortfalls remain visible;
+the planner does not invent volunteers or use unqualified candidates. Assigned
+officials can be dragged back to the available list without clearing their
+confirmed phase availability.
 
 Within those staffing constraints, missing progression experience prefers
 SK/TK officials in SK/TK, Corner officials in Corner and Regional officials in
@@ -2373,12 +2376,13 @@ To abandon a test run, stop tablet activity, open the tournament's edit workspac
 choose **Reset run / Return to preparation**. Confirmation archives results,
 assignment state, and event configuration under the event's `run-archives`
 directory, then clears operational state and unlocks all settings. Competitors,
-prepared divisions, saved settings, and the active-event selection are preserved.
-Save the new configuration and start again. **Cancel / Back** only leaves the
-form; a separate restrained **Delete Tournament** danger zone permanently deletes
-the named folder after confirmation. Delete and reset remain available when
-settings are locked. The older destructive `/api/events/reset` endpoint remains separate and
-still removes the event database and results.
+prepared divisions, and saved settings are preserved. If the event was active,
+reset also removes it from live operations; activate it again when ready.
+**Cancel / Back** only leaves the form; a separate restrained **Delete Tournament**
+danger zone permanently deletes the named folder after confirmation. Delete and
+reset remain available when settings are locked. The older destructive
+`/api/events/reset` endpoint remains separate and removes the event database and
+results; if it resets the active event, it also deactivates it.
 
 ### Integrated Head Table
 

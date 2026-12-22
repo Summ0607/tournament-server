@@ -4,6 +4,7 @@ const sqlite3 = require('sqlite3');
 const { evaluateEligibility } = require('./judgeManagementRoutes');
 const { readVolunteerDirectory } = require('./volunteerStore');
 const { normalizeRank } = require('../db/rankNormalization');
+const { individualEligibilityIssue } = require('./individualDivisionEligibility');
 const { certificationAgeIssue, certificationRankIssue, meetsMinimumCertification } = require('../db/judgeCertification');
 const { validDate, storedAge } = require('./tournamentAge');
 
@@ -56,7 +57,10 @@ function ringJudgePriorities(eventFile) {
 async function assignmentCandidates({ eventFile, judgeFile, config }) {
   const snapshot = await judgeSnapshot(judgeFile, config.date);
   const directory = await readVolunteerDirectory(eventFile);
-  const competitors = await readOnly(eventFile, (db) => all(db, `SELECT id,associationNumber,firstName,lastName,rank,age,ageAsOf FROM competitors`));
+  const competitors = await readOnly(eventFile, (db) => all(db, `SELECT id,associationNumber,firstName,lastName,rank,age,ageAsOf,
+    individualCompetitionOptIn FROM competitors`));
+  const p1SamDanCompetitor = competitors.some((competitor) =>
+    normalizeRank(competitor.rank).code === 'D3' && !individualEligibilityIssue(competitor, config));
   const ringJudges = ringJudgePriorities(eventFile);
   const judgingTypes = new Set(directory.types.filter((type) => type.name.toLowerCase() === 'judging').map((type) => type.id));
   const members = new Map(snapshot.judges.map((judge) => [judge.associationId.toUpperCase(), judge]));
@@ -74,6 +78,10 @@ async function assignmentCandidates({ eventFile, judgeFile, config }) {
           name: `${row.lastName}, ${row.firstName}`, rank: member?.rank || '', certification: member?.certification || 'UNKNOWN',
           expiration: member?.expiration || '', progression: member?.progression || null, sources: [], issues: [] };
         pool.set(associationId, candidate);
+      }
+      if (source === 'competitor') {
+        candidate.individualCompetitionOptIn = row.individualCompetitionOptIn !== 0 &&
+          row.individualCompetitionOptIn !== '0' && row.individualCompetitionOptIn !== false;
       }
       candidate.sources.push(source);
       if (!member) { candidate.issues.push('No Association ID match in Judge Management.'); continue; }
@@ -110,7 +118,7 @@ async function assignmentCandidates({ eventFile, judgeFile, config }) {
           minimumAge === null ? certificationAgeIssue('SK_TK', judge.rank, judge.age, config.scope) :
             judge.age < minimumAge ? `Requires age ${minimumAge} or older.` : '';
     }
-    return { ...judge, roles, roleIssues, qualificationIssue: [...new Set(judge.issues)].join(' '),
+    return { ...judge, p1SamDanCompetitor, roles, roleIssues, qualificationIssue: [...new Set(judge.issues)].join(' '),
       potential: !judge.sources.includes('volunteer') };
   }).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   return { judges, judgeRevision: snapshot.revision, volunteerRevision: directory.revision,

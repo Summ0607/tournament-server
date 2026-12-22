@@ -22,7 +22,12 @@ function ensureCompetitorColumns(db) {
         ['groupDivisionId', 'TEXT'],
         ['groupDivisionName', 'TEXT'],
         ['groupDivisionNumber', 'INTEGER'],
-        ['competitionDivisionNumber', 'INTEGER']
+        ['competitionDivisionNumber', 'INTEGER'],
+        ['individualCompetitionOptIn', 'INTEGER NOT NULL DEFAULT 1'],
+        ['teamSparringOptIn', 'INTEGER NOT NULL DEFAULT 0'],
+        ['teamSparringRequestedTeam', "TEXT NOT NULL DEFAULT ''"],
+        ['teamHyungOptIn', 'INTEGER NOT NULL DEFAULT 0'],
+        ['teamHyungRequestedTeam', "TEXT NOT NULL DEFAULT ''"]
       ];
 
       const missingColumns = columnsToAdd.filter(([columnName]) => !existingColumns.has(columnName));
@@ -199,6 +204,11 @@ function initializeDatabase(targetDbPath = DEFAULT_DB_PATH) {
             groupDivisionName TEXT,
             groupDivisionNumber INTEGER,
             competitionDivisionNumber INTEGER,
+            individualCompetitionOptIn INTEGER NOT NULL DEFAULT 1,
+            teamSparringOptIn INTEGER NOT NULL DEFAULT 0,
+            teamSparringRequestedTeam TEXT NOT NULL DEFAULT '',
+            teamHyungOptIn INTEGER NOT NULL DEFAULT 0,
+            teamHyungRequestedTeam TEXT NOT NULL DEFAULT '',
             personId TEXT REFERENCES event_people(id)
           )
         `, (createErr) => {

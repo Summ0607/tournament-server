@@ -8,6 +8,7 @@ const { assignmentCandidates } = require('./judgeAssignmentCandidates');
 const { getJudgeDatabasePresence } = require('../db/judgeManagement');
 const { inHouseJudgeDbApproval } = require('./inHouseJudgeDbApproval');
 const { roleAllowedForDiscipline, validGupRing } = require('./judgeAssignmentAlgorithm');
+const { partitionByIndividualAgeLimit } = require('./individualDivisionEligibility');
 
 const ASSIGNED_ROLES = ['center', 'corner', 'sktk'];
 const fail = (message, statusCode = 400) => { throw Object.assign(new Error(message), { statusCode }); };
@@ -179,8 +180,9 @@ async function buildTournamentReadiness({
   ]);
   const savedCompetitorIds = new Set(groups.flatMap((group) =>
     group.competitors.map((competitor) => String(competitor.id))));
-  const allCompetitorsSaved = competitors.length > 0 &&
-    competitors.every((competitor) => savedCompetitorIds.has(String(competitor.id)));
+  const { eligibleCompetitors } = partitionByIndividualAgeLimit(competitors, config);
+  const allIndividualCompetitorsSaved = competitors.length > 0 &&
+    eligibleCompetitors.every((competitor) => savedCompetitorIds.has(String(competitor.id)));
 
   const environment = config.judgeDatabaseEnvironment || 'live';
   const database = judgeDatabaseStatus ?? (await getJudgeDatabaseStatus(judgeFile, environment));
@@ -233,7 +235,7 @@ async function buildTournamentReadiness({
 
   const readiness = [
       { key: 'competitors', label: 'At least one competitor is registered', ready: competitors.length > 0 },
-      { key: 'saved-divisions', label: 'Every competitor is assigned to a saved division', ready: allCompetitorsSaved },
+      { key: 'saved-divisions', label: 'Every Individual-eligible competitor is assigned to a saved division', ready: allIndividualCompetitorsSaved },
       { key: 'volunteers', label: 'At least one volunteer is registered', ready: volunteers.volunteers.length > 0 },
       { key: 'validated-judging-volunteer', label: 'At least one Judging volunteer is validated against the Judge DB', ready: hasValidatedJudgingVolunteer },
       { key: 'assigned-ring-judges', label: 'At least half of configured rings are fully staffed in both phases', ready: allAssignedJudgesValidated, message: ringUsageMessage },

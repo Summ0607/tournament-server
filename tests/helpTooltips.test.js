@@ -295,7 +295,7 @@ test('completed integrated pages explain each primary, next-step and maintenance
     'resetEventBtn', 'saveMetadataBtn', 'importBtn', 'clearImportBtn', 'importNextBtn',
     'gbBuildBtn', 'gbAddBtn', 'gbSaveBtn', 'gbDoneBtn', 'raRefreshBtn', 'resetRunBtn',
     'htRefreshBtn', 'htAssignmentBtn', 'clRefreshBtn', 'clImportBtn',
-    'clApplyFiltersBtn', 'clSortName', 'tmAdd', 'tmSave', 'tmDelete', 'tmSettingsSave',
+    'clClearFilters', 'clSortName', 'tmAdd', 'tmSave', 'tmDelete',
     'vdSave', 'vdReload', 'vdDefaults', 'addSchool', 'schoolSave', 'schoolCancel',
     'addRank', 'deleteRanks', 'rankSave', 'rankCancel', 'csAdd', 'csReload', 'csDelete', 'csSave', 'csCancel',
     'csvSettingsSave', 'csvSettingsReload'
@@ -311,7 +311,7 @@ test('completed integrated pages explain each primary, next-step and maintenance
       'event-setup', 'import', 'groups', 'ring-assignment', 'head-table', 'competitors',
       'teams', 'team-settings', 'visual-definitions', 'schools', 'ranks', 'volunteers',
       'judge-assignments', 'ring-judges', 'results', 'csv-settings', 'competition-settings', 'judge-management',
-      'in-house-judge-draft', 'simulated-judge-history'
+      'simulated-judge-history'
     ]
   );
 });
