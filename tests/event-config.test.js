@@ -165,7 +165,8 @@ test('reset-run deactivates only the matching active event after the run reset s
     let handler, activeEvent = scenario.activeEvent, status = 200, result;
     const calls = [];
     vm.runInNewContext(endpoint, {
-      router: { post: (_route, callback) => { handler = callback; } },
+      router: { post: (_route, ...handlers) => { handler = handlers.at(-1); } },
+      limitRunResets: () => {},
       fs: {
         existsSync: (file) => file === 'event-directory' || file === 'active-event',
         unlinkSync: (file) => { calls.push(['unlink', file]); activeEvent = ''; }

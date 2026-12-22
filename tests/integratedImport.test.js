@@ -181,6 +181,7 @@ async function loadPage(options = {}) {
           jaArbitrators: 'jaArbitratorPlanning',
           jaArbitratorList: 'jaArbitratorPlanning'
         }[id];
+        if (id === 'vmColumnFilters' && !elements.has(id)) return null;
         if (dynamicParent && !elements.has(id)) {
           const parent = elements.get(dynamicParent);
           if (!parent.innerHTML.includes(`id="${id}"`)) return null;

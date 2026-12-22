@@ -57,7 +57,8 @@
       node('vmImportArea').hidden = types;
       node('vmImportOpen').hidden = types;
       node('vmPrint').hidden = types;
-      node('vmColumnFilters').hidden = types;
+      const filterContainer = node('vmColumnFilters');
+      if (filterContainer) filterContainer.hidden = types;
       node('vmSearch').placeholder = types ? 'Volunteer type name' : 'Name, membership number or contact';
       for (let i = 0; i < 7; i++) node(`vmCol${i}`).hidden = types;
       renderFilters();
