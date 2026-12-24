@@ -16,6 +16,7 @@ const eventConfig = {
   scope: 'regional',
   date: EVENT_DATE,
   teamSparringEnabled: true,
+  teamSparringDivisionScope: 'both',
   teamHyungEnabled: true,
   teamSparringMaxAge: 18
 };
@@ -89,7 +90,9 @@ test('team storage preserves editable lineup order, uniqueness by discipline, an
   assert.equal(first.captain.id, 3);
   assert.equal(first.division, 'Black Belt');
   assert.deepEqual(first.lineupIds, [2, 4, 3]);
-  assert.deepEqual((await store.load()).teamCompetitionContract, buildTeamCompetitionContract(eventConfig));
+  const contract = (await store.load()).teamCompetitionContract;
+  assert.deepEqual(contract, buildTeamCompetitionContract(eventConfig));
+  assert.equal(Object.hasOwn(contract.teamSparring.match, 'tieBreak'), false);
   await assert.rejects(store.save(input()), { statusCode: 409 });
   const gupTeam = await store.save(input([1, 7, 11]));
   const hyung = await store.save(input([2, 3, 4], 'TH'));
@@ -104,6 +107,60 @@ test('team storage preserves editable lineup order, uniqueness by discipline, an
   assert.equal((await store.load()).roster.length, members.length);
   await assert.rejects(store.delete(999), { statusCode: 404 });
   assert.ok(fs.existsSync(dbPath()));
+});
+
+test('automatic team previews group requested teams, rank-order valid groups, and flag unresolved groups', async (t) => {
+  const { dbPath, store } = await fixture(t);
+  const db = new sqlite3.Database(dbPath());
+  try {
+    await query(db, `UPDATE competitors SET teamSparringRequestedTeam = CASE id
+      WHEN 2 THEN 'Black Tigers' WHEN 3 THEN 'Black Tigers' WHEN 4 THEN 'Black Tigers'
+      WHEN 1 THEN 'Gup Mix' WHEN 7 THEN 'Gup Mix' WHEN 8 THEN 'Gup Mix' ELSE '' END`);
+    await query(db, `UPDATE competitors SET teamHyungRequestedTeam = CASE id
+      WHEN 1 THEN 'Hyung Team' WHEN 5 THEN 'Hyung Team' WHEN 7 THEN 'Hyung Team' ELSE '' END`);
+  } finally { await new Promise((resolve) => db.close(resolve)); }
+
+  const sparring = await store.buildPlan('TS');
+  assert.equal(sparring.groups.length, 1);
+  assert.equal(sparring.groups[0].name, 'Black Tigers');
+  assert.deepEqual(sparring.groups[0].lineupIds, [3, 4, 2]);
+  assert.match(sparring.issues.find((issue) => issue.name === 'Gup Mix').message, /single-gender/);
+  assert.ok(sparring.issues.some((issue) => issue.name === 'No requested team name'));
+  assert.equal((await store.load()).teams.length, 0, 'previewing must not persist teams');
+
+  const hyung = await store.buildPlan('TH');
+  assert.deepEqual(hyung.groups.map((group) => group.name), ['Hyung Team']);
+  const saved = await store.save({
+    name: sparring.groups[0].name,
+    discipline: 'TS',
+    memberIds: sparring.groups[0].memberIds,
+    lineupIds: sparring.groups[0].lineupIds
+  });
+  const refreshed = await store.buildPlan('TS');
+  assert.deepEqual(refreshed.alreadySaved, [{ name: 'Black Tigers', teamId: saved.id }]);
+  assert.equal(refreshed.groups.length, 0);
+});
+
+test('team activation readiness requires every opted-in competitor in a valid saved team', async (t) => {
+  const { dbPath } = await fixture(t);
+  const db = new sqlite3.Database(dbPath());
+  try {
+    await query(db, 'UPDATE competitors SET teamSparringOptIn=0, teamHyungOptIn=0');
+    await query(db, 'UPDATE competitors SET teamSparringOptIn=1, teamSparringRequestedTeam=? WHERE id IN (2,3,4)', ['Black Tigers']);
+  } finally { await new Promise((resolve) => db.close(resolve)); }
+  const scopedStore = createTeamStore(dbPath(), {
+    eventConfig: { ...eventConfig, teamHyungEnabled: false }
+  });
+  let checks = await scopedStore.activationReadiness();
+  assert.equal(checks.length, 1);
+  assert.equal(checks[0].key, 'team-sparring');
+  assert.equal(checks[0].ready, false);
+  assert.match(checks[0].message, /not in a valid saved Team Sparring team/);
+
+  await scopedStore.save(input([2, 3, 4]));
+  checks = await scopedStore.activationReadiness();
+  assert.equal(checks[0].ready, true);
+  assert.equal(checks[0].message, '');
 });
 
 test('Team Sparring applies opt-in, Gup gender and In-House age rules; Hyung allows mixed age and gender', async (t) => {
@@ -165,6 +222,23 @@ test('In-House Team Sparring applies separate inclusive Black Belt and Gup age l
     Gup: 25,
     'Black Belt': 17
   });
+});
+
+test('Team Sparring saves are limited to the configured rank divisions', async (t) => {
+  const { dbPath } = await fixture(t);
+  const blackBeltOnly = createTeamStore(dbPath(), {
+    eventConfig: { ...eventConfig, teamSparringDivisionScope: 'black-belt' }
+  });
+  assert.deepEqual((await blackBeltOnly.load()).teamCompetitionContract.teamSparring.rankDivisions, ['Black Belt']);
+  await blackBeltOnly.save(input([2, 3, 4]));
+  await assert.rejects(blackBeltOnly.save(input([1, 7, 11])), /not active for the Gup division/);
+
+  const gupOnly = createTeamStore(dbPath(), {
+    eventConfig: { ...eventConfig, teamSparringDivisionScope: 'gup' }
+  });
+  assert.deepEqual((await gupOnly.load()).teamCompetitionContract.teamSparring.rankDivisions, ['Gup']);
+  await gupOnly.save(input([1, 7, 11]));
+  await assert.rejects(gupOnly.save(input([2, 12, 13])), /not active for the Black Belt division/);
 });
 
 test('legacy team membership receives a rank-and-age default lineup on load', async (t) => {
@@ -229,7 +303,10 @@ test('roster replacement is rejected while teams exist and stale members are rep
 test('team API requires explicit event scope and returns event configuration and competition contract', async (t) => {
   const { root, store } = await fixture(t);
   const config = createEventConfigStore(root);
-  config.writeEventConfig('A', { scope: 'in-house', date: EVENT_DATE, teamSparringEnabled: true, teamHyungEnabled: true });
+  config.writeEventConfig('A', {
+    scope: 'in-house', date: EVENT_DATE, teamSparringEnabled: true,
+    teamSparringDivisionScope: 'both', teamHyungEnabled: true
+  });
   const team = await store.save(input());
   const app = express();
   app.use(express.json());
@@ -253,6 +330,17 @@ test('team API requires explicit event scope and returns event configuration and
     Gup: 18,
     'Black Belt': 18
   });
+  const previewResponse = await fetch(base + '/build?eventName=A', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ discipline: 'TS' })
+  });
+  assert.equal(previewResponse.status, 200);
+  const preview = await previewResponse.json();
+  assert.equal(preview.discipline, 'TS');
+  assert.equal(preview.groups.length, 0);
+  assert.ok(preview.issues.some((issue) => issue.name === 'No requested team name'));
+  assert.equal((await store.load()).teams.length, 1, 'preview API must not create teams');
   assert.equal((await fetch(base + '/settings?eventName=A', { method: 'PUT' })).status, 400);
   fs.writeFileSync(path.join(root, 'A', 'ring-assignments.json'), JSON.stringify({ rings: {}, eventStartedAt: 'started' }));
   assert.equal((await (await fetch(base + '?eventName=A')).json()).configurationLocked, true);
@@ -273,7 +361,7 @@ test('team API requires explicit event scope and returns event configuration and
   assert.equal((await store.load()).teams.length, 1);
 });
 
-function frontend({ requestOverride, locked = false } = {}) {
+function frontend({ requestOverride, locked = false, config = eventConfig } = {}) {
   const nodes = new Map();
   const get = (id) => {
     if (!nodes.has(id)) nodes.set(id, {
@@ -289,8 +377,8 @@ function frontend({ requestOverride, locked = false } = {}) {
   const data = {
     roster: members,
     teams: [],
-    eventConfig,
-    teamCompetitionContract: buildTeamCompetitionContract(eventConfig),
+    eventConfig: config,
+    teamCompetitionContract: buildTeamCompetitionContract(config),
     configurationLocked: locked
   };
   const workspace = create({
@@ -324,19 +412,30 @@ function frontend({ requestOverride, locked = false } = {}) {
   return { workspace, get, select, requests, data, scope: (value) => { scope = value; } };
 }
 
-test('team manager creates teams with ranked default lineup and lets organizers reorder', async () => {
+test('team manager creates teams with ranked default lineup and drag reordering', async () => {
   const page = frontend();
   await page.workspace.load('team-management');
-  assert.match(page.get('tmContractSummary').innerHTML, /Three 90-second bouts/);
+  assert.equal(page.get('tmNotice').hidden, true);
+  assert.equal(page.get('tmNotice').textContent, '');
+  assert.match(page.get('tmContractSummary').innerHTML, /Saved lineup order defines the corresponding Team Sparring positions/);
+  assert.doesNotMatch(page.get('tmContractSummary').innerHTML, /first-point/);
   page.get('tmAdd').handlers.click();
   page.get('tmName').value = 'Manual';
   [2, 3, 4].forEach(page.select);
   assert.match(page.get('tmLineup').innerHTML, /1\. Three C.*2\. Four D.*3\. Two B/s);
   assert.match(page.get('tmCaptain').textContent, /Three C/);
-  const moveDown = {
-    getAttribute: (name) => ({ 'data-lineup-move': 'down', 'data-member-id': '3' })[name]
+  assert.doesNotMatch(page.get('tmLineup').innerHTML, /Move up|Move down/);
+  assert.equal(page.get('tmRosterPicker').hidden, true);
+  const dragStart = {
+    target: { closest: () => ({ getAttribute: () => '3' }) },
+    dataTransfer: { setData() {}, effectAllowed: '' },
+    preventDefault() {}
   };
-  page.get('tmLineup').handlers.click({ target: moveDown });
+  page.get('tmLineup').handlers.dragstart(dragStart);
+  page.get('tmLineup').handlers.drop({
+    target: { closest: () => ({ getAttribute: () => '4' }) },
+    preventDefault() {}
+  });
   assert.match(page.get('tmLineup').innerHTML, /1\. Four D.*2\. Three C.*3\. Two B/s);
   await page.get('tmForm').handlers.submit({ preventDefault() {} });
   const post = page.requests.find((row) => row.options?.method === 'POST');
@@ -350,6 +449,95 @@ test('team manager creates teams with ranked default lineup and lets organizers 
   assert.equal(page.get('tmName').value, 'Manual');
   await page.get('tmDelete').handlers.click();
   assert.equal(page.data.teams.length, 0);
+});
+
+test('team manager opens an eligible replacement picker only when requested', async () => {
+  const page = frontend();
+  await page.workspace.load('team-management');
+  page.get('tmAdd').handlers.click();
+  page.get('tmName').value = 'Manual';
+  [2, 3, 4].forEach(page.select);
+  assert.equal(page.get('tmRosterPicker').hidden, true);
+
+  page.get('tmLineup').handlers.click({
+    target: { closest: () => ({ getAttribute: (name) => name === 'data-replace-member' ? '3' : null }) }
+  });
+  assert.equal(page.get('tmRosterPicker').hidden, false);
+  assert.match(page.get('tmRosterMode').textContent, /replace Three C/);
+  assert.match(page.get('tmRosterBody').innerHTML, /data-member="13"/);
+  assert.doesNotMatch(page.get('tmRosterBody').innerHTML, /data-member="1"/);
+  page.get('tmLineup').handlers.click({
+    target: { closest: () => ({ getAttribute: (name) => name === 'data-replace-member' ? '3' : null }) }
+  });
+  assert.equal(page.get('tmRosterPicker').hidden, true);
+  page.get('tmLineup').handlers.click({
+    target: { closest: () => ({ getAttribute: (name) => name === 'data-replace-member' ? '3' : null }) }
+  });
+
+  page.get('tmRosterBody').handlers.change({
+    target: { checked: true, getAttribute: () => '13' }
+  });
+  assert.equal(page.get('tmRosterPicker').hidden, true);
+  assert.match(page.get('tmLineup').innerHTML, /1\. Thirteen M.*2\. Four D.*3\. Two B/s);
+  assert.equal(page.get('tmSave').disabled, false);
+});
+
+test('team manager previews requested groups, supports drag reordering, and saves after review', async () => {
+  const preview = {
+    discipline: 'TS',
+    groups: [{
+      name: 'Black Tigers', discipline: 'TS', memberIds: [2, 3, 4],
+      lineupIds: [3, 4, 2], members: [members[2], members[3], members[1]]
+    }, {
+      name: 'Silver Eagles', discipline: 'TS', memberIds: [7, 11, 12],
+      lineupIds: [7, 11, 12], members: [members[6], members[10], members[11]]
+    }],
+    issues: [],
+    alreadySaved: []
+  };
+  let savedBody;
+  const page = frontend({
+    requestOverride: async (url, options, data) => {
+      if (url.startsWith('/api/teams/build')) return preview;
+      if (options?.method === 'POST') {
+        savedBody = JSON.parse(options.body);
+        data.teams = [{
+          ...savedBody, id: 1, memberIds: savedBody.memberIds, lineupIds: savedBody.lineupIds,
+          members: savedBody.lineupIds.map((id) => members.find((member) => member.id === id)),
+          captain: members[2], gender: 'Male', division: 'Black Belt'
+        }];
+      }
+      return data;
+    }
+  });
+  await page.workspace.load('team-management');
+  await page.get('tmBuildTS').handlers.click();
+  assert.match(page.get('tmBuildReport').innerHTML, /Black Tigers/);
+  assert.equal(page.data.teams.length, 0);
+  page.get('tmBuildReport').handlers.click({
+    target: { closest: () => ({ getAttribute: () => '0' }) }
+  });
+  assert.equal(page.get('tmName').value, 'Black Tigers');
+  assert.match(page.get('tmLineup').innerHTML, /1\. Three C.*2\. Four D.*3\. Two B/s);
+
+  const dragStart = {
+    target: { closest: () => ({ getAttribute: () => '3' }) },
+    dataTransfer: { setData() {}, effectAllowed: '' },
+    preventDefault() {}
+  };
+  page.get('tmLineup').handlers.dragstart(dragStart);
+  page.get('tmLineup').handlers.drop({
+    target: { closest: () => ({ getAttribute: () => '2' }) },
+    preventDefault() {}
+  });
+  assert.match(page.get('tmLineup').innerHTML, /1\. Four D.*2\. Two B.*3\. Three C/s);
+  await page.get('tmForm').handlers.submit({ preventDefault() {} });
+  assert.deepEqual(savedBody.memberIds, [3, 4, 2]);
+  assert.deepEqual(savedBody.lineupIds, [4, 2, 3]);
+  assert.equal(page.get('tmBuildReport').innerHTML.includes('Black Tigers'), false);
+  assert.match(page.get('tmBuildReport').innerHTML, /Silver Eagles/);
+  assert.match(page.get('tmBuildReport').innerHTML, /data-review-build="0"/);
+  assert.doesNotMatch(page.get('tmBuildReport').innerHTML, /data-review-build="0" disabled/);
 });
 
 test('team manager blocks ineligible members, retains selections through filters and paginates', async () => {
@@ -383,6 +571,16 @@ test('team manager blocks ineligible members, retains selections through filters
   page.get('tmSearch').handlers.input();
   assert.match(page.get('tmPage').textContent, /Page 1 of 1/);
   assert.match(page.get('tmRosterBody').innerHTML, /data-member="70"/);
+});
+
+test('team manager blocks divisions excluded by the event Team Sparring scope', async () => {
+  const page = frontend({ config: { ...eventConfig, teamSparringDivisionScope: 'black-belt' } });
+  await page.workspace.load('team-management');
+  page.get('tmAdd').handlers.click();
+  page.get('tmName').value = 'Gup team';
+  [1, 7, 11].forEach(page.select);
+  assert.equal(page.get('tmSave').disabled, true);
+  assert.match(page.get('tmRosterBody').innerHTML, /Team Sparring is not active for the Gup division/);
 });
 
 test('team manager loading errors and configuration locks do not report success', async () => {

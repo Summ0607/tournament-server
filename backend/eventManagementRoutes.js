@@ -216,6 +216,7 @@ function createEventManagementRouter({
       ringConfigX: body.ringConfigX,
       ringConfigY: body.ringConfigY,
       teamSparringEnabled: body.teamSparringEnabled,
+      teamSparringDivisionScope: body.teamSparringDivisionScope,
       teamHyungEnabled: body.teamHyungEnabled,
       teamSparringMaxAge: body.teamSparringMaxAge,
       teamSparringBlackBeltMaxAge: Object.hasOwn(body, 'teamSparringBlackBeltMaxAge')
@@ -321,6 +322,7 @@ function createEventManagementRouter({
         ringConfigX: body.ringConfigX ?? currentConfig.ringConfigX,
         ringConfigY: body.ringConfigY ?? currentConfig.ringConfigY,
         teamSparringEnabled: body.teamSparringEnabled ?? currentConfig.teamSparringEnabled,
+        teamSparringDivisionScope: body.teamSparringDivisionScope ?? currentConfig.teamSparringDivisionScope,
         teamHyungEnabled: body.teamHyungEnabled ?? currentConfig.teamHyungEnabled,
         teamSparringMaxAge: Object.hasOwn(body, 'teamSparringMaxAge')
           ? body.teamSparringMaxAge : currentConfig.teamSparringMaxAge,

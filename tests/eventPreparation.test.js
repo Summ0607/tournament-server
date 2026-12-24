@@ -11,6 +11,7 @@ const {
   getJudgeDatabaseRevision
 } = require('../db/judgeManagement');
 const { createEventConfigStore } = require('../backend/eventConfig');
+const { createTeamStore } = require('../backend/teamStore');
 const { approveInHouseJudgeDb } = require('../backend/inHouseJudgeDbApproval');
 const { createInHouseJudgeFeatureStore } = require('../backend/inHouseJudgeFeature');
 const { createRingJudgeRouter } = require('../backend/ringJudgeRoutes');
@@ -257,6 +258,50 @@ test('saved division readiness excludes competitors ineligible for Individual co
   checks = await readiness();
   assert.equal(checks.find((check) => check.key === 'saved-divisions').ready, false,
     'the Individual age limit does not exclude competitors from a non-In-House event');
+});
+
+test('activation readiness includes only enabled team disciplines and blocks until teams are saved', async (t) => {
+  const fixture = await createEventFixture(t);
+  fixture.config.writeEventConfig('Event', {
+    ...fixture.config.readEventConfig('Event'),
+    teamSparringEnabled: true,
+    teamHyungEnabled: false
+  });
+  const db = new sqlite3.Database(fixture.eventFile);
+  for (const id of [101, 102, 103]) {
+    await run(db, `INSERT INTO competitors
+      (id, firstName, lastName, rank, gender, age, ageAsOf, teamSparringOptIn, teamSparringRequestedTeam)
+      VALUES (?, ?, ?, 'D1', 'Male', 25, '2027-01-09', 1, 'Black Tigers')`,
+    [id, `Competitor${id}`, 'Team']);
+  }
+  await new Promise((resolve, reject) => db.close((error) => error ? reject(error) : resolve()));
+
+  const readiness = () => getTournamentActivationReadiness({
+    eventsRoot: fixture.eventsRoot,
+    eventName: 'Event',
+    judgeFile: path.join(fixture.root, 'judges.db'),
+    judgeDatabaseStatus: { exists: false, available: false, count: null },
+    readEventConfig: fixture.config.readEventConfig
+  });
+  let checks = await readiness();
+  const teamCheck = checks.find((check) => check.key === 'team-sparring');
+  assert.equal(teamCheck.ready, false);
+  assert.match(teamCheck.message, /not in a valid saved Team Sparring team/);
+  assert.equal(checks.some((check) => check.key === 'team-hyung'), false);
+
+  const store = createTeamStore(fixture.eventFile, {
+    eventConfig: fixture.config.readEventConfig('Event')
+  });
+  const plan = await store.buildPlan('TS');
+  assert.equal(plan.groups.length, 1);
+  await store.save({
+    name: plan.groups[0].name,
+    discipline: 'TS',
+    memberIds: plan.groups[0].memberIds,
+    lineupIds: plan.groups[0].lineupIds
+  });
+  checks = await readiness();
+  assert.equal(checks.find((check) => check.key === 'team-sparring').ready, true);
 });
 
 test('readiness snapshot distinguishes Live Judge DB presence from usability', async (t) => {

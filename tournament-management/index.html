@@ -162,6 +162,12 @@
     }
     #tmForm { display: grid; gap: 14px; }
     #tmForm[hidden], #tmList[hidden], #tmDanger[hidden] { display: none; }
+    #tmBuildReport:empty { display: none; }
+    #tmBuildReport section { margin: 10px 0; padding: 10px 12px; border: 1px solid #dce0e8; border-radius: 6px; background: #fff; }
+    #tmBuildReport h3, #tmBuildReport h4 { margin: 0 0 8px; }
+    #tmBuildReport ul { display: grid; gap: 8px; padding-left: 20px; }
+    #tmLineup li[draggable="true"] { cursor: grab; }
+    #tmLineup li[draggable="true"]:active { cursor: grabbing; }
     #tmForm label, .tm-settings-card label { display: grid; gap: 6px; }
     #teamSettingsView { gap: 12px; width: 100%; max-width: 800px; font-size: 12px; }
     #teamSettingsView h2 { margin: 0; font-size: 18px; }
@@ -1479,6 +1485,18 @@
     #metadataPanel .field-stack input, #metadataPanel .field-stack select { width: 100%; min-width: 0; height: 38px; min-height: 38px; padding: 0 10px; border: 1px solid #c7cfda; border-radius: 8px; color: #20334e; font-family: inherit; font-size: 13px; font-weight: 400; }
     #metadataPanel .field-stack input:focus, #metadataPanel .field-stack select:focus { outline: 2px solid rgba(31, 79, 166, 0.18); border-color: rgba(31, 79, 166, 0.4); }
     #metadataPanel .field-stack .help-text, #metadataPanel .event-format-hint { margin: 0; color: #526270; font-size: 11px; line-height: 1.35; }
+    #metadataPanel .team-sparring-options, #metadataPanel .team-age-group, #metadataPanel .team-age-field { min-width: 0; margin: 0; border: 0; padding: 0; }
+    #metadataPanel .team-sparring-options { display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 8px 0; }
+    #metadataPanel .team-sparring-options legend { margin-bottom: 6px; color: #526174; font-size: 12px; font-weight: 600; }
+    #metadataPanel .team-age-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; max-width: 640px; }
+    #metadataPanel .team-age-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 4px 10px; }
+    #metadataPanel .team-age-group > legend { grid-column: 1 / -1; margin: 0; color: #526174; font-size: 11px; font-weight: 600; }
+    #metadataPanel .team-age-field legend { margin-bottom: 2px; color: #526174; font-size: 11px; font-weight: 400; line-height: 1.25; }
+    #metadataPanel .team-age-grid .field-stack input { height: 32px; min-height: 32px; padding: 0 8px; }
+    #metadataPanel .team-age-inactive { display: flex; align-items: center; box-sizing: border-box; width: 100%; height: 32px; padding: 0 8px; border: 1px solid #d5dee7; border-radius: 8px; background: #f3f5f7; color: #667085; font-size: 12px; }
+    #metadataPanel .team-age-inactive[hidden] { display: none; }
+    #metadataPanel #teamSparringAgeLimitField > h4 { margin: 0; font-size: 12px; }
+    #metadataPanel #teamSparringAgeLimitField > .help-text { margin: 0; color: #526270; font-size: 11px; line-height: 1.35; }
     #metadataPanel #ringCountSummary { display: block; color: var(--text); font-size: 13px; font-weight: 700; }
     #metadataPanel #eventConfigurationHelp { margin: 0; color: var(--text-soft); font-size: 11px; line-height: 1.35; }
     #metadataPanel .metadata-form-actions { gap: 8px; }
@@ -1487,6 +1505,7 @@
     #metadataPanel .metadata-form-actions button:disabled { opacity: 0.55; cursor: not-allowed; }
     @media (max-width: 680px) {
       #metadataPanel .tournament-details-grid, #metadataPanel .tournament-ring-grid { grid-template-columns: minmax(0, 1fr); }
+      #metadataPanel .team-age-grid { grid-template-columns: minmax(0, 1fr); }
     }
     .tournament-run-zone, .tournament-danger-zone { border-top: 1px solid #dce3ec; margin-top: 28px; padding-top: 16px; }
     .tournament-danger-zone h3 { font-size: 15px; font-weight: 500; }
@@ -2011,28 +2030,43 @@
               <section class="tournament-form-section" aria-labelledby="teamEventSettingsHeading">
                 <h3 id="teamEventSettingsHeading">Team competitions</h3>
                 <label class="team-event-choice"><input id="teamSparringEnabledInput" type="checkbox"> Enable Team Sparring</label>
+                <fieldset id="teamSparringDivisionScopeField" class="team-sparring-options">
+                  <legend>Team Sparring divisions</legend>
+                  <label class="team-event-choice"><input id="teamSparringBlackBeltOnlyInput" name="teamSparringDivisionScope" type="radio" value="black-belt"> Black Belt only</label>
+                  <label class="team-event-choice"><input id="teamSparringGupOnlyInput" name="teamSparringDivisionScope" type="radio" value="gup"> Gup only</label>
+                  <label class="team-event-choice"><input id="teamSparringBothDivisionsInput" name="teamSparringDivisionScope" type="radio" value="both"> Both</label>
+                </fieldset>
                 <label class="team-event-choice"><input id="teamHyungEnabledInput" type="checkbox"> Enable Team Hyung</label>
                 <div id="teamSparringAgeLimitField">
                   <h4>In-House age limits (inclusive)</h4>
-                  <div class="tournament-ring-grid">
-                    <div class="field-stack">
-                      <label for="teamSparringBlackBeltMaxAgeInput">Team Sparring - Black Belt</label>
-                      <input id="teamSparringBlackBeltMaxAgeInput" type="number" min="0" max="120" step="1" value="18">
-                    </div>
-                    <div class="field-stack">
-                      <label for="teamSparringMaxAgeInput">Team Sparring - Gup</label>
-                      <input id="teamSparringMaxAgeInput" type="number" min="0" max="120" step="1" value="18">
-                    </div>
-                    <div class="field-stack">
-                      <label for="individualBlackBeltMaxAgeInput">Individual - Black Belt</label>
-                      <input id="individualBlackBeltMaxAgeInput" type="number" min="0" max="120" step="1" placeholder="No limit">
-                    </div>
-                    <div class="field-stack">
-                      <label for="individualGupMaxAgeInput">Individual - Gup</label>
-                      <input id="individualGupMaxAgeInput" type="number" min="0" max="120" step="1" placeholder="No limit">
-                    </div>
+                  <div class="team-age-grid">
+                    <fieldset id="teamSparringAgeLimitControls" class="team-age-group">
+                      <legend>Team Sparring max ages</legend>
+                      <fieldset id="teamSparringBlackBeltAgeField" class="field-stack team-age-field">
+                        <legend>Black Belt</legend>
+                        <input id="teamSparringBlackBeltMaxAgeInput" type="number" min="0" max="120" step="1" value="18" aria-label="Team Sparring - Black Belt maximum age">
+                        <output id="teamSparringBlackBeltAgeInactive" class="team-age-inactive" aria-label="Black Belt Team Sparring age limit" hidden>Inactive</output>
+                      </fieldset>
+                      <fieldset id="teamSparringGupAgeField" class="field-stack team-age-field">
+                        <legend>Gup</legend>
+                        <input id="teamSparringMaxAgeInput" type="number" min="0" max="120" step="1" value="18" aria-label="Team Sparring - Gup maximum age">
+                        <output id="teamSparringGupAgeInactive" class="team-age-inactive" aria-label="Gup Team Sparring age limit" hidden>Inactive</output>
+                      </fieldset>
+                    </fieldset>
+                    <fieldset class="team-age-group">
+                      <legend>Individual max ages</legend>
+                      <div class="field-stack">
+                        <label for="individualBlackBeltMaxAgeInput">Black Belt</label>
+                        <input id="individualBlackBeltMaxAgeInput" type="number" min="0" max="120" step="1" placeholder="No limit">
+                      </div>
+                      <div class="field-stack">
+                        <label for="individualGupMaxAgeInput">Gup</label>
+                        <input id="individualGupMaxAgeInput" type="number" min="0" max="120" step="1" placeholder="No limit">
+                      </div>
+                    </fieldset>
                   </div>
-                  <p class="help-text">Age is calculated on the event date. Team Sparring defaults to 18 (under 19); blank removes that limit. Individual participation opt-out applies to all events; In-House individual age limits default to unlimited. Over-limit competitors and registrants marked No for Individual competition remain registered but cannot be assigned to individual divisions. Team Hyung has no age limit. Age-limit settings apply only to In-House events.</p>
+                  <p class="help-text">In-House only. Age is based on the event date; blank means no limit.</p>
+                  <p data-help-source="In-House age limits" data-help-for="event-setup">Age is calculated on the event date. Team Sparring defaults to 18 (under 19); blank removes that limit. Only active Team Sparring divisions can edit their age limit. Individual participation opt-out applies to all events; In-House individual age limits default to unlimited. Over-limit competitors and registrants marked No for Individual competition remain registered but cannot be assigned to individual divisions. Team Hyung has no age limit. Age-limit settings apply only to In-House events.</p>
                 </div>
               </section>
               <div class="button-row metadata-form-actions">
@@ -2204,32 +2238,36 @@
             </div>
             <div class="view" id="teamsView" data-help-page="teams" data-help-title="Teams" hidden>
               <p id="tmLock" role="status"></p>
-              <p id="tmNotice" role="status" aria-live="polite"></p>
+              <p id="tmNotice" role="status" aria-live="polite" hidden></p>
               <div id="tmList">
-                <div class="actions"><button id="tmAdd" type="button" data-help="Create a manual team using registered competitors from the selected tournament.">Add Team</button> <button id="tmRefresh" type="button" data-help="Reload this tournament's teams, roster and lock state when there are no unsaved changes.">Refresh</button> <button type="button" disabled>Auto-build Teams</button> <button type="button" disabled>Unassigned Competitors</button></div>
-                <p class="ra-meta">Auto-build and Unassigned Competitors are not available in this delivery. Division assignment is deferred. Select a team name to edit.</p>
-                <p data-help-source="Manual team management">Create and edit teams using registered competitors in the selected tournament. Auto-build and Unassigned Competitors workflows and team division assignments are deferred.</p>
+                <div class="actions"><button id="tmAdd" type="button" data-help="Create a team manually from registered competitors.">Add Team</button> <button id="tmBuildTS" type="button" data-help="Preview teams grouped by each competitor's requested Team Sparring team name. Review the lineup and save each valid group.">Build Team Sparring</button> <button id="tmBuildTH" type="button" data-help="Preview teams grouped by each competitor's requested Team Hyung team name. Review the lineup and save each valid group.">Build Team Hyung</button> <button id="tmRefresh" type="button" data-help="Reload this tournament's teams, roster and lock state when there are no unsaved changes.">Refresh</button></div>
+                <p class="ra-meta">Build previews group opted-in competitors by their requested team name and sort members by rank. Review and save valid groups individually; incomplete or ineligible groups require manual resolution.</p>
+                <div id="tmBuildReport" aria-live="polite"></div>
+                <p data-help-source="Team building">Automatic team previews are based on the requested team name for the selected discipline. Each saved team has exactly three eligible members. Organizers can drag members to reorder the lineup, then review and save. Unresolved registration groups are never split or combined automatically.</p>
                 <div class="table-wrap"><table><thead><tr><th>Name</th><th>Type</th><th>Gender</th><th>Captain</th><th>Members</th><th>Division</th></tr></thead><tbody id="tmTeamsBody"></tbody></table></div>
               </div>
               <form id="tmForm" hidden>
                 <h2 id="tmFormTitle">Add Team</h2>
                 <label>Team name <input id="tmName" maxlength="100" required></label>
                 <label>Type <select id="tmDiscipline"><option value="TS">Team Sparring</option><option value="TH">Team Hyung</option></select></label>
-                <p data-help-source="Team rules">Only registered competitors who opted into this enabled discipline can be assigned. Teams have exactly three members from one Gup or Black Belt division. TTLD and Special Needs competitors are not eligible. Team Sparring Gup teams must be single-gender; Black Belt teams may be mixed. Team Hyung allows mixed genders and ages. The default sparring lineup is rank-ordered and can be changed. Captain is automatic: highest rank, then oldest age, then lowest competitor ID.</p>
+                <p data-help-source="Team rules">Only registered competitors who opted into this enabled discipline can be assigned. Teams have exactly three members from one Gup or Black Belt division. Event Setup selects which divisions are active for Team Sparring. TTLD and Special Needs competitors are not eligible. Team Sparring Gup teams must be single-gender; Black Belt teams may be mixed. Team Hyung allows mixed genders and ages. The default lineup is rank-ordered; drag members to adjust. Use Replace beside a lineup member to choose an eligible substitute. Captain is automatic: highest rank, then oldest age, then lowest competitor ID.</p>
                 <p id="tmSelected" aria-live="polite"></p><ol id="tmLineup" aria-label="Team lineup"></ol><p id="tmCaptain" aria-live="polite"></p>
-                <label>Search registered competitors <input id="tmSearch" type="search" placeholder="Name, ID, age, gender, rank or studio"></label>
-                <div class="table-wrap"><table><thead><tr><th>Select</th><th>Name</th><th>ID</th><th>Age</th><th>Gender</th><th>Rank</th><th>Studio</th></tr></thead><tbody id="tmRosterBody"></tbody></table></div>
-                <div class="actions"><button id="tmPrev" type="button">Previous</button> <span id="tmPage"></span> <button id="tmNext" type="button">Next</button></div>
+                <div id="tmRosterPicker">
+                  <p id="tmRosterMode" aria-live="polite"></p>
+                  <label><span id="tmRosterSearchLabel">Search registered competitors</span> <input id="tmSearch" type="search" placeholder="Name, ID, age, gender, rank or studio"></label>
+                  <div class="table-wrap"><table><thead><tr><th id="tmRosterActionHeader">Select</th><th>Name</th><th>ID</th><th>Age</th><th>Gender</th><th>Rank</th><th>Studio</th></tr></thead><tbody id="tmRosterBody"></tbody></table></div>
+                  <div class="actions"><button id="tmPrev" type="button">Previous</button> <span id="tmPage"></span> <button id="tmNext" type="button">Next</button></div>
+                </div>
                 <div class="actions"><button id="tmSave" type="submit" data-help="Validate and save the team atomically; its captain is chosen automatically.">Save Team</button> <button id="tmCancel" type="button" data-help="Return to Teams, confirming before discarding unsaved changes.">Cancel / Back</button></div>
                 <fieldset id="tmDanger" hidden><legend>Danger zone</legend><p>Deleting a team keeps its members registered.</p><button id="tmDelete" type="button" class="danger" data-help="Delete only this team after confirmation, keeping all competitors registered.">Delete Team</button></fieldset>
               </form>
             </div>
             <div class="view" id="teamSettingsView" data-help-page="team-settings" data-help-title="Team Settings" hidden>
               <h2>Team Competition Contract</h2>
-              <p>Enable Team Sparring and Team Hyung, and configure the In-House sparring age limit, in the selected tournament's Event Setup.</p>
-              <p id="tmSettingsLock" role="status"></p><p id="tmSettingsNotice" role="status" aria-live="polite"></p>
+              <p>Enable Team Sparring and Team Hyung, choose the active Team Sparring divisions, and configure In-House sparring age limits in the selected tournament's Event Setup.</p>
+              <p id="tmSettingsLock" role="status"></p><p id="tmSettingsNotice" role="status" aria-live="polite" hidden></p>
               <div id="tmContractSummary"></div>
-              <p data-help-source="Team competition contract">Team rules are fixed across events; Event Setup controls which team disciplines are enabled and the In-House Team Sparring maximum age. Only the server rules contract is implemented here. Team brackets, scoring and tablet workflows remain future work.</p>
+              <p data-help-source="Team competition contract">Team rules are fixed across events; Event Setup controls which team disciplines and Team Sparring divisions are enabled, plus the In-House Team Sparring maximum age. Only the server rules contract is implemented here. Team brackets, scoring and tablet workflows remain future work.</p>
             </div>
             <div class="view" id="visualDefinitionsView" data-help-page="visual-definitions" data-help-title="Visual Definitions" hidden>
               <p>Typography, style and dimensions are used by Event Management System and its integrated pages on refresh. Saved colors apply to the Audience Monitor trial on refresh; other pages keep their existing colors. The preview below updates as you edit.</p>
@@ -2693,6 +2731,7 @@
         ringConfigY: '',
         tournamentDays: 1,
         teamSparringEnabled: false,
+        teamSparringDivisionScope: 'black-belt',
         teamHyungEnabled: false,
         teamSparringMaxAge: 18,
         teamSparringBlackBeltMaxAge: 18,
@@ -2764,7 +2803,8 @@
         document, request: (url, options) => fetchJson(url, options),
         selectedEvent: () => state.selectedEventName,
         confirm: (message) => window.confirm(message),
-        changed: () => renderBanner()
+        changed: () => renderBanner(),
+        saved: () => { if (currentView === 'event-setup') refreshTournamentReadiness(); }
       });
 
       const bannerEventNameEl = document.getElementById('bannerEventName');
@@ -2959,9 +2999,20 @@
       const ringConfigXInputEl = document.getElementById('ringConfigXInput');
       const ringConfigYInputEl = document.getElementById('ringConfigYInput');
       const teamSparringEnabledInputEl = document.getElementById('teamSparringEnabledInput');
+      const teamSparringDivisionScopeFieldEl = document.getElementById('teamSparringDivisionScopeField');
+      const teamSparringDivisionScopeInputs = [
+        { input: document.getElementById('teamSparringBlackBeltOnlyInput'), scope: 'black-belt' },
+        { input: document.getElementById('teamSparringGupOnlyInput'), scope: 'gup' },
+        { input: document.getElementById('teamSparringBothDivisionsInput'), scope: 'both' }
+      ];
       const teamHyungEnabledInputEl = document.getElementById('teamHyungEnabledInput');
       const teamSparringBlackBeltMaxAgeInputEl = document.getElementById('teamSparringBlackBeltMaxAgeInput');
       const teamSparringMaxAgeInputEl = document.getElementById('teamSparringMaxAgeInput');
+      const teamSparringAgeLimitControlsEl = document.getElementById('teamSparringAgeLimitControls');
+      const teamSparringBlackBeltAgeFieldEl = document.getElementById('teamSparringBlackBeltAgeField');
+      const teamSparringGupAgeFieldEl = document.getElementById('teamSparringGupAgeField');
+      const teamSparringBlackBeltAgeInactiveEl = document.getElementById('teamSparringBlackBeltAgeInactive');
+      const teamSparringGupAgeInactiveEl = document.getElementById('teamSparringGupAgeInactive');
       const individualBlackBeltMaxAgeInputEl = document.getElementById('individualBlackBeltMaxAgeInput');
       const individualGupMaxAgeInputEl = document.getElementById('individualGupMaxAgeInput');
       const ageLimitInputs = [teamSparringBlackBeltMaxAgeInputEl, teamSparringMaxAgeInputEl,
@@ -3012,6 +3063,8 @@
           ringConfigY,
           tournamentDays: normalizeTournamentDays(config && config.tournamentDays),
           teamSparringEnabled: Boolean(config && config.teamSparringEnabled),
+          teamSparringDivisionScope: config && ['black-belt', 'gup', 'both'].includes(config.teamSparringDivisionScope)
+            ? config.teamSparringDivisionScope : 'black-belt',
           teamHyungEnabled: Boolean(config && config.teamHyungEnabled),
           teamSparringMaxAge: configuredMaximumAge(config, 'teamSparringMaxAge', 18),
           teamSparringBlackBeltMaxAge: configuredMaximumAge(config, 'teamSparringBlackBeltMaxAge',
@@ -3025,6 +3078,31 @@
           configurationLockReason: normalizeTextValue(config && config.configurationLockReason),
           layoutMismatch: Boolean(config && config.layoutMismatch)
         };
+      }
+
+      function selectedTeamSparringDivisionScope() {
+        return teamSparringDivisionScopeInputs.find(({ input }) => input.checked)?.scope || 'both';
+      }
+
+      function setTeamSparringDivisionScope(scope) {
+        for (const option of teamSparringDivisionScopeInputs) option.input.checked = option.scope === scope;
+        updateTeamSparringControls(false);
+      }
+
+      function updateTeamSparringControls(configurationLocked) {
+        const enabled = teamSparringEnabledInputEl.checked;
+        const disabled = Boolean(configurationLocked || !enabled);
+        const scope = selectedTeamSparringDivisionScope();
+        teamSparringDivisionScopeFieldEl.disabled = disabled;
+        teamSparringAgeLimitControlsEl.disabled = disabled;
+        const blackBeltActive = ['black-belt', 'both'].includes(scope);
+        const gupActive = ['gup', 'both'].includes(scope);
+        teamSparringBlackBeltAgeFieldEl.disabled = disabled || !blackBeltActive;
+        teamSparringGupAgeFieldEl.disabled = disabled || !gupActive;
+        teamSparringBlackBeltMaxAgeInputEl.hidden = !blackBeltActive;
+        teamSparringMaxAgeInputEl.hidden = !gupActive;
+        teamSparringBlackBeltAgeInactiveEl.hidden = blackBeltActive;
+        teamSparringGupAgeInactiveEl.hidden = gupActive;
       }
 
       async function fetchJson(path, options) {
@@ -3091,6 +3169,7 @@
           tournamentDaysInputEl.value = '1';
           scopeInputEl.value = '';
           teamSparringEnabledInputEl.checked = false;
+          setTeamSparringDivisionScope('black-belt');
           teamHyungEnabledInputEl.checked = false;
           teamSparringBlackBeltMaxAgeInputEl.value = '18';
           teamSparringMaxAgeInputEl.value = '18';
@@ -3109,6 +3188,7 @@
         tournamentDaysInputEl.value = String(normalizeTournamentDays(meta && meta.tournamentDays));
         scopeInputEl.value = normalizeTextValue(meta && meta.scope);
         teamSparringEnabledInputEl.checked = Boolean(meta && meta.teamSparringEnabled);
+        setTeamSparringDivisionScope(meta && meta.teamSparringDivisionScope || 'black-belt');
         teamHyungEnabledInputEl.checked = Boolean(meta && meta.teamHyungEnabled);
         teamSparringBlackBeltMaxAgeInputEl.value = meta && meta.teamSparringBlackBeltMaxAge != null
           ? String(meta.teamSparringBlackBeltMaxAge) : '18';
@@ -3119,6 +3199,7 @@
         individualGupMaxAgeInputEl.value = meta && meta.individualGupMaxAge != null
           ? String(meta.individualGupMaxAge) : '';
         teamSparringAgeLimitFieldEl.hidden = scopeInputEl.value !== 'in-house';
+        updateTeamSparringControls(Boolean(meta && meta.configurationLocked));
         updateRingSummary();
       }
 
@@ -3144,6 +3225,7 @@
           ringConfigY: Number(ringConfigYInputEl.value),
           tournamentDays: normalizeTournamentDays(tournamentDaysInputEl.value),
           teamSparringEnabled: teamSparringEnabledInputEl.checked,
+          teamSparringDivisionScope: selectedTeamSparringDivisionScope(),
           teamHyungEnabled: teamHyungEnabledInputEl.checked,
           teamSparringMaxAge: maximumAgeValue(teamSparringMaxAgeInputEl.value),
           teamSparringBlackBeltMaxAge: maximumAgeValue(teamSparringBlackBeltMaxAgeInputEl.value),
@@ -3193,6 +3275,7 @@
           Number(ringConfigYInputEl.value) !== Number(meta.ringConfigY) ||
           normalizeTournamentDays(tournamentDaysInputEl.value) !== normalizeTournamentDays(meta.tournamentDays) ||
           teamSparringEnabledInputEl.checked !== meta.teamSparringEnabled ||
+          selectedTeamSparringDivisionScope() !== meta.teamSparringDivisionScope ||
           teamHyungEnabledInputEl.checked !== meta.teamHyungEnabled ||
           maximumAgeValue(teamSparringBlackBeltMaxAgeInputEl.value) !== meta.teamSparringBlackBeltMaxAge ||
           maximumAgeValue(teamSparringMaxAgeInputEl.value) !== meta.teamSparringGupMaxAge ||
@@ -3270,6 +3353,7 @@
           ...ageLimitInputs]) {
           input.disabled = configurationLocked;
         }
+        updateTeamSparringControls(configurationLocked);
         dateInputEl.disabled = configurationLocked || Boolean(existsNow && state.selectedEventMeta.ageDateLocked);
         eventConfigurationHelpEl.textContent = configurationLocked
           ? state.selectedEventMeta.configurationLockReason
@@ -3294,6 +3378,8 @@
         { key: 'judge-database', title: 'Live Judge DB', detail: 'The Judging Coordinator must create and populate the shared Live Judge DB.', view: 'judge-management', action: 'Open Judge Management' },
         { key: 'competitors', title: 'Competitors', detail: 'Import the competitor roster and confirm registrations.', view: 'competitors', action: 'Open Competitors' },
         { key: 'saved-divisions', title: 'Saved divisions', detail: 'Assign every competitor eligible for Individual competition to a division and save the divisions.', view: 'groups', action: 'Open Divisions' },
+        { key: 'team-sparring', title: 'Team Sparring teams', detail: 'Build teams from registration requests, review lineup order, and save every opted-in team.', view: 'team-management', action: 'Build Teams' },
+        { key: 'team-hyung', title: 'Team Hyung teams', detail: 'Build teams from registration requests and save every opted-in team.', view: 'team-management', action: 'Build Teams' },
         { key: 'volunteers', title: 'Volunteers', detail: 'Add the event volunteers, including those serving as judges.', view: 'volunteers', action: 'Open Volunteers' },
         { key: 'validated-judging-volunteer', title: 'Judging volunteer match', detail: 'Confirm at least one Judging volunteer matches a qualified record in the Live Judge DB.', view: 'ring-judges', action: 'Review Candidates' },
         { key: 'assigned-ring-judges', title: 'Ring judge assignments', detail: 'Fully staff at least half of the configured rings in each phase, then save the current assignment plan. Complete or clear any partially staffed rings.', view: 'judge-assignments', action: 'Open Judge Assignments' },
@@ -3320,7 +3406,9 @@
         }
 
         const readinessItems = tournamentReadinessItems.filter((item) =>
-          isInHouseEvent || item.key !== 'in-house-judge-database-approval');
+          (isInHouseEvent || item.key !== 'in-house-judge-database-approval') &&
+          (item.key !== 'team-sparring' || meta.teamSparringEnabled) &&
+          (item.key !== 'team-hyung' || meta.teamHyungEnabled));
         const readinessData = state.readinessEventName === selectedName ? state.tournamentReadiness : null;
         const checks = new Map((readinessData?.readiness || []).map((check) => [check.key, check]));
         const judgeDatabaseAssessment = state.judgeDatabaseStatusError || !state.judgeDatabaseStatus
@@ -3857,6 +3945,7 @@
           || Number(ringConfigYInputEl.value) !== Number(meta.ringConfigY)
           || normalizeTournamentDays(tournamentDaysInputEl.value) !== normalizeTournamentDays(meta.tournamentDays)
           || teamSparringEnabledInputEl.checked !== meta.teamSparringEnabled
+          || selectedTeamSparringDivisionScope() !== meta.teamSparringDivisionScope
           || teamHyungEnabledInputEl.checked !== meta.teamHyungEnabled
           || maximumAgeValue(teamSparringBlackBeltMaxAgeInputEl.value) !== meta.teamSparringBlackBeltMaxAge
           || maximumAgeValue(teamSparringMaxAgeInputEl.value) !== meta.teamSparringGupMaxAge
@@ -4030,6 +4119,7 @@
                 ringConfigY: metadata.ringConfigY,
                 tournamentDays: metadata.tournamentDays,
                 teamSparringEnabled: metadata.teamSparringEnabled,
+                teamSparringDivisionScope: metadata.teamSparringDivisionScope,
                 teamHyungEnabled: metadata.teamHyungEnabled,
                 teamSparringMaxAge: metadata.teamSparringMaxAge,
                 teamSparringBlackBeltMaxAge: metadata.teamSparringBlackBeltMaxAge,
@@ -4055,6 +4145,7 @@
                 ringConfigY: metadata.ringConfigY,
                 tournamentDays: metadata.tournamentDays,
                 teamSparringEnabled: metadata.teamSparringEnabled,
+                teamSparringDivisionScope: metadata.teamSparringDivisionScope,
                 teamHyungEnabled: metadata.teamHyungEnabled,
                 teamSparringMaxAge: metadata.teamSparringMaxAge,
                 teamSparringBlackBeltMaxAge: metadata.teamSparringBlackBeltMaxAge,
@@ -4403,10 +4494,19 @@
         input.addEventListener('input', () => { renderBanner(); updateRingSummary(); });
         input.addEventListener('change', () => {
           if (input === scopeInputEl) teamSparringAgeLimitFieldEl.hidden = scopeInputEl.value !== 'in-house';
+          if (input === teamSparringEnabledInputEl) {
+            updateTeamSparringControls(Boolean(state.selectedEventMeta.configurationLocked));
+          }
           renderBanner();
           updateRingSummary();
         });
       });
+      for (const { input } of teamSparringDivisionScopeInputs) {
+        input.addEventListener('change', () => {
+          updateTeamSparringControls(Boolean(state.selectedEventMeta.configurationLocked));
+          renderBanner();
+        });
+      }
       function allowLeavingTournamentForm() {
         if (!judgeAssignmentsWorkspace.canLeave()) return false;
         if (!judgeManagementWorkspace.canLeave()) return false;

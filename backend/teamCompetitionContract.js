@@ -1,5 +1,11 @@
 const TEAM_SIZE = 3;
 
+function teamSparringRankDivisions(scope = 'black-belt') {
+  if (scope === 'black-belt') return ['Black Belt'];
+  if (scope === 'gup') return ['Gup'];
+  return ['Gup', 'Black Belt'];
+}
+
 function buildTeamCompetitionContract(eventConfig = {}) {
   const inHouse = eventConfig.scope === 'in-house';
   return {
@@ -7,7 +13,7 @@ function buildTeamCompetitionContract(eventConfig = {}) {
     teamSparring: {
       enabled: Boolean(eventConfig.teamSparringEnabled),
       teamSize: TEAM_SIZE,
-      rankDivisions: ['Gup', 'Black Belt'],
+      rankDivisions: teamSparringRankDivisions(eventConfig.teamSparringDivisionScope),
       mixedRankTeams: false,
       ttldEligible: false,
       specialNeedsEligible: false,
@@ -28,8 +34,7 @@ function buildTeamCompetitionContract(eventConfig = {}) {
         boutDurationSeconds: 90,
         pointsLimit: null,
         scoring: 'standard-sparring',
-        advancement: 'team-bracket-by-total-points',
-        tieBreak: { bouts: 1, winner: 'first-point' }
+        advancement: 'team-bracket-by-total-points'
       }
     },
     teamHyung: {
@@ -49,4 +54,4 @@ function buildTeamCompetitionContract(eventConfig = {}) {
   };
 }
 
-module.exports = { TEAM_SIZE, buildTeamCompetitionContract };
+module.exports = { TEAM_SIZE, buildTeamCompetitionContract, teamSparringRankDivisions };

@@ -320,6 +320,7 @@ test('team event settings default off, persist and reject invalid values', (t) =
   const store = createEventConfigStore(root);
   const defaults = store.readEventConfig('Event');
   assert.equal(defaults.teamSparringEnabled, false);
+  assert.equal(defaults.teamSparringDivisionScope, 'black-belt');
   assert.equal(defaults.teamHyungEnabled, false);
   assert.equal(defaults.teamSparringMaxAge, 18);
   assert.equal(defaults.teamSparringBlackBeltMaxAge, 18);
@@ -330,11 +331,13 @@ test('team event settings default off, persist and reject invalid values', (t) =
   const created = store.writeEventConfig('Event', {
     scope: 'in-house',
     teamSparringEnabled: true,
+    teamSparringDivisionScope: 'gup',
     teamHyungEnabled: true,
     teamSparringMaxAge: 18
   });
   assert.deepEqual(normalizeTeamEventConfig(created), {
     teamSparringEnabled: true,
+    teamSparringDivisionScope: 'gup',
     teamHyungEnabled: true,
     teamSparringMaxAge: 18,
     teamSparringBlackBeltMaxAge: 18,
@@ -347,6 +350,7 @@ test('team event settings default off, persist and reject invalid values', (t) =
   const beforeInvalidSave = fs.readFileSync(path.join(root, 'Event', 'event-config.json'), 'utf8');
   for (const invalid of [
     { ...created, teamSparringEnabled: 'true' },
+    { ...created, teamSparringDivisionScope: 'all' },
     { ...created, teamHyungEnabled: 1 },
     { ...created, teamSparringMaxAge: -1 },
     { ...created, teamSparringMaxAge: 18.5 },
@@ -362,6 +366,7 @@ test('team event settings default off, persist and reject invalid values', (t) =
     assert.equal(fs.readFileSync(path.join(root, 'Event', 'event-config.json'), 'utf8'), beforeInvalidSave);
   }
   assert.equal(normalizeTeamEventConfig({ teamSparringMaxAge: '0' }).teamSparringMaxAge, 0);
+  assert.equal(normalizeTeamEventConfig({}).teamSparringDivisionScope, 'black-belt');
   assert.deepEqual(
     [normalizeTeamEventConfig({ teamSparringMaxAge: 17 }).teamSparringBlackBeltMaxAge,
       normalizeTeamEventConfig({ teamSparringMaxAge: 17 }).teamSparringGupMaxAge],
@@ -673,6 +678,7 @@ test('event APIs synchronize an active event, lock every field, and archive/rese
     location: 'Venue',
     scope: 'national',
     teamSparringEnabled: true,
+    teamSparringDivisionScope: 'gup',
     teamHyungEnabled: true,
     teamSparringMaxAge: 17,
     teamSparringBlackBeltMaxAge: 16,
@@ -690,6 +696,7 @@ test('event APIs synchronize an active event, lock every field, and archive/rese
   assert.equal(savedConfig.date, '2027-01-09');
   assert.equal(savedConfig.sanctioned, true);
   assert.equal(savedConfig.teamSparringEnabled, true);
+  assert.equal(savedConfig.teamSparringDivisionScope, 'gup');
   assert.equal(savedConfig.teamHyungEnabled, true);
   assert.equal(savedConfig.teamSparringMaxAge, 17);
   assert.equal(savedConfig.teamSparringBlackBeltMaxAge, 16);
@@ -701,16 +708,26 @@ test('event APIs synchronize an active event, lock every field, and archive/rese
   assert.equal(readinessSnapshot.status, 200);
   assert.equal(readinessSnapshot.data.judgeDatabase.exists, true);
   assert.equal(readinessSnapshot.data.judgeDatabase.available, true);
-  assert.equal(readinessSnapshot.data.readiness.length, 6);
+  assert.equal(readinessSnapshot.data.readiness.length, 8);
+  assert.deepEqual(
+    readinessSnapshot.data.readiness.slice(2, 4).map(({ key }) => key),
+    ['team-sparring', 'team-hyung']
+  );
   assert.equal((await request('/events/modify', { ...metadata, scope: 'bad' })).status, 400);
   const partialUpdate = await request('/events/modify', { eventName: 'Event' });
   assert.equal(partialUpdate.data.eventConfig.scope, 'national');
   assert.equal(partialUpdate.data.eventConfig.date, '2027-01-09');
   assert.equal(partialUpdate.data.eventConfig.teamSparringEnabled, true);
+  assert.equal(partialUpdate.data.eventConfig.teamSparringDivisionScope, 'gup');
   assert.equal(partialUpdate.data.eventConfig.teamHyungEnabled, true);
   assert.equal(partialUpdate.data.eventConfig.teamSparringMaxAge, 17);
   assert.equal(partialUpdate.data.eventConfig.teamSparringBlackBeltMaxAge, 16);
   assert.equal(partialUpdate.data.eventConfig.teamSparringGupMaxAge, 17);
+  const updatedDivisionScope = await request('/events/modify', {
+    eventName: 'Event',
+    teamSparringDivisionScope: 'both'
+  });
+  assert.equal(updatedDivisionScope.data.eventConfig.teamSparringDivisionScope, 'both');
   const clearedLimit = await request('/events/modify', {
     eventName: 'Event',
     teamSparringGupMaxAge: null,
@@ -762,6 +779,11 @@ test('event APIs synchronize an active event, lock every field, and archive/rese
   assert.equal(blockedActivation.status, 409);
   assert.ok(blockedActivation.data.readiness.some((check) => !check.ready));
   assert.equal((await request('/events/active')).data.activeEvent, '');
+  assert.equal((await request('/events/modify', {
+    eventName: 'Event',
+    teamSparringEnabled: false,
+    teamHyungEnabled: false
+  })).status, 200);
   const judgeDb = new (require('sqlite3').Database)(judgeFile);
   const judgeRows = Array.from({ length: 15 }, (_, index) => {
     const number = index + 1;

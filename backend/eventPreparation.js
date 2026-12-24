@@ -9,6 +9,7 @@ const { getJudgeDatabasePresence } = require('../db/judgeManagement');
 const { inHouseJudgeDbApproval } = require('./inHouseJudgeDbApproval');
 const { roleAllowedForDiscipline, validGupRing } = require('./judgeAssignmentAlgorithm');
 const { partitionByIndividualAgeLimit } = require('./individualDivisionEligibility');
+const { createTeamStore } = require('./teamStore');
 
 const ASSIGNED_ROLES = ['center', 'corner', 'sktk'];
 const fail = (message, statusCode = 400) => { throw Object.assign(new Error(message), { statusCode }); };
@@ -173,10 +174,13 @@ async function buildTournamentReadiness({
   if (!fs.existsSync(eventFile)) fail('Tournament database not found.', 404);
 
   const config = readEventConfig(eventName);
-  const [competitors, groups, volunteers] = await Promise.all([
+  const [competitors, groups, volunteers, teamReadiness] = await Promise.all([
     createCompetitorStore(eventFile).loadCompetitors(),
     loadGroupsFromDatabase(eventFile),
-    readVolunteerDirectory(eventFile)
+    readVolunteerDirectory(eventFile),
+    config.teamSparringEnabled || config.teamHyungEnabled
+      ? createTeamStore(eventFile, { eventConfig: config }).activationReadiness()
+      : []
   ]);
   const savedCompetitorIds = new Set(groups.flatMap((group) =>
     group.competitors.map((competitor) => String(competitor.id))));
@@ -236,6 +240,7 @@ async function buildTournamentReadiness({
   const readiness = [
       { key: 'competitors', label: 'At least one competitor is registered', ready: competitors.length > 0 },
       { key: 'saved-divisions', label: 'Every Individual-eligible competitor is assigned to a saved division', ready: allIndividualCompetitorsSaved },
+      ...teamReadiness,
       { key: 'volunteers', label: 'At least one volunteer is registered', ready: volunteers.volunteers.length > 0 },
       { key: 'validated-judging-volunteer', label: 'At least one Judging volunteer is validated against the Judge DB', ready: hasValidatedJudgingVolunteer },
       { key: 'assigned-ring-judges', label: 'At least half of configured rings are fully staffed in both phases', ready: allAssignedJudgesValidated, message: ringUsageMessage },

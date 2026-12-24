@@ -3,7 +3,7 @@
   const ageOf = typeof module !== 'undefined' && module.exports ? require('../assets/division-rules').ageOf : root.DivisionRules.ageOf;
   const TEAM_SIZE = 3;
 
-  function create({ document, request, selectedEvent, confirm, changed = () => {} }) {
+  function create({ document, request, selectedEvent, confirm, changed = () => {}, saved = () => {} }) {
     const node = (id) => document.getElementById(id);
     const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) =>
       ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -14,6 +14,8 @@
     const hasSpecialNeeds = (member) => ['1', 'true', 'y', 'yes']
       .includes(String(member.specialNeeds ?? '').trim().toLowerCase());
     let data = null, eventName = '', token = 0, busy = false, writing = false, editing = false, id, page = 0, baseline = '', view = '';
+    let replacingMemberId = null;
+    let buildPreview = null, editingBuildDraft = null, draggedLineupMemberId = null;
     const selected = new Set();
     let lineup = [];
     let lineupCustomized = false;
@@ -24,6 +26,31 @@
 
     function enabledDisciplines() {
       return ['TS', 'TH'].filter((discipline) => contract(discipline).enabled);
+    }
+
+    function renderBuildPreview() {
+      const target = node('tmBuildReport');
+      if (!buildPreview) {
+        target.innerHTML = '';
+        return;
+      }
+      const groups = buildPreview.groups.map((group, index) =>
+        `<li><strong>${esc(group.name)}</strong>: ${group.lineupIds.map((memberId) =>
+          esc(fullName(group.members.find((member) => member.id === memberId)))).join(' · ')}
+          <button type="button" data-review-build="${index}" ${readonly() ? 'disabled' : ''}>Review lineup &amp; save</button></li>`
+      ).join('');
+      const issues = buildPreview.issues.map((issue) =>
+        `<li><strong>${esc(issue.name)}</strong> — ${esc(issue.message)}${issue.members.length
+          ? ` (${issue.members.map(fullName).map(esc).join(', ')})` : ''}</li>`
+      ).join('');
+      const saved = buildPreview.alreadySaved.map((team) => esc(team.name)).join(', ');
+      target.innerHTML = `<section aria-label="${esc(disciplineLabel(buildPreview.discipline))} build preview">
+        <h3>${esc(disciplineLabel(buildPreview.discipline))} build preview</h3>
+        <p>${buildPreview.groups.length} group${buildPreview.groups.length === 1 ? '' : 's'} ready to review and save.
+          ${buildPreview.alreadySaved.length ? `Already saved: ${saved}.` : ''}</p>
+        ${groups ? `<ul>${groups}</ul>` : '<p>No valid unsaved groups were found.</p>'}
+        ${issues ? `<h4>Needs manual resolution</h4><ul>${issues}</ul>` : ''}
+      </section>`;
     }
 
     function draft() {
@@ -41,8 +68,10 @@
 
     function message(text, error = false) {
       node('tmNotice').textContent = text;
+      node('tmNotice').hidden = !text;
       node('tmNotice').setAttribute('data-state', error ? 'error' : 'info');
       node('tmSettingsNotice').textContent = text;
+      node('tmSettingsNotice').hidden = !text;
       node('tmSettingsNotice').setAttribute('data-state', error ? 'error' : 'info');
     }
 
@@ -59,6 +88,9 @@
       }
       if (!Number.isInteger(ageOf(member)) || ageOf(member) < 0 || ageOf(member) > 120) return 'Competitor age is invalid.';
       const division = rules.teamRankDivision(member.rank);
+      if (discipline === 'TS' && !(contract(discipline).rankDivisions || ['Gup', 'Black Belt']).includes(division)) {
+        return `Team Sparring is not active for the ${division} division.`;
+      }
       const maxAge = contract('TS').ageLimit?.maximumAgeInclusiveByDivision?.[division];
       if (discipline === 'TS' && data.eventConfig?.scope === 'in-house' &&
           maxAge != null && ageOf(member) > maxAge) {
@@ -83,6 +115,23 @@
       return '';
     }
 
+    function replacementEligibilityReason(member, targetId, discipline) {
+      const baseReason = baseEligibilityReason(member, discipline);
+      if (baseReason) return baseReason;
+      if (selected.has(member.id)) return 'Already on this team.';
+      const remaining = lineup.filter((memberId) => memberId !== targetId)
+        .map((memberId) => data.roster.find((row) => row.id === memberId)).filter(Boolean);
+      const division = rules.teamRankDivision(member.rank);
+      if (remaining.some((row) => rules.teamRankDivision(row.rank) !== division)) {
+        return 'Teams cannot mix Gup and Black Belt members.';
+      }
+      if (discipline === 'TS' && division === 'Gup' &&
+          remaining.some((row) => row.gender !== member.gender)) {
+        return 'Gup Team Sparring teams must be single-gender.';
+      }
+      return '';
+    }
+
     function selectedMembers() {
       return lineup.map((memberId) => data.roster.find((member) => member.id === memberId)).filter(Boolean);
     }
@@ -103,10 +152,12 @@
       if (!data) return '<p>Select a tournament to load its team competition rules.</p>';
       const sparring = contract('TS'), hyung = contract('TH');
       const ageLimits = sparring.ageLimit?.maximumAgeInclusiveByDivision;
-      const age = ageLimits
-        ? `Maximum age on the event date: Gup ${ageLimits.Gup == null ? 'none' : esc(ageLimits.Gup)}, Black Belt ${ageLimits['Black Belt'] == null ? 'none' : esc(ageLimits['Black Belt'])}.`
+      const activeDivisions = sparring.rankDivisions || ['Gup', 'Black Belt'];
+      const age = ageLimits && activeDivisions.length
+        ? `Maximum age on the event date: ${activeDivisions.map((division) =>
+          `${esc(division)} ${ageLimits[division] == null ? 'none' : esc(ageLimits[division])}`).join(', ')}.`
         : 'No Team Sparring age limit.';
-      return `<section><h3>Team Sparring</h3><p>${sparring.enabled ? 'Enabled' : 'Disabled'} · 3 members · Gup and Black Belt divisions · Gup teams single-gender; Black Belt teams may be mixed · ${age}</p><p>Three 90-second bouts, paired by lineup position; standard sparring scoring; team points advance through a bracket. A tie is decided by one first-point final bout.</p></section>
+      return `<section><h3>Team Sparring</h3><p>${sparring.enabled ? 'Enabled' : 'Disabled'} · 3 members · ${activeDivisions.map(esc).join(' and ')} divisions · Gup teams single-gender; Black Belt teams may be mixed · ${age}</p><p>Saved lineup order defines the corresponding Team Sparring positions. Bout, scoring, tie-break and bracket behavior are outside team-building setup.</p></section>
         <section><h3>Team Hyung</h3><p>${hyung.enabled ? 'Enabled' : 'Disabled'} · 3 members · Gup and Black Belt divisions · any age or gender mixture.</p><p>One performance per team. The lowest-ranked member's rank determines the required Hyung. Five judges give one overall score; highest and lowest scores are dropped. Placements: 1st, 2nd, and co-3rd.</p></section>
         <p>TTLD and Special Needs competitors are currently excluded. Team members cannot mix Gup and Black Belt ranks.</p>`;
     }
@@ -115,6 +166,10 @@
       const locked = readonly();
       const enabled = enabledDisciplines();
       node('tmAdd').disabled = Boolean(locked || !enabled.length);
+      node('tmBuildTS').disabled = Boolean(locked || !contract('TS').enabled);
+      node('tmBuildTH').disabled = Boolean(locked || !contract('TH').enabled);
+      node('tmBuildTS').hidden = !contract('TS').enabled;
+      node('tmBuildTH').hidden = !contract('TH').enabled;
       node('tmSave').disabled = Boolean(locked || !validSelection());
       node('tmName').disabled = Boolean(locked);
       node('tmDiscipline').disabled = Boolean(locked || enabled.length < 2);
@@ -130,11 +185,10 @@
       const discipline = node('tmDiscipline').value;
       node('tmLineup').innerHTML = lineup.map((memberId, index) => {
         const member = data.roster.find((row) => row.id === memberId);
-        return `<li><span>${index + 1}. ${esc(fullName(member))} — ${esc(member?.rank || 'Unknown')}</span>
-          <button type="button" data-lineup-move="up" data-member-id="${memberId}" ${index === 0 || readonly() ? 'disabled' : ''}>Move up</button>
-          <button type="button" data-lineup-move="down" data-member-id="${memberId}" ${index === lineup.length - 1 || readonly() ? 'disabled' : ''}>Move down</button></li>`;
+        return `<li draggable="${readonly() ? 'false' : 'true'}" data-lineup-member="${memberId}"><span>${index + 1}. ${esc(fullName(member))} — ${esc(member?.rank || 'Unknown')}</span>
+          ${selected.size === TEAM_SIZE ? `<button type="button" data-replace-member="${memberId}" aria-pressed="${replacingMemberId === memberId}" ${readonly() ? 'disabled' : ''}>${replacingMemberId === memberId ? 'Cancel replace' : 'Replace'}</button>` : ''}</li>`;
       }).join('');
-      node('tmSelected').textContent = `Selected ${selected.size} / ${TEAM_SIZE} for ${disciplineLabel(discipline)}. Default lineup order is by rank; use Move up/down to adjust.`;
+      node('tmSelected').textContent = `Selected ${selected.size} / ${TEAM_SIZE} for ${disciplineLabel(discipline)}. Default lineup order is by rank; drag members to reorder.`;
       const members = selectedMembers();
       const captain = members.length === TEAM_SIZE
         ? [...members].map((member) => ({ ...member, age: ageOf(member) })).sort(rules.compareCaptains)[0]
@@ -147,17 +201,34 @@
     function renderRoster() {
       if (!data) return;
       const discipline = node('tmDiscipline').value;
+      const replacing = replacingMemberId !== null;
+      const target = replacingMemberId == null ? null : data.roster.find((member) => member.id === replacingMemberId);
+      node('tmRosterPicker').hidden = selected.size === TEAM_SIZE && !replacing;
+      node('tmRosterMode').textContent = replacing && target
+        ? `Choose an eligible competitor to replace ${fullName(target)}.`
+        : '';
+      node('tmRosterSearchLabel').textContent = replacing ? 'Find replacement competitor' : 'Search registered competitors';
+      node('tmRosterActionHeader').textContent = replacing ? 'Replace with' : 'Select';
       const query = node('tmSearch').value.trim().toLowerCase();
       const rows = data.roster.filter((member) => [fullName(member), member.id, member.gender, member.rank, member.studio, member.age]
-        .join(' ').toLowerCase().includes(query));
+        .join(' ').toLowerCase().includes(query)).filter((member) => {
+        if (!replacing) return true;
+        const assigned = data.teams.some((team) => team.id !== id && team.discipline === discipline && team.memberIds.includes(member.id));
+        return !assigned && !replacementEligibilityReason(member, replacingMemberId, discipline);
+      });
       page = Math.max(0, Math.min(page, Math.ceil(rows.length / 25) - 1));
       node('tmRosterBody').innerHTML = rows.slice(page * 25, (page + 1) * 25).map((member) => {
         const assigned = data.teams.some((team) => team.id !== id && team.discipline === discipline && team.memberIds.includes(member.id));
-        const reason = eligibilityReason(member, discipline);
+        const reason = replacing
+          ? replacementEligibilityReason(member, replacingMemberId, discipline)
+          : eligibilityReason(member, discipline);
         const requestedTeam = member[discipline === 'TS' ? 'teamSparringRequestedTeam' : 'teamHyungRequestedTeam'];
         const notes = [assigned ? 'Already assigned' : '', requestedTeam ? `Requested: ${requestedTeam}` : '', reason].filter(Boolean).join(' · ');
-        return `<tr><td><input type="checkbox" data-member="${member.id}" aria-label="Select ${esc(fullName(member))}" ${selected.has(member.id) ? 'checked' : ''} ${readonly() || assigned && !selected.has(member.id) || reason && !selected.has(member.id) ? 'disabled' : ''}></td><td>${esc(fullName(member))}${notes ? ` <small>(${esc(notes)})</small>` : ''}</td><td>${member.id}</td><td>${esc(ageOf(member) ?? 'Unknown')}</td><td>${esc(member.gender)}</td><td>${esc(member.rank || 'Unknown')}</td><td>${esc(member.studio)}</td></tr>`;
-      }).join('') || '<tr><td colspan="7">No matching registered competitors.</td></tr>';
+        const action = replacing
+          ? `<input type="radio" name="tmReplacementMember" data-member="${member.id}" aria-label="Replace ${esc(fullName(target))} with ${esc(fullName(member))}" ${readonly() || assigned || reason ? 'disabled' : ''}>`
+          : `<input type="checkbox" data-member="${member.id}" aria-label="Select ${esc(fullName(member))}" ${selected.has(member.id) ? 'checked' : ''} ${readonly() || assigned && !selected.has(member.id) || reason && !selected.has(member.id) ? 'disabled' : ''}>`;
+        return `<tr><td>${action}</td><td>${esc(fullName(member))}${notes ? ` <small>(${esc(notes)})</small>` : ''}</td><td>${member.id}</td><td>${esc(ageOf(member) ?? 'Unknown')}</td><td>${esc(member.gender)}</td><td>${esc(member.rank || 'Unknown')}</td><td>${esc(member.studio)}</td></tr>`;
+      }).join('') || `<tr><td colspan="7">${replacing ? 'No eligible replacement competitors match this search.' : 'No matching registered competitors.'}</td></tr>`;
       node('tmPage').textContent = `Page ${page + 1} of ${Math.max(1, Math.ceil(rows.length / 25))} · ${rows.length} competitors`;
       node('tmPrev').disabled = page === 0;
       node('tmNext').disabled = (page + 1) * 25 >= rows.length;
@@ -171,7 +242,9 @@
       node('tmTeamsBody').innerHTML = data ? data.teams.map((team) => `<tr><td><button type="button" data-edit="${team.id}">${esc(team.name)}</button>${team.error ? `<p role="alert">${esc(team.error)}</p>` : ''}</td><td>${disciplineLabel(team.discipline)}</td><td>${esc(team.gender)}</td><td>${esc(fullName(team.captain))}</td><td>${team.members.map((member) => esc(fullName(member))).join(', ')}</td><td>${esc(team.division)}</td></tr>`).join('') || '<tr><td colspan="6">No teams yet. Add a team to begin.</td></tr>'
         : '<tr><td colspan="6">Select a tournament to manage its teams.</td></tr>';
       node('tmContractSummary').innerHTML = contractSummary();
+      renderBuildPreview();
       node('tmSettingsNotice').textContent = '';
+      node('tmSettingsNotice').hidden = true;
       controls();
       if (editing) renderRoster();
     }
@@ -179,16 +252,18 @@
     async function load(nextView = view) {
       view = nextView;
       const requestToken = ++token;
+      const previousEventName = eventName;
       eventName = selectedEvent();
       const scope = eventName;
-      data = null; editing = false; selected.clear(); lineup = []; lineupCustomized = false; busy = false; baseline = ''; render();
+      if (previousEventName !== scope) buildPreview = null;
+      data = null; editing = false; selected.clear(); lineup = []; lineupCustomized = false; replacingMemberId = null; busy = false; baseline = ''; render();
       if (!scope) { message('Select a tournament above. Team data never falls back to the active tournament.'); return; }
       busy = true; render(); message('Loading teams and registered competitors…');
       try {
         const result = await request(`/api/teams?eventName=${encodeURIComponent(scope)}`);
         if (requestToken !== token || scope !== selectedEvent()) return;
         data = result;
-        message('Team rosters and their rules are scoped to this event. Team brackets, scoring and tablet workflows are future work.');
+        message('');
       } catch (error) {
         if (requestToken === token && scope === selectedEvent()) message(error.message, true);
       } finally {
@@ -199,6 +274,8 @@
     function open(team) {
       if (!data || busy) return;
       id = team && team.id;
+      editingBuildDraft = null;
+      replacingMemberId = null;
       editing = true; selected.clear();
       lineup = team ? [...(team.lineupIds || team.memberIds)] : [];
       lineup.forEach((memberId) => selected.add(memberId));
@@ -212,17 +289,45 @@
       baseline = draft(); render(); node('tmName').focus();
     }
 
+    function openBuildDraft(group) {
+      if (!data || busy) return;
+      id = undefined;
+      editingBuildDraft = group;
+      replacingMemberId = null;
+      editing = true;
+      selected.clear();
+      lineup = [...group.lineupIds];
+      lineup.forEach((memberId) => selected.add(memberId));
+      lineupCustomized = true;
+      node('tmName').value = group.name;
+      node('tmDiscipline').value = group.discipline;
+      node('tmSearch').value = '';
+      page = 0;
+      node('tmFormTitle').textContent = 'Review Team';
+      node('tmDanger').hidden = true;
+      baseline = draft();
+      render();
+      node('tmName').focus();
+    }
+
     async function write(url, method, body) {
       if (readonly()) return;
       const scope = eventName, requestToken = token;
+      const savedBuildDraft = editingBuildDraft;
       busy = true; writing = true; render(); message('Saving…');
       try {
         await request(`${url}?eventName=${encodeURIComponent(scope)}`, {
           method, headers: { 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {})
         });
         if (requestToken !== token || scope !== selectedEvent()) return;
+        if (savedBuildDraft && buildPreview) {
+          buildPreview.groups = buildPreview.groups.filter((group) =>
+            group.discipline !== savedBuildDraft.discipline ||
+            group.name.trim().toLowerCase() !== savedBuildDraft.name.trim().toLowerCase());
+        }
+        editingBuildDraft = null;
         editing = false; baseline = '';
-        await load(view); changed();
+        await load(view); changed(); saved();
       } catch (error) {
         if (requestToken === token && scope === selectedEvent()) {
           message(error.message, true);
@@ -230,11 +335,48 @@
         }
       } finally {
         writing = false;
+        if (requestToken === token) busy = false;
+        if (scope === selectedEvent()) render();
+      }
+    }
+
+    async function buildPlan(discipline) {
+      if (readonly() || !contract(discipline).enabled) return;
+      const scope = eventName, requestToken = token;
+      busy = true; render(); message(`Reviewing ${disciplineLabel(discipline)} registrations…`);
+      try {
+        const result = await request(`/api/teams/build?eventName=${encodeURIComponent(scope)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ discipline })
+        });
+        if (requestToken !== token || scope !== selectedEvent()) return;
+        if (!result || result.discipline !== discipline || !Array.isArray(result.groups) ||
+            !Array.isArray(result.issues) || !Array.isArray(result.alreadySaved)) {
+          throw new Error('The server returned an invalid team build preview.');
+        }
+        buildPreview = result;
+        render();
+        const groupCount = result.groups.length;
+        const issueCount = result.issues.length;
+        message(`${groupCount} team group${groupCount === 1 ? '' : 's'} ready to review; ${issueCount} group${issueCount === 1 ? '' : 's'} need manual resolution.`);
+        changed();
+      } catch (error) {
+        if (requestToken === token && scope === selectedEvent()) message(error.message, true);
+      } finally {
         if (requestToken === token) { busy = false; render(); }
       }
     }
 
     node('tmAdd').addEventListener('click', () => { if (!readonly() && enabledDisciplines().length) open(); });
+    node('tmBuildTS').addEventListener('click', () => buildPlan('TS'));
+    node('tmBuildTH').addEventListener('click', () => buildPlan('TH'));
+    node('tmBuildReport').addEventListener('click', (event) => {
+      const target = event.target.closest('[data-review-build]');
+      const index = Number(target?.getAttribute('data-review-build'));
+      const group = buildPreview?.groups[index];
+      if (group) openBuildDraft(group);
+    });
     node('tmTeamsBody').addEventListener('click', (event) => {
       const target = event.target.closest('[data-edit]');
       if (target && data) open(data.teams.find((team) => team.id === Number(target.getAttribute('data-edit'))));
@@ -242,7 +384,23 @@
     node('tmRosterBody').addEventListener('change', (event) => {
       const memberId = Number(event.target.getAttribute('data-member'));
       const member = data?.roster.find((row) => row.id === memberId);
-      if (readonly() || !member || !selected.has(memberId) && eligibilityReason(member, node('tmDiscipline').value)) return;
+      if (readonly() || !member) return;
+      if (replacingMemberId !== null) {
+        if (!event.target.checked) return;
+        const targetId = replacingMemberId;
+        const index = lineup.indexOf(targetId);
+        const discipline = node('tmDiscipline').value;
+        const assigned = data.teams.some((team) => team.id !== id && team.discipline === discipline && team.memberIds.includes(memberId));
+        if (index < 0 || assigned || replacementEligibilityReason(member, targetId, discipline)) return;
+        selected.delete(targetId);
+        selected.add(memberId);
+        lineup[index] = memberId;
+        replacingMemberId = null;
+        lineupCustomized = true;
+        renderRoster(); changed();
+        return;
+      }
+      if (!selected.has(memberId) && eligibilityReason(member, node('tmDiscipline').value)) return;
       if (event.target.checked) {
         selected.add(memberId);
         if (!lineup.includes(memberId)) lineup.push(memberId);
@@ -258,23 +416,54 @@
       renderRoster(); changed();
     });
     node('tmLineup').addEventListener('click', (event) => {
-      const target = event.target;
-      const direction = target.getAttribute('data-lineup-move');
-      const memberId = Number(target.getAttribute('data-member-id'));
-      const from = lineup.indexOf(memberId);
-      const to = from + (direction === 'up' ? -1 : direction === 'down' ? 1 : 0);
-      if (readonly() || !direction || from < 0 || to < 0 || to >= lineup.length) return;
-      [lineup[from], lineup[to]] = [lineup[to], lineup[from]];
+      const target = event.target.closest('[data-replace-member]');
+      if (!target) return;
+      const memberId = Number(target.getAttribute('data-replace-member'));
+      if (readonly() || !selected.has(memberId)) return;
+      replacingMemberId = replacingMemberId === memberId ? null : memberId;
+      node('tmSearch').value = '';
+      page = 0;
+      renderRoster(); changed();
+      if (replacingMemberId !== null) node('tmSearch').focus();
+    });
+    node('tmLineup').addEventListener('dragstart', (event) => {
+      const item = event.target.closest('[data-lineup-member]');
+      if (readonly() || !item) {
+        event.preventDefault();
+        return;
+      }
+      draggedLineupMemberId = Number(item.getAttribute('data-lineup-member'));
+      if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', String(draggedLineupMemberId));
+      }
+    });
+    node('tmLineup').addEventListener('dragover', (event) => {
+      if (event.target.closest('[data-lineup-member]')) event.preventDefault();
+    });
+    node('tmLineup').addEventListener('drop', (event) => {
+      const item = event.target.closest('[data-lineup-member]');
+      if (!item) return;
+      event.preventDefault();
+      const fromMemberId = draggedLineupMemberId ??
+        Number(event.dataTransfer?.getData('text/plain'));
+      const toMemberId = Number(item.getAttribute('data-lineup-member'));
+      draggedLineupMemberId = null;
+      const from = lineup.indexOf(fromMemberId), to = lineup.indexOf(toMemberId);
+      if (readonly() || from < 0 || to < 0 || from === to) return;
+      const [moved] = lineup.splice(from, 1);
+      lineup.splice(to, 0, moved);
       lineupCustomized = true;
       renderRoster(); changed();
     });
+    node('tmLineup').addEventListener('dragend', () => { draggedLineupMemberId = null; });
     ['tmName', 'tmDiscipline'].forEach((key) => node(key).addEventListener('input', () => { renderRoster(); changed(); }));
     node('tmSearch').addEventListener('input', () => { page = 0; renderRoster(); });
     node('tmPrev').addEventListener('click', () => { page--; renderRoster(); });
     node('tmNext').addEventListener('click', () => { page++; renderRoster(); });
     node('tmCancel').addEventListener('click', () => {
       if (busy || draft() !== baseline && !confirm('Discard unsaved team changes?')) return;
-      editing = false; baseline = ''; render(); changed();
+      editing = false; replacingMemberId = null; baseline = ''; render(); changed();
     });
     node('tmForm').addEventListener('submit', (event) => {
       event.preventDefault();
@@ -291,7 +480,7 @@
     node('tmRefresh').addEventListener('click', () => { if (!busy && !dirty()) return load(); });
     return {
       load, dirty, busy: () => writing,
-      discard: () => { ++token; editing = false; data = null; selected.clear(); lineup = []; render(); },
+      discard: () => { ++token; editing = false; data = null; selected.clear(); lineup = []; replacingMemberId = null; render(); },
       leave: () => { ++token; if (!writing) busy = false; }
     };
   }

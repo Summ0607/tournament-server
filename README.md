@@ -669,6 +669,9 @@ remain explicitly scoped to the active tournament.
 ## Team Competition Registration and Management
 
 Team competitions are enabled per event in **Events → Team competitions**.
+Team Sparring can be enabled for Black Belt only, Gup only, or both; it defaults
+to Black Belt only. The In-House age-limit control for an inactive division is
+disabled.
 Registration CSVs may include **Team Sparring** and **Team Hyung** opt-in fields
 and requested team names; accepted Yes/No values are saved with the event roster.
 Opt-in fields are optional, but a competitor must opt in to a discipline before
@@ -690,16 +693,25 @@ remains on the event roster and can be assigned to an opted-in team.
   Team Hyung has no age limit.
 - Team Sparring has three 90-second bouts paired by lineup position, uses standard
   sparring scoring without a point cap, and advances by total team points in a
-  team bracket. A tie is decided by one first-point final bout.
+  team bracket. The total is the sum across all three bouts. If teams are tied,
+  the last bout continues until a point is scored. The number of byes depends on
+  the team count, and a team is selected randomly; byes use regular sparring rules.
 - Team Hyung allows mixed ages and genders. Its single performance uses the
   lowest-ranked member's rank to determine the required Hyung. A five-judge panel
   gives one overall score each; highest and lowest are dropped, with 1st, 2nd and
   co-3rd placements.
 - In **Tournament Management → Team Management**, organizers create and edit teams,
-  adjust lineup order (default rank order), and delete individual teams. The
-  captain is automatic: highest rank, then oldest age, then lowest competitor ID.
-  A competitor may belong to one team per discipline and may enter both disciplines.
-  Team membership and lineup are persisted in the selected event's `tournament.db`.
+  preview automatic team builds based on requested registration team names, adjust
+  lineup order (default rank order), review unresolved groups, and save each team.
+  Incomplete or invalid groups are not split or combined automatically. The captain
+  is automatic: highest rank, then oldest age, then lowest competitor ID. A competitor
+  may belong to one team per discipline and may enter both disciplines. Team membership
+  and lineup are persisted in the selected event's `tournament.db`.
+- Activation is blocked when an enabled team discipline has no valid saved teams,
+  an invalid saved team, or opted-in competitors who are not assigned to a valid team.
+  Team lineup order records corresponding positions; app downloads and bout execution
+  are separate future work. The app's Team Sparring component still needs to track
+  each team's cumulative points across the three bouts.
 - Team writes lock after operational use begins. Stop tablet activity, then use
   **Reset run / Return to preparation** from Tournament before editing teams.
   Resetting deactivates the active tournament; activate it again before live operations.

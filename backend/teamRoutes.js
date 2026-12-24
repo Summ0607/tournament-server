@@ -34,6 +34,7 @@ function createTeamRouter({ eventsRoot, configurationStatus, readEventConfig }) 
   router.get('/teams', handle(async (req, { eventName, eventConfig, store }) => ({
     eventName, eventConfig, ...await store.load(), ...configurationStatus(eventName)
   })));
+  router.post('/teams/build', handle((req, { store }) => store.buildPlan(req.body?.discipline)));
   router.post('/teams', handle((req, { store }) => store.save(req.body || {})));
   router.put('/teams/:id', handle((req, { store }) => store.save(req.body || {}, Number(req.params.id))));
   router.delete('/teams/:id', handle((req, { store }) => store.delete(Number(req.params.id))));

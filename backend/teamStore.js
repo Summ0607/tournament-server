@@ -3,7 +3,7 @@ const sqlite3 = require('sqlite3').verbose();
 const { normalizeRank } = require('../db/rankNormalization');
 const { ageOf } = require('../assets/division-rules');
 const { compareCaptains, teamRankDivision } = require('../assets/team-rules');
-const { TEAM_SIZE, buildTeamCompetitionContract } = require('./teamCompetitionContract');
+const { TEAM_SIZE, buildTeamCompetitionContract, teamSparringRankDivisions } = require('./teamCompetitionContract');
 
 function fail(message, statusCode = 400) {
   throw Object.assign(new Error(message), { statusCode });
@@ -19,9 +19,16 @@ function all(db, sql, params = []) {
 function hasSpecialNeeds(member) {
   return ['1', 'true', 'y', 'yes'].includes(String(member.specialNeeds ?? '').trim().toLowerCase());
 }
+function optedIn(member, discipline) {
+  const field = discipline === 'TS' ? 'teamSparringOptIn' : 'teamHyungOptIn';
+  return ['1', 'true', 'y', 'yes'].includes(String(member[field] ?? '').trim().toLowerCase());
+}
 function compareLineup(left, right) {
   const result = compareCaptains(left, right);
   return Number.isFinite(result) && result ? result : left.id - right.id;
+}
+function requestedTeamKey(value) {
+  return String(value ?? '').trim().toLowerCase();
 }
 
 function deriveTeam(team, members, eventConfig = {}) {
@@ -43,6 +50,10 @@ function deriveTeam(team, members, eventConfig = {}) {
   });
   const divisions = new Set(prepared.map((member) => member.division));
   if (divisions.size !== 1) fail('Teams cannot mix Gup and Black Belt members.');
+  if (team.discipline === 'TS' && !teamSparringRankDivisions(eventConfig.teamSparringDivisionScope)
+    .includes(prepared[0].division)) {
+    fail(`Team Sparring is not active for the ${prepared[0].division} division.`);
+  }
   const genders = new Set(prepared.map((member) => member.gender));
   if (team.discipline === 'TS' && prepared[0].division === 'Gup' && genders.size !== 1) {
     fail('Gup Team Sparring teams must be single-gender.');
@@ -162,6 +173,107 @@ function createTeamStore(dbFilePath, { assertWritable = () => {}, eventConfig = 
 
   return {
     load: () => access((db) => snapshot(db)),
+    buildPlan: (discipline) => access(async (db) => {
+      if (!['TS', 'TH'].includes(discipline)) fail('Discipline must be TS (Team Sparring) or TH (Team Hyung).');
+      if (!isEnabled(discipline)) {
+        fail(`${discipline === 'TS' ? 'Team Sparring' : 'Team Hyung'} is not enabled for this event.`, 409);
+      }
+      const { roster, teams } = await snapshot(db);
+      const requestedField = discipline === 'TS' ? 'teamSparringRequestedTeam' : 'teamHyungRequestedTeam';
+      const candidates = roster.filter((member) => optedIn(member, discipline));
+      const groupsByName = new Map();
+      const unnamed = [];
+      for (const member of candidates) {
+        const name = String(member[requestedField] ?? '').trim();
+        const key = requestedTeamKey(name);
+        if (!key) {
+          unnamed.push(member);
+          continue;
+        }
+        if (!groupsByName.has(key)) groupsByName.set(key, { name, members: [] });
+        groupsByName.get(key).members.push(member);
+      }
+
+      const existing = teams.filter((team) => team.discipline === discipline);
+      const assignedIds = new Set(existing.flatMap((team) => team.memberIds));
+      const groups = [];
+      const issues = [];
+      const alreadySaved = [];
+      const addIssue = (name, members, message) => issues.push({
+        name, memberIds: members.map((member) => member.id),
+        members: members.map((member) => ({ id: member.id, firstName: member.firstName, lastName: member.lastName })),
+        message
+      });
+
+      if (unnamed.length) {
+        addIssue('No requested team name', unnamed, 'These opted-in competitors have no requested team name. Assign them to a team manually.');
+      }
+      for (const { name, members } of [...groupsByName.values()].sort((a, b) => a.name.localeCompare(b.name))) {
+        const memberIds = members.map((member) => member.id).sort((a, b) => a - b);
+        const matchingTeam = existing.find((team) => requestedTeamKey(team.name) === requestedTeamKey(name));
+        if (matchingTeam) {
+          const existingIds = [...matchingTeam.memberIds].sort((a, b) => a - b);
+          if (!matchingTeam.error && existingIds.length === memberIds.length &&
+              existingIds.every((id, index) => id === memberIds[index])) {
+            alreadySaved.push({ name, teamId: matchingTeam.id });
+          } else {
+            addIssue(name, members, 'A saved team already uses this name with different or invalid membership. Review it manually.');
+          }
+          continue;
+        }
+        if (members.length !== TEAM_SIZE) {
+          addIssue(name, members, `This requested group has ${members.length} members; teams require exactly ${TEAM_SIZE}. Resolve membership manually.`);
+          continue;
+        }
+        if (members.some((member) => assignedIds.has(member.id))) {
+          addIssue(name, members, 'One or more competitors are already assigned to a saved team in this discipline.');
+          continue;
+        }
+        const ordered = [...members].sort(compareLineup);
+        try {
+          const team = deriveTeam({ name, discipline }, ordered, eventConfig);
+          groups.push({
+            name,
+            discipline,
+            memberIds: team.memberIds,
+            lineupIds: team.lineupIds,
+            members: team.members
+          });
+        } catch (error) {
+          addIssue(name, members, error.message);
+        }
+      }
+      return { discipline, groups, issues, alreadySaved };
+    }),
+    activationReadiness: () => access(async (db) => {
+      const { roster, teams } = await snapshot(db);
+      return ['TS', 'TH'].filter(isEnabled).map((discipline) => {
+        const label = discipline === 'TS' ? 'Team Sparring' : 'Team Hyung';
+        const optInField = discipline === 'TS' ? 'teamSparringOptIn' : 'teamHyungOptIn';
+        const entrants = roster.filter((member) =>
+          ['1', 'true', 'y', 'yes'].includes(String(member[optInField] ?? '').trim().toLowerCase()));
+        const savedTeams = teams.filter((team) => team.discipline === discipline);
+        const invalidTeams = savedTeams.filter((team) => team.error ||
+          team.members.some((member) => !optedIn(member, discipline)));
+        const validTeams = savedTeams.filter((team) => !invalidTeams.includes(team));
+        const assigned = new Set(validTeams.flatMap((team) => team.memberIds));
+        const unassigned = entrants.filter((member) => !assigned.has(member.id));
+        const ready = validTeams.length > 0 && invalidTeams.length === 0 && unassigned.length === 0;
+        const message = ready ? '' : !entrants.length
+          ? `No competitors are registered for ${label}.`
+          : invalidTeams.length
+            ? `${invalidTeams.length} saved ${label} team${invalidTeams.length === 1 ? '' : 's'} need correction.`
+            : unassigned.length
+              ? `${unassigned.length} opted-in competitor${unassigned.length === 1 ? ' is' : 's are'} not in a valid saved ${label} team.`
+              : `Save at least one valid ${label} team.`;
+        return {
+          key: discipline === 'TS' ? 'team-sparring' : 'team-hyung',
+          label: `All ${label} registrants belong to valid saved teams`,
+          ready,
+          message
+        };
+      });
+    }),
     save: (input, teamId) => access(async (db) => {
       if (teamId !== undefined && (!Number.isSafeInteger(teamId) || teamId < 1)) fail('Invalid team ID.');
       if (teamId !== undefined && !(await all(db, 'SELECT id FROM teams WHERE id=?', [teamId])).length) fail('Team not found.', 404);

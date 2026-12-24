@@ -51,6 +51,12 @@ function normalizeTeamEventConfig(config = {}) {
   if (typeof teamSparringEnabled !== 'boolean' || typeof teamHyungEnabled !== 'boolean') {
     throw Object.assign(new Error('Team Sparring and Team Hyung settings must be true or false.'), { statusCode: 400 });
   }
+  const teamSparringDivisionScope = config.teamSparringDivisionScope == null
+    ? 'black-belt' : config.teamSparringDivisionScope;
+  if (typeof teamSparringDivisionScope !== 'string' ||
+      !['black-belt', 'gup', 'both'].includes(teamSparringDivisionScope)) {
+    throw Object.assign(new Error('Team Sparring division scope must be Black Belt, Gup, or both.'), { statusCode: 400 });
+  }
   const normalizeAgeLimit = (field, fallback, { blankUsesFallback = false } = {}) => {
     const raw = typeof config[field] === 'string' ? config[field].trim() : config[field];
     if (raw === undefined || blankUsesFallback && (raw == null || raw === '')) return fallback;
@@ -65,6 +71,7 @@ function normalizeTeamEventConfig(config = {}) {
   const teamSparringMaxAge = normalizeAgeLimit('teamSparringMaxAge', 18, { blankUsesFallback: true });
   return {
     teamSparringEnabled,
+    teamSparringDivisionScope,
     teamHyungEnabled,
     teamSparringMaxAge,
     teamSparringBlackBeltMaxAge: normalizeAgeLimit(
@@ -132,6 +139,7 @@ function createEventConfigStore(eventsRoot, { judgeDatabaseEnvironment = 'live' 
       ringConfigX: 0,
       ringConfigY: 0,
       teamSparringEnabled: false,
+      teamSparringDivisionScope: 'black-belt',
       teamHyungEnabled: false,
       teamSparringMaxAge: 18,
       teamSparringBlackBeltMaxAge: 18,
