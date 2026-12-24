@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const express = require('express');
+const sqlite3 = require('sqlite3');
 const { test } = require('node:test');
 const initializeDatabase = require('../db/init');
 const importCSV = require('../db/import-csv');
@@ -78,6 +79,12 @@ test('event CSV aliases persist per event and apply to registration and voluntee
   const dbPath = path.join(eventDir, 'tournament.db');
   fs.mkdirSync(eventDir, { recursive: true });
   await initializeDatabase(dbPath);
+  const legacyDb = new sqlite3.Database(dbPath);
+  await new Promise((resolve, reject) => {
+    legacyDb.run('ALTER TABLE competitors DROP COLUMN individualCompetitionOptIn', (error) => {
+      legacyDb.close((closeError) => error || closeError ? reject(error || closeError) : resolve());
+    });
+  });
   const config = {
     name: eventName,
     date: '2027-01-09',
@@ -109,7 +116,7 @@ test('event CSV aliases persist per event and apply to registration and voluntee
     tournamentDbPath: dbPath,
     readActiveEvent: () => '',
     eventService,
-    initializeDatabase: async () => {},
+    initializeDatabase,
     readEventConfig: () => config,
     importCSV: async (csvPath, targetDbPath, options) => {
       importOptions = options;

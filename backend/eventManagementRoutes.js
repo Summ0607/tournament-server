@@ -156,9 +156,7 @@ function createEventManagementRouter({
         return res.status(404).json({ error: `Event folder not found: ${targetEventName}` });
       }
 
-      if (!fs.existsSync(targetDbPath)) {
-        await initializeDatabase(targetDbPath);
-      }
+      await initializeDatabase(targetDbPath);
       const eventConfig = targetEventName ? readEventConfig(targetEventName) : {};
       const tournamentDate = targetEventName ? eventConfig.date : body.tournamentDate;
       const registrationAliases = targetEventName
